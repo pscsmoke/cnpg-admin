@@ -7,6 +7,7 @@ import {
   type ClusterDetail,
   type Database,
   type Plan,
+  type Pooler,
   type Role,
   type Schedule,
   headline,
@@ -23,6 +24,7 @@ import {
   SwitchoverForm,
 } from './Operations'
 import { BackupHealthCard, ScheduleForm, SchedulesCard } from './Schedules'
+import { PoolerForm, PoolersCard, UpgradeCard } from './Poolers'
 import { DatabaseCreateForm, DatabaseDropForm, RestoreForm, RoleCreateForm, RoleDropForm } from './Forms'
 import { ago, when } from './format'
 import { useLoad } from './hooks'
@@ -37,7 +39,9 @@ const TABS = [
   ['backups', 'Backups'],
   ['databases', 'Databases'],
   ['roles', 'Roles'],
+  ['poolers', 'Poolers'],
   ['logs', 'Logs'],
+  ['upgrade', 'Upgrade'],
   ['restore', 'Restore'],
 ] as const
 
@@ -56,6 +60,8 @@ type Dialog =
   | { kind: 'replica' }
   | { kind: 'scheduleCreate' }
   | { kind: 'scheduleEdit'; schedule: Schedule }
+  | { kind: 'poolerCreate' }
+  | { kind: 'poolerEdit'; pooler: Pooler }
 
 export function ClusterPage({ context, namespace, name, tab }: { context: string; namespace: string; name: string; tab: string }) {
   const base = clusterPath(context, namespace, name)
@@ -162,6 +168,17 @@ export function ClusterPage({ context, namespace, name, tab }: { context: string
         />
       )}
       {d && tab === 'logs' && <Logs base={base} cluster={d} access={a} />}
+      {d && tab === 'poolers' && (
+        <PoolersCard
+          base={base}
+          access={a}
+          bump={bump}
+          onCreate={() => setDialog({ kind: 'poolerCreate' })}
+          onEdit={(pooler) => setDialog({ kind: 'poolerEdit', pooler })}
+          onPlanned={planned}
+        />
+      )}
+      {d && tab === 'upgrade' && <UpgradeCard key={bump} base={base} cluster={name} access={a} onPlanned={planned} />}
       {d && tab === 'backups' && d.backupHealth && <BackupHealthCard h={d.backupHealth} />}
       {d && tab === 'backups' && d.backupHealth && (
         <SchedulesCard
@@ -247,6 +264,16 @@ export function ClusterPage({ context, namespace, name, tab }: { context: string
       {dialog?.kind === 'scheduleEdit' && d?.backupHealth && (
         <Modal title={`Edit schedule ${dialog.schedule.name}`} onClose={() => setDialog(undefined)} wide>
           <ScheduleForm base={base} cluster={name} h={d.backupHealth} edit={dialog.schedule} onPlanned={planned} />
+        </Modal>
+      )}
+      {dialog?.kind === 'poolerCreate' && (
+        <Modal title={`New pooler for ${name}`} onClose={() => setDialog(undefined)} wide>
+          <PoolerForm base={base} cluster={name} onPlanned={planned} />
+        </Modal>
+      )}
+      {dialog?.kind === 'poolerEdit' && (
+        <Modal title={`Edit pooler ${dialog.pooler.name}`} onClose={() => setDialog(undefined)} wide>
+          <PoolerForm base={base} cluster={name} edit={dialog.pooler} onPlanned={planned} />
         </Modal>
       )}
       {dialog?.kind === 'switchover' && d && (

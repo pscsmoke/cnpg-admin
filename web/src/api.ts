@@ -304,3 +304,61 @@ export interface Credentials {
   jdbcURI?: string
   revealed: boolean
 }
+
+export interface Pooler {
+  context?: string
+  namespace: string
+  name: string
+  cluster: string
+  type: 'rw' | 'ro' | 'r'
+  instances: number
+  ready: number
+  poolMode: 'session' | 'transaction'
+  paused: boolean
+  phase?: string
+  phaseReason?: string
+  error?: string
+  image?: string
+  parameters?: Record<string, string>
+  pgHBA?: string[]
+  customAuth: boolean
+  service: string
+  created: string
+}
+
+export function poolerState(p: Pooler): string {
+  if (p.error || p.phase === 'failed') return 'failed'
+  if (p.paused) return 'paused'
+  if (p.phase === 'inactive') return 'inactive'
+  if (p.ready < p.instances) return 'starting'
+  return 'active'
+}
+
+export interface ImageRef {
+  image: string
+  repository: string
+  tag?: string
+  digest?: string
+  major: number
+  minor: number
+  suffix?: string
+  distro?: string
+  flavor?: string
+}
+
+export function imageVersion(r: ImageRef): string {
+  if (!r.major) return 'unknown'
+  return r.minor < 0 ? String(r.major) : `${r.major}.${r.minor}`
+}
+
+export interface VersionInfo {
+  image: ImageRef
+  running?: string
+  catalog?: string
+  catalogKind?: string
+  catalogMajors?: number[]
+  dataMajor?: number
+  upgrading: boolean
+  targetImage?: string
+  note?: string
+}
