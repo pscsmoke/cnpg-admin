@@ -96,7 +96,7 @@ func TestOperateLogsOfAllInstancesAndReport(t *testing.T) {
 		t.Fatalf("back to one instance:\n%s", out)
 	}
 	m = press(m, "esc")
-	m = pressExec(m, "e")
+	m = pressExec(m, "D")
 	if wrote != "db/billing" || !strings.Contains(screen(m), "Diagnostics report written to /tmp/cnpg-report-db-billing.md") {
 		t.Fatalf("report %q:\n%s", wrote, screen(m))
 	}

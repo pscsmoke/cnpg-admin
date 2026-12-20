@@ -216,7 +216,7 @@ snapshots are kept. The plan lists the volumes, clusters that replicate from
 it, and the Databases, DatabaseRoles, Poolers, ScheduledBackups and Backups
 that stay behind, and you type `NAMESPACE/NAME` to confirm.
 
-In the TUI ops screen: `e` writes the report to the current directory, `d`
+In the TUI ops screen: `D` writes the diagnostics report to the current directory, `d`
 deletes the cluster, and in logs `a` switches to every instance. In the web:
 Diagnostics report and Delete… on the cluster page, a Versions and
 certificates card on the overview, and "All instances" in the Logs tab.

@@ -384,7 +384,7 @@ func (m Model) operateKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.opsPlan(func(ctx context.Context, c client.Reader) (*change.Plan, error) {
 			return cluster.PlanDelete(ctx, c, cluster.DeleteRequest{Namespace: s.Namespace, Cluster: s.Name})
 		})
-	case "e":
+	case "D":
 		if m.cfg.Operate.Report == nil || o.reporting {
 			return m, nil
 		}
@@ -926,7 +926,7 @@ func (m Model) operateFooter() string {
 	var keys string
 	switch m.os.stage {
 	case oMain:
-		return dimStyle.Render(ansi.Truncate("↑/↓ instance · b back up now · B backups · w switch over · i scale · l logs · c credentials · e report · r reload · esc back", m.width, "…")) + "\n" +
+		return dimStyle.Render(ansi.Truncate("↑/↓ instance · b back up now · B backups · w switch over · i scale · l logs · c credentials · D diagnostics report · r reload · esc back", m.width, "…")) + "\n" +
 			dimStyle.Render(ansi.Truncate("x/X restart instance/cluster · f/F fence/unfence instance/all · h hibernate/wake · p promote/demote cluster · d delete cluster", m.width, "…"))
 	case oScale:
 		keys = "+/- or type · enter check · esc cancel"

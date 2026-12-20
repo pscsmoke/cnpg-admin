@@ -114,7 +114,7 @@ func newCheckCommand(g *globalOptions) *cobra.Command {
 	)
 	cmd := &cobra.Command{
 		Use:     "check [CLUSTER]",
-		Aliases: []string{"versions", "certs"},
+		Aliases: []string{"certs", "eol"},
 		Short:   "Check operator and PostgreSQL versions against end of life, and certificate expiry",
 		Long: `Grade each cluster ok, warning or critical on what it runs on:
 
