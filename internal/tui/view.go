@@ -1,0 +1,334 @@
+package tui
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/pscsmoke/cnpg-admin/internal/core/cluster"
+	"github.com/pscsmoke/cnpg-admin/internal/core/output"
+)
+
+var (
+	titleStyle  = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#FFFFFF")).Background(lipgloss.Color("#336791")).Padding(0, 1)
+	dimStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("244"))
+	headStyle   = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("252"))
+	cursorStyle = lipgloss.NewStyle().Background(lipgloss.Color("237"))
+	errStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("203"))
+	labelStyle  = lipgloss.NewStyle().Foreground(lipgloss.Color("244")).Width(14)
+	boxStyle    = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(lipgloss.Color("240")).Padding(0, 1)
+
+	healthStyles = map[cluster.Health]lipgloss.Style{
+		cluster.Healthy:  lipgloss.NewStyle().Foreground(lipgloss.Color("42")),
+		cluster.Degraded: lipgloss.NewStyle().Foreground(lipgloss.Color("203")).Bold(true),
+		cluster.Working:  lipgloss.NewStyle().Foreground(lipgloss.Color("214")),
+		cluster.Unknown:  lipgloss.NewStyle().Foreground(lipgloss.Color("244")),
+	}
+)
+
+const (
+	headerLines = 3 // title, status, blank
+	footerLines = 2 // blank, keys
+	maxErrLines = 4
+	detailLines = 11
+)
+
+func healthCell(h cluster.Health) string {
+	return healthStyles[h].Render("● " + string(h))
+}
+
+// View draws the screen.
+func (m Model) View() tea.View {
+	v := tea.NewView(m.render())
+	v.AltScreen = true
+	v.WindowTitle = "cnpg-admin fleet"
+	return v
+}
+
+func (m Model) render() string {
+	if m.help {
+		return m.helpView()
+	}
+	var b strings.Builder
+	b.WriteString(m.titleLine() + "\n")
+	b.WriteString(m.statusLine() + "\n\n")
+	if m.compact() {
+		// Too short for table and details together: details win.
+		b.WriteString(m.detailView())
+	} else {
+		b.WriteString(m.tableView())
+		if d := m.detailView(); d != "" {
+			b.WriteString("\n" + d)
+		}
+		if e := m.errorsView(); e != "" {
+			b.WriteString("\n" + e)
+		}
+	}
+	b.WriteString("\n\n" + m.footerLine())
+	return fit(b.String(), m.width)
+}
+
+// fit cuts every line to the terminal width so nothing wraps.
+func fit(s string, width int) string {
+	lines := strings.Split(s, "\n")
+	for i, l := range lines {
+		lines[i] = ansi.Truncate(l, width, "…")
+	}
+	return strings.Join(lines, "\n")
+}
+
+func (m Model) titleLine() string {
+	title := titleStyle.Render("cnpg-admin fleet")
+	if !m.loaded {
+		return title
+	}
+	counts := m.snap.Counts()
+	parts := []string{plural(len(m.snap.Clusters()), "cluster")}
+	for _, h := range []cluster.Health{cluster.Healthy, cluster.Degraded, cluster.Working, cluster.Unknown} {
+		if n := counts[h]; n > 0 {
+			parts = append(parts, healthStyles[h].Render(fmt.Sprintf("%d %s", n, strings.ToLower(string(h)))))
+		}
+	}
+	return title + "  " + strings.Join(parts, dimStyle.Render(" · "))
+}
+
+func (m Model) statusLine() string {
+	var parts []string
+	total, failed := len(m.snap.Results), len(m.snap.Failed())
+	switch {
+	case !m.loaded:
+		parts = append(parts, "reading contexts…")
+	case failed > 0:
+		parts = append(parts, plural(total, "context")+errStyle.Render(fmt.Sprintf(" (%d unreachable)", failed)))
+	default:
+		parts = append(parts, plural(total, "context"))
+	}
+	if m.loaded {
+		ago := m.cfg.Now().Sub(m.snap.At)
+		upd := "updated " + output.HumanDuration(ago) + " ago"
+		if ago < 0 || ago.Seconds() < 1 {
+			upd = "updated just now"
+		}
+		if m.loading {
+			upd = "refreshing…"
+		}
+		parts = append(parts, upd)
+	}
+	if m.cfg.Refresh > 0 {
+		parts = append(parts, "auto "+output.HumanDuration(m.cfg.Refresh))
+	} else {
+		parts = append(parts, "auto off")
+	}
+	parts = append(parts, "sort: "+m.sort.String())
+	if m.problems {
+		parts = append(parts, "problems only")
+	}
+	line := dimStyle.Render(strings.Join(parts, " · "))
+	if m.filtering {
+		return m.filter.View()
+	}
+	if f := m.filter.Value(); f != "" {
+		line += dimStyle.Render(" · filter: ") + f
+	}
+	return line
+}
+
+var columns = []string{"CONTEXT", "NAMESPACE", "NAME", "HEALTH", "READY", "PRIMARY", "LAST BACKUP", "AGE"}
+
+// colCaps bound the wide, free-text columns so the table fits.
+var colCaps = []int{24, 20, 32, 12, 7, 34, 13, 6}
+
+func (m Model) cells(s cluster.Summary) []string {
+	now := m.cfg.Now()
+	backup := "never"
+	if s.LastBackup != nil {
+		backup = output.HumanDuration(now.Sub(*s.LastBackup)) + " ago"
+	}
+	primary := s.Primary
+	if primary == "" {
+		primary = "-"
+	}
+	return []string{
+		s.Context, s.Namespace, s.Name, string(s.Health),
+		strconv.Itoa(s.ReadyInstances) + "/" + strconv.Itoa(s.Instances),
+		primary, backup, output.HumanDuration(now.Sub(s.Created)),
+	}
+}
+
+// compact is true when details are open on a terminal too short to also
+// show at least three table rows.
+func (m Model) compact() bool {
+	return m.detail && m.height < headerLines+footerLines+2+detailLines+3
+}
+
+// tableHeight is how many cluster rows fit on screen.
+func (m Model) tableHeight() int {
+	used := headerLines + footerLines + 2 // column header, "row x of y"
+	if m.detail {
+		used += detailLines
+	}
+	if n := len(m.snap.Failed()); n > 0 {
+		used += min(n, maxErrLines) + 2
+	}
+	return max(3, m.height-used)
+}
+
+func (m Model) tableView() string {
+	if !m.loaded {
+		return dimStyle.Render("  Reading CNPG clusters from your kubeconfig contexts…")
+	}
+	if len(m.rows) == 0 {
+		switch {
+		case m.filter.Value() != "" || m.problems:
+			return dimStyle.Render("  No clusters match. Press esc to clear the filter, p to show all.")
+		case len(m.snap.Failed()) == len(m.snap.Results):
+			return errStyle.Render("  No context could be read. See the errors below.")
+		default:
+			return dimStyle.Render("  No CNPG clusters found in " + plural(len(m.snap.Results), "context") + ".")
+		}
+	}
+
+	widths := make([]int, len(columns))
+	for i, c := range columns {
+		widths[i] = len(c)
+	}
+	all := make([][]string, len(m.rows))
+	for r, s := range m.rows {
+		all[r] = m.cells(s)
+		for i, c := range all[r] {
+			widths[i] = max(widths[i], min(ansi.StringWidth(c), colCaps[i]))
+		}
+	}
+	widths[3] += 2 // health dot
+
+	pad := func(s string, w int) string {
+		s = ansi.Truncate(s, w, "…")
+		return s + strings.Repeat(" ", max(0, w-ansi.StringWidth(s)))
+	}
+	// line pads each cell, then styles it; a selected row gets a background
+	// on every cell so the health colour does not end the highlight.
+	line := func(cells []string, health *cluster.Health, selected bool) string {
+		bg := lipgloss.NewStyle()
+		if selected {
+			bg = cursorStyle
+		}
+		out := make([]string, len(cells))
+		for i, c := range cells {
+			c = pad(c, widths[i])
+			if i == 3 && health != nil {
+				c = pad(ansi.Truncate("● "+string(*health), widths[i], "…"), widths[i])
+				out[i] = healthStyles[*health].Inherit(bg).Render(c)
+				continue
+			}
+			out[i] = bg.Render(c)
+		}
+		lead := "  "
+		if selected {
+			lead = "▌ "
+		}
+		return ansi.Truncate(bg.Render(lead)+strings.Join(out, bg.Render("  ")), m.width, "…")
+	}
+
+	var b strings.Builder
+	b.WriteString(headStyle.Render(ansi.Strip(line(columns, nil, false))))
+	end := min(len(m.rows), m.offset+m.tableHeight())
+	for r := m.offset; r < end; r++ {
+		h := m.rows[r].Health
+		b.WriteString("\n" + line(all[r], &h, r == m.cursor))
+	}
+	if hidden := len(m.rows) - (end - m.offset); hidden > 0 {
+		b.WriteString("\n" + dimStyle.Render(fmt.Sprintf("  row %d of %d", m.cursor+1, len(m.rows))))
+	}
+	return b.String()
+}
+
+func (m Model) detailView() string {
+	s, ok := m.Selected()
+	if !m.detail || !ok {
+		return ""
+	}
+	now := m.cfg.Now()
+	backup := "never"
+	if s.LastBackup != nil {
+		backup = s.LastBackup.Local().Format("2006-01-02 15:04 MST") + " (" + output.HumanDuration(now.Sub(*s.LastBackup)) + " ago)"
+	}
+	row := func(k, v string) string { return labelStyle.Render(k) + v }
+	body := strings.Join([]string{
+		headStyle.Render(s.Namespace + "/" + s.Name),
+		row("Context", s.Context),
+		row("Health", healthCell(s.Health)),
+		row("Phase", orDash(s.Phase)),
+		row("Instances", fmt.Sprintf("%d ready of %d", s.ReadyInstances, s.Instances)),
+		row("Primary", orDash(s.Primary)),
+		row("Image", orDash(s.Image)),
+		row("Last backup", backup),
+		row("Created", s.Created.Local().Format("2006-01-02 15:04 MST")+" ("+output.HumanDuration(now.Sub(s.Created))+" ago)"),
+	}, "\n")
+	return boxStyle.Width(min(m.width, 100)).Render(body)
+}
+
+func orDash(s string) string {
+	if s == "" {
+		return "-"
+	}
+	return s
+}
+
+func (m Model) errorsView() string {
+	failed := m.snap.Failed()
+	if len(failed) == 0 {
+		return ""
+	}
+	lines := []string{errStyle.Render("Unreachable contexts")}
+	for i, r := range failed {
+		if i == maxErrLines-1 && len(failed) > maxErrLines {
+			lines = append(lines, dimStyle.Render(fmt.Sprintf("  …and %d more", len(failed)-i)))
+			break
+		}
+		lines = append(lines, ansi.Truncate("  ✗ "+r.Err.Error(), m.width, "…"))
+	}
+	return "\n" + strings.Join(lines, "\n")
+}
+
+func (m Model) footerLine() string {
+	if m.filtering {
+		return dimStyle.Render("enter keep filter · esc clear · ↑/↓ move")
+	}
+	keys := "↑/↓ move · enter details · / filter · p problems · s sort · r refresh · ? help · q quit"
+	return dimStyle.Render(ansi.Truncate(keys, m.width, "…"))
+}
+
+func (m Model) helpView() string {
+	rows := [][2]string{
+		{"↑/k  ↓/j", "move"},
+		{"pgup pgdn", "page"},
+		{"g  G", "first, last"},
+		{"enter  d", "show or hide cluster details"},
+		{"/", "filter by context, namespace, name or health"},
+		{"esc", "close details, clear filter"},
+		{"p", "show only clusters that are not Healthy"},
+		{"s", "sort by health, context, name or age"},
+		{"r", "refresh now"},
+		{"q", "quit"},
+	}
+	var b strings.Builder
+	b.WriteString(titleStyle.Render("cnpg-admin fleet · keys") + "\n\n")
+	for _, r := range rows {
+		b.WriteString("  " + lipgloss.NewStyle().Width(12).Bold(true).Render(r[0]) + r[1] + "\n")
+	}
+	b.WriteString("\n" + headStyle.Render("Health") + "\n")
+	for _, h := range [][2]string{
+		{string(cluster.Healthy), "operator reports healthy and every instance is ready"},
+		{string(cluster.Degraded), "some instances are not ready, or none are"},
+		{string(cluster.Working), "operator is acting: switchover, upgrade, new replica"},
+		{string(cluster.Unknown), "operator has not reported status yet"},
+	} {
+		b.WriteString("  " + lipgloss.NewStyle().Width(12).Render(healthCell(cluster.Health(h[0]))) + h[1] + "\n")
+	}
+	b.WriteString("\n" + dimStyle.Render("Press any key to go back."))
+	return b.String()
+}
