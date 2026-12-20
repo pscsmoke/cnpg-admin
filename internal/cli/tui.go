@@ -8,6 +8,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/spf13/cobra"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/pscsmoke/cnpg-admin/internal/core/backup"
 	"github.com/pscsmoke/cnpg-admin/internal/core/change"
@@ -184,6 +185,13 @@ func operateHooks(l kube.Loader) *tui.OperateConfig {
 				return nil, err
 			}
 			return credentials.Get(ctx, c.Client, ns, name, u, reveal)
+		},
+		Read: func(ctx context.Context, kc string, read func(context.Context, client.Reader) error) error {
+			c, err := l.Connect(kc)
+			if err != nil {
+				return err
+			}
+			return read(ctx, c.Client)
 		},
 	}
 }

@@ -372,6 +372,9 @@ func (m Model) footerLine() string {
 	keys := "↑/↓ move · enter details · / filter · p problems · s sort · r refresh · ? help · q quit"
 	if m.cfg.Operate != nil {
 		keys = strings.Replace(keys, "enter details", "enter details · O operate · B backups", 1)
+		if m.cfg.Operate.Read != nil {
+			keys = strings.Replace(keys, "B backups", "B backups · P poolers · U upgrade", 1)
+		}
 	}
 	if m.cfg.Manage != nil {
 		keys = strings.Replace(keys, "enter details", "enter details · D dbs & roles", 1)
@@ -396,6 +399,8 @@ func (m Model) helpView() string {
 		{"D", "databases and roles of the selected cluster: create, drop"},
 		{"O", "operate the selected cluster: back up now, switch over, scale, logs, credentials"},
 		{"B", "backups of the selected cluster: health, schedules (create, edit, suspend, delete)"},
+		{"P", "PgBouncer poolers of the selected cluster: create, scale, pause, pool mode, delete"},
+		{"U", "upgrade PostgreSQL of the selected cluster: minor, major in place, or by import"},
 		{"r", "refresh now"},
 		{"q", "quit"},
 	}

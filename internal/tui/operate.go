@@ -18,6 +18,7 @@ import (
 	"github.com/pscsmoke/cnpg-admin/internal/core/cluster"
 	"github.com/pscsmoke/cnpg-admin/internal/core/credentials"
 	"github.com/pscsmoke/cnpg-admin/internal/core/podlog"
+	"github.com/pscsmoke/cnpg-admin/internal/core/pooler"
 )
 
 // OperateConfig turns on the operations screen (key O): back up now,
@@ -36,6 +37,9 @@ type OperateConfig struct {
 	// Credentials reads the app or superuser credentials, masked unless
 	// reveal is true.
 	Credentials func(ctx context.Context, kubeContext, namespace, name string, u credentials.User, reveal bool) (*credentials.Credentials, error)
+	// Read runs a read against one context, for the poolers and upgrade
+	// screens; nil hides them.
+	Read func(ctx context.Context, kubeContext string, read func(context.Context, client.Reader) error) error
 	// LogRefresh is how often a followed log is read again; zero means 3s.
 	LogRefresh time.Duration
 }
@@ -54,6 +58,9 @@ const (
 	oBackups
 	oSchedNew
 	oSchedEdit
+	oPoolers
+	oPoolerNew
+	oUpgrade
 )
 
 type (
@@ -115,6 +122,21 @@ type opsScreen struct {
 	cronIn      textinput.Model
 	methodIdx   int
 
+	// poolers
+	poolers    []pooler.Pooler
+	poolErr    error
+	poolCursor int
+	poolType   int
+	poolMode   int
+
+	// upgrade: target, method (in place or import), archive server name
+	version  *cluster.VersionInfo
+	verErr   error
+	upIn     textinput.Model
+	serverIn textinput.Model
+	upField  int
+	upImport bool
+
 	// credentials
 	user   credentials.User
 	reveal bool
@@ -161,6 +183,28 @@ func (m Model) updateOperate(msg tea.Msg) (tea.Model, tea.Cmd) {
 			o.cursor = max(0, min(o.cursor, len(o.detail.Instances)-1))
 		}
 		return m, nil
+	case poolersMsg:
+		if msg.key != key(o.src) {
+			return m, nil
+		}
+		o.poolErr = msg.err
+		if msg.err == nil {
+			o.poolers = msg.items
+			if o.poolers == nil {
+				o.poolers = []pooler.Pooler{}
+			}
+			o.poolCursor = max(0, min(o.poolCursor, len(o.poolers)-1))
+		}
+		return m, nil
+	case versionsMsg:
+		if msg.key != key(o.src) {
+			return m, nil
+		}
+		o.version, o.verErr = msg.info, msg.err
+		if msg.err == nil && msg.info.Catalog != "" {
+			o.upIn.Placeholder = "major version, such as 18"
+		}
+		return m, nil
 	case opsPlanMsg:
 		if o.stage != oPlanning {
 			return m, nil
@@ -183,10 +227,17 @@ func (m Model) updateOperate(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		o.flash = "✓ " + o.plan.Title + ". The operator carries it out next."
 		back := oMain
-		if o.from == oBackups || o.from == oSchedNew || o.from == oSchedEdit {
+		switch o.from {
+		case oBackups, oSchedNew, oSchedEdit:
 			back = oBackups
+		case oPoolers, oPoolerNew:
+			back = oPoolers
 		}
 		o.stage, o.plan, o.err = back, nil, nil
+		if back == oPoolers {
+			m2, cmd := m.reloadOperate()
+			return m2, tea.Batch(cmd, m2.loadPoolers())
+		}
 		return m.reloadOperate()
 	case logsMsg:
 		if msg.gen != o.gen || o.stage != oLogs {
@@ -242,6 +293,12 @@ func (m Model) operateKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.backupsKeys(msg)
 	case oSchedNew, oSchedEdit:
 		return m.schedFormKeys(msg)
+	case oPoolers:
+		return m.poolersKeys(msg)
+	case oPoolerNew:
+		return m.poolerNewKeys(msg)
+	case oUpgrade:
+		return m.upgradeKeys(msg)
 	}
 	n := 0
 	if o.detail != nil {
@@ -264,6 +321,18 @@ func (m Model) operateKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		o.flash, o.err = "", nil
 		o.stage = oBackups
 		return m, nil
+	case "P":
+		if m.cfg.Operate.Read == nil {
+			return m, nil
+		}
+		o.flash, o.err = "", nil
+		o.stage = oPoolers
+		return m, m.loadPoolers()
+	case "u":
+		if m.cfg.Operate.Read == nil {
+			return m, nil
+		}
+		return m.startUpgrade()
 	case "b":
 		s := o.src
 		now := m.cfg.Now()
@@ -605,6 +674,10 @@ func (m Model) operateView() string {
 		return b.String() + m.credsView()
 	case oBackups, oSchedNew, oSchedEdit:
 		return b.String() + m.backupsView()
+	case oPoolers, oPoolerNew:
+		return b.String() + m.poolersView()
+	case oUpgrade:
+		return b.String() + m.upgradeView()
 	case oPlanning:
 		b.WriteString(dimStyle.Render("Checking the change with the API server…"))
 		return b.String()
@@ -833,7 +906,7 @@ func (m Model) operateFooter() string {
 	switch m.os.stage {
 	case oMain:
 		return dimStyle.Render(ansi.Truncate("↑/↓ instance · b back up now · B backups · w switch over · i scale · l logs · c credentials · r reload · esc back", m.width, "…")) + "\n" +
-			dimStyle.Render(ansi.Truncate("x restart instance · X restart cluster · f fence/unfence instance · F fence/unfence all · h hibernate/wake · p promote/demote cluster", m.width, "…"))
+			dimStyle.Render(ansi.Truncate("x restart instance · X restart cluster · f fence/unfence instance · F fence/unfence all · h hibernate/wake · p promote/demote cluster · P poolers · u upgrade", m.width, "…"))
 	case oScale:
 		keys = "+/- or type · enter check · esc cancel"
 	case oReplica:
@@ -854,6 +927,12 @@ func (m Model) operateFooter() string {
 		keys = "type the cron (6 fields, seconds first, or @daily) · tab method · enter check · esc cancel"
 	case oSchedEdit:
 		keys = "type the new cron · enter check · esc cancel"
+	case oPoolers:
+		keys = "↑/↓ pooler · n new · p pause/resume · +/- instances · t session/transaction · x delete · r reload · esc back"
+	case oPoolerNew:
+		keys = "type instances · tab type · m pool mode · enter check · esc cancel"
+	case oUpgrade:
+		keys = "tab next field · ←/→ method · enter check · esc back"
 	default:
 		keys = "ctrl+c quit"
 	}
