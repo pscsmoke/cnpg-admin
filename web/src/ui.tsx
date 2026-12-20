@@ -9,7 +9,7 @@ export function Status({ value }: { value: string }) {
   const v = value.toLowerCase()
   const tone = ['healthy', 'applied', 'completed', 'true', 'ready'].includes(v)
     ? 'ok'
-    : ['failed', 'error', 'false', 'degraded'].includes(v)
+    : ['failed', 'error', 'false', 'degraded', 'fenced'].includes(v)
       ? 'bad'
       : 'neutral'
   return <span className={`pill pill-${tone}`}>{value || '–'}</span>

@@ -11,6 +11,8 @@ export function PlanDialog({ plan, onClose, onApplied }: { plan: Plan; onClose: 
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
   const [done, setDone] = useState<string>()
+  // Destructive plans that are not drops (such as a failover promotion) stay red but say Apply.
+  const drop = plan.destructive && plan.title.startsWith('Drop')
   const [left, setLeft] = useState(() => Date.parse(plan.expiresAt) - Date.now())
 
   useEffect(() => {
@@ -100,7 +102,7 @@ export function PlanDialog({ plan, onClose, onApplied }: { plan: Plan; onClose: 
           {needsTyping && (
             <label className="field confirm">
               <span className="field-label">
-                Type <code>{plan.confirm}</code> to {plan.destructive ? 'drop it' : 'go ahead'}
+                Type <code>{plan.confirm}</code> to {drop ? 'drop it' : 'go ahead'}
               </span>
               <input
                 value={typed}
@@ -124,7 +126,7 @@ export function PlanDialog({ plan, onClose, onApplied }: { plan: Plan; onClose: 
               disabled={!confirmed || expired || busy}
               onClick={apply}
             >
-              {busy ? 'Applying…' : plan.destructive ? 'Drop' : 'Apply'}
+              {busy ? 'Applying…' : drop ? 'Drop' : 'Apply'}
             </button>
           </div>
         </>

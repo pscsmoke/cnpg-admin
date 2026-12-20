@@ -305,3 +305,215 @@ export function CredentialsPanel({ base, cluster, access }: { base: string; clus
     </div>
   )
 }
+
+// Lifecycle: hibernation, fencing, restarts and replica cluster promotion.
+
+export function HibernateForm({ base, cluster, onPlanned }: { base: string; cluster: ClusterDetail; onPlanned: (p: Plan) => void }) {
+  const on = cluster.hibernation !== 'on'
+  const { busy, error, submit } = usePlanSubmit(onPlanned)
+  const onSubmit = (e: FormEvent) => {
+    e.preventDefault()
+    submit(`${base}/hibernate/plan`, { on })
+  }
+  return (
+    <form className="form" onSubmit={onSubmit}>
+      {on ? (
+        <>
+          <p className="muted">
+            Sets <code>cnpg.io/hibernation=on</code>. The operator deletes the primary pod and then the replicas, without a switchover, and
+            keeps every volume.
+          </p>
+          <Alert kind="warn">
+            The database is down until you wake it up. WAL archiving and scheduled backups stop while it sleeps.
+          </Alert>
+        </>
+      ) : (
+        <p className="muted">
+          Sets <code>cnpg.io/hibernation=off</code>. The operator recreates the pods on the kept volumes and the former primary comes back
+          as primary.
+        </p>
+      )}
+      <Submit busy={busy} error={error} danger={on} />
+    </form>
+  )
+}
+
+export function FenceForm({
+  base,
+  cluster,
+  access,
+  initial,
+  onPlanned,
+}: {
+  base: string
+  cluster: ClusterDetail
+  access?: Access
+  initial?: string
+  onPlanned: (p: Plan) => void
+}) {
+  const all = cluster.fenced.includes('*')
+  const [target, setTarget] = useState(initial ?? cluster.instanceList.find((i) => i.role !== 'primary')?.name ?? '*')
+  const fenced = target === '*' ? all : cluster.instanceList.find((i) => i.name === target)?.fenced ?? cluster.fenced.includes(target)
+  const { busy, error, submit } = usePlanSubmit(onPlanned)
+  const onSubmit = (e: FormEvent) => {
+    e.preventDefault()
+    submit(`${base}/fence/plan`, { instance: target, on: !fenced })
+  }
+  const denied = access?.lifecycle && !access.lifecycle.allowed
+  return (
+    <form className="form" onSubmit={onSubmit}>
+      <p className="muted">
+        Fencing, like <code>kubectl cnpg fencing</code>: PostgreSQL in a fenced instance is shut down while its pod keeps running, so you
+        can look inside it. Fencing the primary stops writes and the operator does not fail over.
+      </p>
+      {denied && <Alert kind="warn">You cannot change this cluster: {access?.lifecycle?.reason}</Alert>}
+      {cluster.fencedError && <Alert>{cluster.fencedError}</Alert>}
+      <fieldset>
+        <legend>Instance</legend>
+        {cluster.instanceList.map((i) => (
+          <Radio key={i.name} name="fence" value={i.name} current={target} onChange={setTarget}>
+            <span className="mono">{i.name}</span> <span className="muted">{i.role}</span>
+            {i.fenced && <span className="pill pill-bad">fenced</span>}
+          </Radio>
+        ))}
+        <Radio name="fence" value="*" current={target} onChange={setTarget}>
+          Every instance {all && <span className="pill pill-bad">fenced</span>}
+        </Radio>
+      </fieldset>
+      {all && target !== '*' && <Alert kind="info">The whole cluster is fenced. Unfence every instance first, then fence the ones that should stay fenced.</Alert>}
+      <Submit busy={busy} error={error} danger={!fenced} label={fenced ? 'Check unfence' : 'Check fence'} />
+    </form>
+  )
+}
+
+export function RestartForm({
+  base,
+  cluster,
+  access,
+  initial,
+  onPlanned,
+}: {
+  base: string
+  cluster: ClusterDetail
+  access?: Access
+  initial?: string
+  onPlanned: (p: Plan) => void
+}) {
+  const [target, setTarget] = useState(initial ?? '')
+  const { busy, error, submit } = usePlanSubmit(onPlanned)
+  const onSubmit = (e: FormEvent) => {
+    e.preventDefault()
+    submit(`${base}/restart/plan`, target ? { instance: target } : {})
+  }
+  const check = !target ? access?.lifecycle : target === cluster.primary ? access?.restartPrimary : access?.restartPod
+  return (
+    <form className="form" onSubmit={onSubmit}>
+      <p className="muted">
+        Like <code>kubectl cnpg restart</code>. A rolling restart does the replicas one at a time, then the primary as the cluster's update
+        method says. A replica restarts by deleting its pod; the primary restarts in place, without a switchover.
+      </p>
+      <fieldset>
+        <legend>Restart</legend>
+        <Radio name="restart" value="" current={target} onChange={setTarget}>
+          Every instance (rolling restart)
+        </Radio>
+        {cluster.instanceList.map((i) => (
+          <Radio key={i.name} name="restart" value={i.name} current={target} onChange={setTarget}>
+            <span className="mono">{i.name}</span> <span className="muted">{i.role}</span>
+          </Radio>
+        ))}
+      </fieldset>
+      {target && target === cluster.primary && (
+        <Alert kind="warn">Writes stop until the primary is back up. To keep writes going, switch over first and restart it as a replica.</Alert>
+      )}
+      {check && !check.allowed && <Alert kind="warn">Not allowed: {check.reason}</Alert>}
+      <Submit busy={busy} error={error} />
+    </form>
+  )
+}
+
+export function ReplicaClusterForm({ base, cluster, onPlanned }: { base: string; cluster: ClusterDetail; onPlanned: (p: Plan) => void }) {
+  const t = cluster.topology
+  const demote = t.distributed && !t.replica
+  const others = (t.externalClusters ?? []).filter((n) => n !== t.self)
+  const [to, setTo] = useState(others[0] ?? '')
+  const [mode, setMode] = useState<'token' | 'none'>('token')
+  const [token, setToken] = useState('')
+  const { busy, error, submit } = usePlanSubmit(onPlanned)
+  const onSubmit = (e: FormEvent) => {
+    e.preventDefault()
+    if (demote) submit(`${base}/replica/demote/plan`, { to })
+    else if (!t.distributed) submit(`${base}/replica/promote/plan`, {})
+    else submit(`${base}/replica/promote/plan`, mode === 'none' ? { withoutToken: true } : { token: token.trim() })
+  }
+  if (demote) {
+    return (
+      <form className="form" onSubmit={onSubmit}>
+        <p className="muted">
+          Step one of moving the primary to another cluster: sets <code>spec.replica.primary</code> and <code>source</code> to the cluster you
+          pick. The operator stops writes here, archives the last WAL and writes a demotion token; then promote the other cluster with it.
+        </p>
+        {others.length === 0 ? (
+          <Alert kind="warn">This cluster has no external clusters to hand the primary role to.</Alert>
+        ) : (
+          <fieldset>
+            <legend>New primary cluster</legend>
+            {others.map((n) => (
+              <Radio key={n} name="to" value={n} current={to} onChange={setTo}>
+                <span className="mono">{n}</span>
+              </Radio>
+            ))}
+          </fieldset>
+        )}
+        {t.demotionToken && (
+          <Field label="Demotion token" hint="Already demoted once; this is the token from the last demotion.">
+            <input className="mono" readOnly value={t.demotionToken} />
+          </Field>
+        )}
+        <Alert kind="warn">No cluster takes writes until the other one is promoted.</Alert>
+        <Submit busy={busy} error={error} danger />
+      </form>
+    )
+  }
+  if (!t.distributed) {
+    return (
+      <form className="form" onSubmit={onSubmit}>
+        <p className="muted">
+          Sets <code>spec.replica.enabled</code> to false. The cluster leaves continuous recovery from <code>{t.source}</code> and takes writes.
+        </p>
+        <Alert kind="warn">
+          This detaches it for good: turning it back into a replica means rebuilding it. The source keeps running, so make sure applications
+          write to only one of them.
+        </Alert>
+        <Submit busy={busy} error={error} danger />
+      </form>
+    )
+  }
+  return (
+    <form className="form" onSubmit={onSubmit}>
+      <p className="muted">
+        Sets <code>spec.replica.primary</code> to <code>{t.self}</code>. The primary cluster is now <code>{t.primary}</code>; demote it first,
+        then promote this one with its demotion token so no data is lost.
+      </p>
+      <div className="radio-row">
+        <Radio name="mode" value="token" current={mode} onChange={setMode}>
+          With the demotion token
+        </Radio>
+        <Radio name="mode" value="none" current={mode} onChange={setMode}>
+          Without a token (failover)
+        </Radio>
+      </div>
+      {mode === 'token' ? (
+        <Field label="Promotion token" hint={`status.demotionToken of ${t.primary}. Leave empty to read it from ${t.primary} when it is in this namespace.`}>
+          <textarea className="mono" rows={3} value={token} onChange={(e) => setToken(e.target.value)} />
+        </Field>
+      ) : (
+        <Alert kind="warn">
+          Promotes at once, without waiting for the rest of {t.primary}'s WAL: recent writes there can be lost and {t.primary} has to be
+          rebuilt. Use it when {t.primary} is gone.
+        </Alert>
+      )}
+      <Submit busy={busy} error={error} danger={mode === 'none'} />
+    </form>
+  )
+}

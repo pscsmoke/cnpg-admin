@@ -447,6 +447,8 @@ type Topology struct {
 	// DemotionToken is set once a demoted primary cluster has shut down; the
 	// cluster that is promoted next uses it as its promotion token.
 	DemotionToken string `json:"demotionToken,omitempty"`
+	// ExternalClusters are the clusters it can replicate from.
+	ExternalClusters []string `json:"externalClusters,omitempty"`
 }
 
 // TopologyOf reads a cluster's replica cluster settings.
@@ -456,6 +458,9 @@ func TopologyOf(cl *cnpgv1.Cluster) Topology {
 		return Topology{}
 	}
 	t := Topology{Self: r.Self, Primary: r.Primary, Source: r.Source, DemotionToken: cl.Status.DemotionToken}
+	for _, e := range cl.Spec.ExternalClusters {
+		t.ExternalClusters = append(t.ExternalClusters, e.Name)
+	}
 	if t.Self == "" {
 		t.Self = cl.Name
 	}
@@ -656,10 +661,7 @@ func PlanDemote(ctx context.Context, c client.Reader, req DemoteRequest) (*chang
 	if t.Replica {
 		return nil, fmt.Errorf("cluster %s is already a replica cluster (its primary is %s)", cl.Name, t.Primary)
 	}
-	var ext []string
-	for _, e := range cl.Spec.ExternalClusters {
-		ext = append(ext, e.Name)
-	}
+	ext := t.ExternalClusters
 	if req.To == "" {
 		return nil, fmt.Errorf("pick the cluster that becomes the primary; external clusters: %s", orNoneList(ext))
 	}

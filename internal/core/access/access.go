@@ -48,6 +48,12 @@ func ClusterChecks(namespace, cluster, appSecret, superuserSecret string) []Chec
 		{Key: "backup", Verb: "create", Group: cnpgGroup, Resource: "backups", Namespace: namespace},
 		{Key: "switchover", Verb: "patch", Group: cnpgGroup, Resource: "clusters/status", Namespace: namespace, Name: cluster},
 		{Key: "scale", Verb: "patch", Group: cnpgGroup, Resource: "clusters", Namespace: namespace, Name: cluster},
+		// Hibernation, fencing, the rolling restart and replica cluster
+		// promotion patch the Cluster; restarting the primary patches its
+		// status; restarting a replica deletes its pod.
+		{Key: "lifecycle", Verb: "patch", Group: cnpgGroup, Resource: "clusters", Namespace: namespace, Name: cluster},
+		{Key: "restartPrimary", Verb: "patch", Group: cnpgGroup, Resource: "clusters/status", Namespace: namespace, Name: cluster},
+		{Key: "restartPod", Verb: "delete", Group: "", Resource: "pods", Namespace: namespace},
 		{Key: "logs", Verb: "get", Group: "", Resource: "pods/log", Namespace: namespace},
 		{Key: "appCredentials", Verb: "get", Group: "", Resource: "secrets", Namespace: namespace, Name: appSecret},
 	}
