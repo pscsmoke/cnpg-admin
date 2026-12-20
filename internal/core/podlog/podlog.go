@@ -130,10 +130,14 @@ func Read(ctx context.Context, cs kubernetes.Interface, c client.Reader, req Req
 
 // Scan reads lines from r and parses each one.
 func Scan(r io.Reader, each func(Line)) error {
+	return scanRaw(r, func(raw string) { each(Parse(raw)) })
+}
+
+func scanRaw(r io.Reader, each func(string)) error {
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 64<<10), 4<<20)
 	for sc.Scan() {
-		each(Parse(sc.Text()))
+		each(sc.Text())
 	}
 	return sc.Err()
 }
@@ -193,6 +197,13 @@ func Parse(raw string) Line {
 	}
 	if err := json.Unmarshal([]byte(raw), &v); err != nil {
 		return l
+	}
+	if v.Logger == "pgaudit" {
+		if e, ok := ParseAudit(raw); ok {
+			l.Time, l.Level, l.Logger = timestamp(v.TS), "AUDIT", v.Logger
+			l.Message = fmt.Sprintf("%s@%s: %s %s: %s", e.User, e.Database, e.Class, e.Command, e.Statement)
+			return l
+		}
 	}
 	l.Time, l.Level, l.Logger, l.Message = timestamp(v.TS), v.Level, v.Logger, v.Msg
 	if r := v.Record; r != nil && r.Message != "" {

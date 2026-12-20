@@ -20,6 +20,7 @@ import (
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 
+	"github.com/pscsmoke/cnpg-admin/internal/core/audit"
 	"github.com/pscsmoke/cnpg-admin/internal/core/fleet"
 	"github.com/pscsmoke/cnpg-admin/internal/core/kube"
 	"github.com/pscsmoke/cnpg-admin/internal/core/metrics"
@@ -56,6 +57,9 @@ type Config struct {
 	Version      string
 	// Audit receives one line per applied change. Nil means stderr.
 	Audit io.Writer
+	// Recorder writes the audit log (file and Events). Nil records only
+	// the lines on Audit.
+	Recorder *audit.Recorder
 	// Now is the clock; nil means time.Now.
 	Now func() time.Time
 	// Assets overrides the embedded frontend (tests).

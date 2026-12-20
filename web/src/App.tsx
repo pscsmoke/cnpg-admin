@@ -1,4 +1,5 @@
 import { api, ApiError, loginURL, signOut, type Session } from './api'
+import { AuditPage } from './Audit'
 import { ClusterPage } from './ClusterPage'
 import { Fleet } from './Fleet'
 import { useLoad } from './hooks'
@@ -26,6 +27,16 @@ export function App() {
           </span>
           CNPG Admin
         </a>
+        {data && (
+          <nav className="topnav">
+            <a href="#/" className={route.page !== 'audit' ? 'topnav-on' : ''}>
+              Fleet
+            </a>
+            <a href="#/audit" className={route.page === 'audit' ? 'topnav-on' : ''}>
+              Audit
+            </a>
+          </nav>
+        )}
         {data && data.mode === 'team' && (
           <span className="topbar-meta">
             {data.contexts.length} context{data.contexts.length === 1 ? '' : 's'} · signed in as{' '}
@@ -74,6 +85,8 @@ export function App() {
         <Empty>
           <Spinner /> Connecting…
         </Empty>
+      ) : route.page === 'audit' ? (
+        <AuditPage session={data} />
       ) : route.page === 'cluster' ? (
         <ClusterPage key={`${route.context}/${route.namespace}/${route.name}`} {...route} />
       ) : (

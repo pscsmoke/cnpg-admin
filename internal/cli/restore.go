@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/pscsmoke/cnpg-admin/internal/core/audit"
 	"github.com/pscsmoke/cnpg-admin/internal/core/kube"
 	"github.com/pscsmoke/cnpg-admin/internal/core/output"
 	"github.com/pscsmoke/cnpg-admin/internal/core/restore"
@@ -105,7 +107,14 @@ are asked to type the new cluster's name; --yes skips the question.`,
 					return errors.New("not confirmed; nothing was created (pass --yes to skip the question)")
 				}
 			}
-			if err := restore.Create(ctx, clients.Client, plan, false); err != nil {
+			rec, err := g.recorder(audit.CLI, errOut)
+			if err != nil {
+				return err
+			}
+			err = rec.Do(ctx, clients, audit.Actor{}, plan.AuditEntry(req.SourceCluster), func(ctx context.Context) error {
+				return restore.Create(ctx, clients.Client, plan, false)
+			})
+			if err != nil {
 				return err
 			}
 			fmt.Fprintf(errOut, "Created cluster %s/%s in context %s. Follow it with: cnpg-admin cluster list -n %s\n",

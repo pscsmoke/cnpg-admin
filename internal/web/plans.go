@@ -9,7 +9,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/pscsmoke/cnpg-admin/internal/core/audit"
 	"github.com/pscsmoke/cnpg-admin/internal/core/change"
+	"github.com/pscsmoke/cnpg-admin/internal/core/kube"
 )
 
 // PlanTTL is how long a checked plan can be applied. After that the person
@@ -48,6 +50,9 @@ type planView struct {
 type pending struct {
 	view  planView
 	apply func(ctx context.Context) error
+	// entry and clients are what the audit log records.
+	entry   audit.Entry
+	clients *kube.Clients
 	// owner is who planned it (see owner); others cannot see or apply it.
 	owner string
 }

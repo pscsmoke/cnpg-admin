@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -25,6 +26,7 @@ import (
 
 	cnpgv1 "github.com/cloudnative-pg/api/pkg/api/v1"
 
+	"github.com/pscsmoke/cnpg-admin/internal/core/audit"
 	"github.com/pscsmoke/cnpg-admin/internal/core/cluster"
 	"github.com/pscsmoke/cnpg-admin/internal/core/fleet"
 	"github.com/pscsmoke/cnpg-admin/internal/core/kube"
@@ -123,13 +125,15 @@ type teamHarness struct {
 	mu  sync.Mutex
 	now time.Time
 	log *bytes.Buffer
+	// auditPath is the audit log file.
+	auditPath string
 }
 
 func newTeamHarness(t *testing.T, mod func(*TeamConfig), objs ...client.Object) *teamHarness {
 	t.Helper()
 	s, _ := kube.Scheme()
 	c := fake.NewClientBuilder().WithScheme(s).WithObjects(objs...).WithStatusSubresource(&cnpgv1.Cluster{}).Build()
-	h := &teamHarness{t: t, now: t0, log: &bytes.Buffer{}}
+	h := &teamHarness{t: t, now: t0, log: &bytes.Buffer{}, auditPath: filepath.Join(t.TempDir(), "audit.jsonl")}
 	h.idp = newFakeIdP(t, func() time.Time { return h.now })
 	tc := TeamConfig{Issuer: h.idp.srv.URL, ClientID: "cnpg-admin", ClientSecret: "s", ExternalURL: ext, UsernamePrefix: "oidc:", GroupsPrefix: "oidc:"}
 	if mod != nil {
@@ -157,10 +161,11 @@ func newTeamHarness(t *testing.T, mod func(*TeamConfig), objs ...client.Object) 
 			t.Fatal("team mode used the server's own credentials")
 			return nil, nil
 		},
-		Version: "test",
-		Audit:   h.log,
-		Now:     func() time.Time { return h.now },
-		Assets:  fstest.MapFS{"index.html": {Data: []byte("<html>app</html>")}},
+		Version:  "test",
+		Audit:    h.log,
+		Recorder: &audit.Recorder{Log: &audit.File{Path: h.auditPath}, Interface: audit.Web, Now: func() time.Time { return h.now }},
+		Now:      func() time.Time { return h.now },
+		Assets:   fstest.MapFS{"index.html": {Data: []byte("<html>app</html>")}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -282,6 +287,13 @@ func TestTeamSignInAndImpersonation(t *testing.T) {
 	}
 	if !strings.Contains(h.log.String(), `user="oidc:alice@example.com"`) {
 		t.Errorf("audit line lacks the user: %s", h.log)
+	}
+	recs, err := audit.Read(h.auditPath, audit.Filter{})
+	if err != nil || len(recs) != 1 {
+		t.Fatalf("audit records = %+v, %v", recs, err)
+	}
+	if a := recs[0].Actor; a.KubeUser != "oidc:alice@example.com" || a.Source != SourceOIDC || strings.Join(a.Groups, ",") != "oidc:dba,oidc:eng" {
+		t.Errorf("audit actor = %+v", a)
 	}
 
 	// Sign out needs the CSRF header, then the session is gone.

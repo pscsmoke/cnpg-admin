@@ -14,6 +14,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/pscsmoke/cnpg-admin/internal/core/audit"
 	"github.com/pscsmoke/cnpg-admin/internal/core/fleet"
 	"github.com/pscsmoke/cnpg-admin/internal/core/kube"
 	"github.com/pscsmoke/cnpg-admin/internal/web"
@@ -75,6 +76,10 @@ kept in memory: run one replica, and a restart signs everyone out.`,
 			} else if contexts, err = fleetContexts(g); err != nil {
 				return err
 			}
+			rec, err := g.recorder(audit.Web, cmd.ErrOrStderr())
+			if err != nil {
+				return err
+			}
 			scope := fleet.Scope{Namespace: namespace, AllNamespaces: namespace == ""}
 			cfg := web.Config{
 				Contexts:     contexts,
@@ -85,6 +90,7 @@ kept in memory: run one replica, and a restart signs everyone out.`,
 				Version:      Version,
 				Audit:        cmd.ErrOrStderr(),
 				LocalUser:    localUser(),
+				Recorder:     rec,
 			}
 			switch auth {
 			case "token":

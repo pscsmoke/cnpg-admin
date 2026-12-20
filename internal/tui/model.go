@@ -32,6 +32,8 @@ type Config struct {
 	Manage *ManageConfig
 	// Operate turns on the operations screen (key O). Nil hides it.
 	Operate *OperateConfig
+	// Audit turns on the admin audit screen (key A). Nil hides it.
+	Audit *AuditConfig
 	// Metrics turns on the live metrics screen (key M). Nil hides it.
 	Metrics *MetricsConfig
 }
@@ -80,6 +82,7 @@ type Model struct {
 	ms manageScreen  // the databases and roles screen, when active
 	os opsScreen     // the operations screen, when active
 	mt metricsScreen // the metrics screen, when active
+	as auditScreen   // the admin audit screen, when active
 
 	width, height int
 }
@@ -149,7 +152,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 
-	case opsDetailMsg, opsPlanMsg, opsAppliedMsg, logsMsg, logsTickMsg, credsMsg:
+	case opsDetailMsg, opsPlanMsg, opsAppliedMsg, logsMsg, logsTickMsg, credsMsg, qaSettingsMsg, qaLogsMsg:
 		if m.os.active {
 			return m.updateOperate(msg)
 		}
@@ -162,6 +165,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case tea.KeyPressMsg:
+		if m.as.active {
+			return m.auditKeys(msg)
+		}
 		if m.mt.active {
 			return m.updateMetrics(msg)
 		}
@@ -182,6 +188,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if m.filtering {
 		var cmd tea.Cmd
 		m.filter, cmd = m.filter.Update(msg)
+		return m, cmd
+	}
+	if m.as.editing {
+		var cmd tea.Cmd
+		m.as.filter, cmd = m.as.filter.Update(msg)
 		return m, cmd
 	}
 	return m, nil
@@ -257,6 +268,8 @@ func (m Model) updateKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.openOperate()
 	case "B":
 		return m.openBackups()
+	case "A":
+		return m.openAudit()
 	case "M":
 		return m.openMetrics()
 	case "enter", "d":

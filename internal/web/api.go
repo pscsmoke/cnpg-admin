@@ -12,6 +12,7 @@ import (
 	"sigs.k8s.io/yaml"
 
 	"github.com/pscsmoke/cnpg-admin/internal/core/access"
+	"github.com/pscsmoke/cnpg-admin/internal/core/audit"
 	"github.com/pscsmoke/cnpg-admin/internal/core/backup"
 	"github.com/pscsmoke/cnpg-admin/internal/core/capability"
 	"github.com/pscsmoke/cnpg-admin/internal/core/change"
@@ -61,6 +62,14 @@ func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+c+"/credentials", s.credentials)
 	mux.HandleFunc("POST "+c+"/credentials/reveal", s.revealCredentials)
 
+	// Audit: what cnpg-admin changed, and statements inside PostgreSQL.
+	mux.HandleFunc("GET /api/audit", s.auditLog)
+	mux.HandleFunc("GET /api/audit/verify", s.auditVerify)
+	mux.HandleFunc("GET /api/contexts/{ctx}/audit-events", s.auditEvents)
+	mux.HandleFunc("GET "+c+"/query-audit", s.queryAudit)
+	mux.HandleFunc("POST "+c+"/query-audit/plan", s.planQueryAudit)
+	mux.HandleFunc("GET "+c+"/query-audit/logs", s.queryAuditLogs)
+
 	mux.HandleFunc("GET /api/plans/{id}", s.getPlan)
 	mux.HandleFunc("POST /api/plans/{id}/apply", s.applyPlan)
 	mux.HandleFunc("DELETE /api/plans/{id}", s.cancelPlan)
@@ -81,6 +90,7 @@ func (s *Server) session(w http.ResponseWriter, r *http.Request) {
 		"planTTL":  PlanTTL.Seconds(),
 		"mode":     mode,
 		"identity": identityOf(r),
+		"auditLog": s.auditPath(),
 	})
 }
 
@@ -92,8 +102,8 @@ func (s *Server) lister(r *http.Request) fleet.Lister {
 	return s.cfg.List
 }
 
-// actor names who a request acts for, in audit lines.
-func actor(r *http.Request) string {
+// identityName names who a request acts for, in stderr audit lines.
+func identityName(r *http.Request) string {
 	id := identityOf(r)
 	if id == nil || id.User == "" {
 		return "unknown"
@@ -312,7 +322,7 @@ func (s *Server) planRestore(w http.ResponseWriter, r *http.Request) {
 		Manifest: toYAML(p.Manifest()),
 		Done:     fmt.Sprintf("Created cluster %s/%s. The operator restores it next; it appears in the fleet view.", cl.Namespace, cl.Name),
 	}
-	s.store(w, r, &pending{view: v, apply: func(ctx context.Context) error {
+	s.store(w, r, &pending{view: v, entry: p.AuditEntry(req.SourceCluster), clients: c, apply: func(ctx context.Context) error {
 		return restore.Create(ctx, c.Client, p, false)
 	}})
 }
@@ -421,7 +431,7 @@ func (s *Server) planChange(w http.ResponseWriter, r *http.Request, kind string,
 	default:
 		v.Manifest = toYAML(p.Manifests)
 	}
-	s.store(w, r, &pending{view: v, apply: func(ctx context.Context) error { return p.Apply(ctx, c.Client, false) }})
+	s.store(w, r, &pending{view: v, entry: audit.EntryOf(p), clients: c, apply: func(ctx context.Context) error { return p.Apply(ctx, c.Client, false) }})
 }
 
 func (s *Server) store(w http.ResponseWriter, r *http.Request, p *pending) {
@@ -483,12 +493,12 @@ func (s *Server) applyPlan(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), time.Minute)
 	defer cancel()
-	err := p.apply(ctx)
+	err := s.cfg.Recorder.Do(ctx, p.clients, s.actor(r), p.entry, p.apply)
 	outcome := "applied"
 	if err != nil {
 		outcome = "failed: " + err.Error()
 	}
-	s.audit.Printf("user=%q context=%q kind=%s %q %s", actor(r), p.view.Context, p.view.Kind, p.view.Title, outcome)
+	s.audit.Printf("user=%q context=%q kind=%s %q %s", identityName(r), p.view.Context, p.view.Kind, p.view.Title, outcome)
 	if err != nil {
 		writeErr(w, err, http.StatusBadGateway)
 		return

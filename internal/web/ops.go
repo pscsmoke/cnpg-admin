@@ -9,6 +9,7 @@ import (
 
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/pscsmoke/cnpg-admin/internal/core/audit"
 	"github.com/pscsmoke/cnpg-admin/internal/core/backup"
 	"github.com/pscsmoke/cnpg-admin/internal/core/change"
 	"github.com/pscsmoke/cnpg-admin/internal/core/cluster"
@@ -178,13 +179,23 @@ func (s *Server) readCredentials(w http.ResponseWriter, r *http.Request, u crede
 	ctx, cancel := readCtx(r)
 	defer cancel()
 	ns, name := r.PathValue("ns"), r.PathValue("name")
-	cr, err := credentials.Get(ctx, c.Client, ns, name, u, reveal)
+	var cr *credentials.Credentials
+	get := func(ctx context.Context) (err error) {
+		cr, err = credentials.Get(ctx, c.Client, ns, name, u, reveal)
+		return err
+	}
+	var err error
 	if reveal {
+		title := fmt.Sprintf("Show %s password of %s/%s", u, ns, name)
+		e := audit.Entry{Action: "credentials.reveal", Namespace: ns, Cluster: name, Title: title}
+		err = s.cfg.Recorder.Do(ctx, c, s.actor(r), e, get)
 		outcome := "revealed"
 		if err != nil {
 			outcome = "failed: " + err.Error()
 		}
-		s.audit.Printf("user=%q context=%q kind=credentials.reveal %q %s", actor(r), c.Context, fmt.Sprintf("Show %s password of %s/%s", u, ns, name), outcome)
+		s.audit.Printf("user=%q context=%q kind=credentials.reveal %q %s", identityName(r), c.Context, title, outcome)
+	} else {
+		err = get(ctx)
 	}
 	if err != nil {
 		writeErr(w, err, http.StatusBadGateway)
