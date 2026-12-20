@@ -3,10 +3,12 @@
 package cli
 
 import (
+	"fmt"
 	"io"
 
 	"github.com/spf13/cobra"
 
+	"github.com/pscsmoke/cnpg-admin/internal/core/audit"
 	"github.com/pscsmoke/cnpg-admin/internal/core/config"
 	"github.com/pscsmoke/cnpg-admin/internal/core/kube"
 	"github.com/pscsmoke/cnpg-admin/internal/core/output"
@@ -22,8 +24,27 @@ type globalOptions struct {
 	configPath  string
 	metricsURL  string
 	metricsType string
+	auditLog    string
+	auditEvents bool
 
 	sources sourceCache
+}
+
+// recorder writes the audit log for one interface. Problems that do not stop
+// an action, such as an Event that could not be written, go to warn.
+func (g *globalOptions) recorder(iface string, warn io.Writer) (*audit.Recorder, error) {
+	path, err := audit.ResolvePath(g.auditLog)
+	if err != nil {
+		return nil, err
+	}
+	r := &audit.Recorder{Events: g.auditEvents, Interface: iface}
+	if path != "" {
+		r.Log = &audit.File{Path: path}
+	}
+	if warn != nil {
+		r.Warn = func(err error) { fmt.Fprintf(warn, "warning: %v\n", err) }
+	}
+	return r, nil
 }
 
 func (g *globalOptions) loader() kube.Loader { return kube.Loader{Kubeconfig: g.kubeconfig} }
@@ -48,6 +69,8 @@ func NewRootCommand(out, errOut io.Writer) *cobra.Command {
 	pf.StringVar(&g.configPath, "config", "", "cnpg-admin settings file (default: "+config.DefaultPath()+")")
 	pf.StringVar(&g.metricsURL, "metrics-url", "", "Prometheus-compatible query URL for metrics, for every context (overrides the settings file); Azure Monitor and Amazon Managed Prometheus URLs are recognised")
 	pf.StringVar(&g.metricsType, "metrics-type", "", "metrics backend type for --metrics-url: prometheus, azure or aws (default: from the URL)")
+	pf.StringVar(&g.auditLog, "audit-log", "", "audit log file for changes and password reveals, or \"off\" (default: $"+audit.EnvPath+" or ~/.local/state/cnpg-admin/audit.jsonl)")
+	pf.BoolVar(&g.auditEvents, "audit-events", true, "also record each change as a Kubernetes Event on the PostgreSQL cluster")
 
 	root.AddCommand(
 		newVersionCommand(),
@@ -60,6 +83,7 @@ func NewRootCommand(out, errOut io.Writer) *cobra.Command {
 		newTUICommand(g),
 		newMetricsCommand(g),
 		newServeCommand(g),
+		newAuditCommand(g),
 	)
 	return root
 }

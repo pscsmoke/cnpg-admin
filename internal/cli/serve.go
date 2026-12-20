@@ -10,6 +10,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/pscsmoke/cnpg-admin/internal/core/audit"
 	"github.com/pscsmoke/cnpg-admin/internal/core/fleet"
 	"github.com/pscsmoke/cnpg-admin/internal/web"
 )
@@ -46,6 +47,10 @@ bind another address, anyone who gets the link acts with your credentials.`,
 			if err != nil {
 				return err
 			}
+			rec, err := g.recorder(audit.Web, cmd.ErrOrStderr())
+			if err != nil {
+				return err
+			}
 			token, err := web.NewToken()
 			if err != nil {
 				return err
@@ -60,6 +65,7 @@ bind another address, anyone who gets the link acts with your credentials.`,
 				AllowedHosts:  allowedHosts,
 				Version:       Version,
 				Audit:         cmd.ErrOrStderr(),
+				Recorder:      rec,
 				MetricsSource: g.metricsSource,
 			})
 			if err != nil {

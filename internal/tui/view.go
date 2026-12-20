@@ -92,6 +92,9 @@ func (m Model) render() string {
 	if m.os.active {
 		return fit(m.operateView()+"\n\n"+m.operateFooter(), m.width)
 	}
+	if m.as.active {
+		return fit(m.auditView()+"\n\n"+m.auditFooter(), m.width)
+	}
 	var b strings.Builder
 	b.WriteString(m.titleLine() + "\n")
 	b.WriteString(m.statusLine() + "\n\n")
@@ -385,6 +388,9 @@ func (m Model) footerLine() string {
 	if m.cfg.Restore != nil {
 		keys = strings.Replace(keys, "enter details", "enter details · R restore", 1)
 	}
+	if m.cfg.Audit != nil {
+		keys = strings.Replace(keys, "r refresh", "A audit · r refresh", 1)
+	}
 	return dimStyle.Render(ansi.Truncate(keys, m.width, "…"))
 }
 
@@ -402,6 +408,8 @@ func (m Model) helpView() string {
 		{"D", "databases and roles of the selected cluster: create, drop"},
 		{"O", "operate the selected cluster: back up now, switch over, scale, logs, credentials"},
 		{"B", "backups of the selected cluster: health, schedules (create, edit, suspend, delete)"},
+		{"A", "admin audit log: every change and password reveal made with cnpg-admin"},
+		{"O then a", "query audit of the selected cluster: pgaudit settings and audited statements"},
 		{"M", "live metrics of the selected cluster: lag, connections, TPS, WAL archiving, slots"},
 		{"r", "refresh now"},
 		{"q", "quit"},

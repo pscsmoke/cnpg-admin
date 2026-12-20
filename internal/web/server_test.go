@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -21,6 +22,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
+	"github.com/pscsmoke/cnpg-admin/internal/core/audit"
 	"github.com/pscsmoke/cnpg-admin/internal/core/cluster"
 	"github.com/pscsmoke/cnpg-admin/internal/core/kube"
 	"github.com/pscsmoke/cnpg-admin/internal/core/metrics"
@@ -35,6 +37,7 @@ type harness struct {
 	srv   *Server
 	c     client.Client
 	audit *bytes.Buffer
+	log   string // audit log file
 	now   time.Time
 	// metricsErr, when set, is returned for every metrics read.
 	metricsErr error
@@ -47,7 +50,7 @@ func newHarness(t *testing.T, objs ...client.Object) *harness {
 		t.Fatal(err)
 	}
 	c := fake.NewClientBuilder().WithScheme(s).WithObjects(objs...).WithStatusSubresource(&cnpgv1.Cluster{}).Build()
-	h := &harness{t: t, c: c, audit: &bytes.Buffer{}, now: t0}
+	h := &harness{t: t, c: c, audit: &bytes.Buffer{}, now: t0, log: filepath.Join(t.TempDir(), "audit.jsonl")}
 	srv, err := New(Config{
 		Contexts: []string{"prod", "arn:aws:eks:eu-west-1:1:cluster/stage"},
 		List: func(ctx context.Context, kc string, now time.Time) ([]cluster.Summary, error) {
@@ -59,11 +62,12 @@ func newHarness(t *testing.T, objs ...client.Object) *harness {
 		Connect: func(kc string) (*kube.Clients, error) {
 			return &kube.Clients{Context: kc, Client: c, Kubernetes: k8sfake.NewClientset()}, nil
 		},
-		Token:   token,
-		Version: "test",
-		Audit:   h.audit,
-		Now:     func() time.Time { return h.now },
-		Assets:  fstest.MapFS{"index.html": {Data: []byte("<html>app</html>")}, "assets/app.js": {Data: []byte("js")}},
+		Token:    token,
+		Version:  "test",
+		Audit:    h.audit,
+		Recorder: &audit.Recorder{Log: &audit.File{Path: h.log}, Events: true, Interface: audit.Web, Now: func() time.Time { return h.now }},
+		Now:      func() time.Time { return h.now },
+		Assets:   fstest.MapFS{"index.html": {Data: []byte("<html>app</html>")}, "assets/app.js": {Data: []byte("js")}},
 		MetricsSource: func(context.Context, *kube.Clients) (metrics.Source, error) {
 			return testMetrics{h}, nil
 		},

@@ -280,6 +280,8 @@ func PlanCreateSchedule(ctx context.Context, c client.Reader, req ScheduleReques
 		sb.Spec.PluginConfiguration = &cnpgv1.BackupPluginConfiguration{Name: m.Plugin}
 	}
 	p := &change.Plan{
+		Action:    "schedule.create",
+		Target:    change.Target{Namespace: cl.Namespace, Cluster: cl.Name},
 		Title:     fmt.Sprintf("Schedule backups of cluster %s", cl.Name),
 		Steps:     []change.Step{{Verb: change.Create, Kind: "ScheduledBackup", Object: sb, Why: "the operator creates a Backup at each scheduled time"}},
 		Manifests: []any{sb},
@@ -444,7 +446,9 @@ func PlanEditSchedule(ctx context.Context, c client.Reader, req ScheduleEdit, no
 		fields = append(fields, strings.ToLower(ch.Label))
 	}
 	p := &change.Plan{
-		Title: title,
+		Action: "schedule.edit",
+		Target: change.Target{Namespace: sb.Namespace, Cluster: sb.Spec.Cluster.Name},
+		Title:  title,
 		Steps: []change.Step{{
 			Verb: change.Patch, Kind: "ScheduledBackup", Object: after,
 			Patch: client.MergeFromWithOptions(sb, client.MergeFromWithOptimisticLock{}),
@@ -494,6 +498,8 @@ func PlanDeleteSchedule(ctx context.Context, c client.Reader, namespace, name st
 	}
 	del := sb.DeepCopy()
 	p := &change.Plan{
+		Action:  "schedule.delete",
+		Target:  change.Target{Namespace: sb.Namespace, Cluster: sb.Spec.Cluster.Name},
 		Title:   "Delete backup schedule " + sb.Name,
 		Confirm: sb.Name,
 		Steps:   []change.Step{{Verb: change.Delete, Kind: "ScheduledBackup", Object: del, Why: "stop taking scheduled backups"}},
