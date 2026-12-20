@@ -43,6 +43,8 @@ type OperateConfig struct {
 	// Report writes a diagnostics report of the cluster and returns where.
 	// Nil hides the key.
 	Report func(ctx context.Context, kubeContext, namespace, name string) (string, error)
+	// QueryAudit turns on the query audit stage (key a). Nil hides it.
+	QueryAudit *QueryAuditConfig
 	// LogRefresh is how often a followed log is read again; zero means 3s.
 	LogRefresh time.Duration
 }
@@ -61,6 +63,8 @@ const (
 	oBackups
 	oSchedNew
 	oSchedEdit
+	oQueryAudit
+	oQAClasses
 )
 
 type (
@@ -127,6 +131,13 @@ type opsScreen struct {
 	schedCursor int
 	cronIn      textinput.Model
 	methodIdx   int
+
+	// query audit
+	qa       *cluster.QueryAudit
+	qaErr    error
+	qaLogs   *podlog.AuditResult
+	qaLogErr error
+	qaIn     textinput.Model
 
 	// credentials
 	user   credentials.User
@@ -208,6 +219,12 @@ func (m Model) updateOperate(msg tea.Msg) (tea.Model, tea.Cmd) {
 			back = oBackups
 		}
 		o.stage, o.plan, o.err = back, nil, nil
+		if o.from == oQueryAudit {
+			o.stage = oQueryAudit
+			m2, cmd := m.reloadOperate()
+			m3, cmd2 := m2.readQueryAudit()
+			return m3, tea.Batch(cmd, cmd2)
+		}
 		return m.reloadOperate()
 	case logsMsg:
 		if msg.gen != o.gen || o.stage != oLogs {
@@ -236,6 +253,8 @@ func (m Model) updateOperate(msg tea.Msg) (tea.Model, tea.Cmd) {
 			o.flash, o.err = "✓ Diagnostics report written to "+msg.path, nil
 		}
 		return m, nil
+	case qaSettingsMsg, qaLogsMsg:
+		return m.updateQueryAudit(msg)
 	case credsMsg:
 		if msg.gen != o.gen || o.stage != oCreds {
 			return m, nil
@@ -271,6 +290,8 @@ func (m Model) operateKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.backupsKeys(msg)
 	case oSchedNew, oSchedEdit:
 		return m.schedFormKeys(msg)
+	case oQueryAudit, oQAClasses:
+		return m.queryAuditKeys(msg)
 	}
 	n := 0
 	if o.detail != nil {
@@ -395,6 +416,8 @@ func (m Model) operateKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			path, err := write(ctx, s.Context, s.Namespace, s.Name)
 			return reportMsg{path: path, err: err}
 		}
+	case "a":
+		return m.openQueryAudit()
 	case "c":
 		if m.cfg.Operate.Credentials == nil {
 			return m, nil
@@ -681,6 +704,8 @@ func (m Model) operateView() string {
 		return b.String() + m.credsView()
 	case oBackups, oSchedNew, oSchedEdit:
 		return b.String() + m.backupsView()
+	case oQueryAudit, oQAClasses:
+		return b.String() + m.queryAuditView()
 	case oPlanning:
 		b.WriteString(dimStyle.Render("Checking the change with the API server…"))
 		return b.String()
@@ -926,7 +951,7 @@ func (m Model) operateFooter() string {
 	var keys string
 	switch m.os.stage {
 	case oMain:
-		return dimStyle.Render(ansi.Truncate("↑/↓ instance · b back up now · B backups · w switch over · i scale · l logs · c credentials · D diagnostics report · r reload · esc back", m.width, "…")) + "\n" +
+		return dimStyle.Render(ansi.Truncate("↑/↓ instance · b back up now · B backups · w switch over · i scale · l logs · a query audit · c credentials · D diagnostics report · r reload · esc back", m.width, "…")) + "\n" +
 			dimStyle.Render(ansi.Truncate("x/X restart instance/cluster · f/F fence/unfence instance/all · h hibernate/wake · p promote/demote cluster · d delete cluster", m.width, "…"))
 	case oScale:
 		keys = "+/- or type · enter check · esc cancel"
@@ -948,6 +973,10 @@ func (m Model) operateFooter() string {
 		keys = "type the cron (6 fields, seconds first, or @daily) · tab method · enter check · esc cancel"
 	case oSchedEdit:
 		keys = "type the new cron · enter check · esc cancel"
+	case oQueryAudit:
+		keys = "↑/↓ pgup/pgdn scroll · e turn on/change classes · o turn off · r reload · esc back"
+	case oQAClasses:
+		keys = "type classes, comma-separated · enter check · esc cancel"
 	default:
 		keys = "ctrl+c quit"
 	}

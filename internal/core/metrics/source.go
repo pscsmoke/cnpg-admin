@@ -1,0 +1,163 @@
+// Package metrics reads the Prometheus metrics that every CloudNativePG
+// instance exports on port 9187 and turns them into the handful of signals
+// an operator acts on: replication lag, connections, TPS, WAL archiving,
+// slots, long transactions, wraparound and so on.
+//
+// Raw metrics come from a Source. The first one, ProxySource, reads each
+// pod's exporter live through the Kubernetes API server's pod proxy, so it
+// needs nothing installed in the cluster, only "get" on pods/proxy. A query
+// backend (Prometheus, Azure Monitor managed Prometheus, Amazon Managed
+// Prometheus) implements the same interface. Signals, thresholds and rates
+// are computed here from raw metric names, one name at a time, so every
+// source shares the same logic.
+package metrics
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"io"
+	"math"
+	"time"
+
+	dto "github.com/prometheus/client_model/go"
+	"github.com/prometheus/common/expfmt"
+	"github.com/prometheus/common/model"
+	"k8s.io/client-go/kubernetes"
+)
+
+// Port is the CNPG instance exporter's port.
+const Port = 9187
+
+// Target is one instance to read.
+type Target struct {
+	Namespace string `json:"namespace"`
+	Pod       string `json:"pod"`
+	// TLS is true when the cluster serves metrics over HTTPS
+	// (.spec.monitoring.tls.enabled).
+	TLS bool `json:"tls,omitempty"`
+}
+
+// Series is one time series' current value.
+type Series struct {
+	Labels map[string]string
+	Value  float64
+}
+
+// Raw is one instance's metrics, by metric name.
+type Raw map[string][]Series
+
+// Source reads one instance's raw metrics.
+type Source interface {
+	Read(ctx context.Context, t Target) (Raw, error)
+}
+
+// ProxySource reads the exporter through the API server's pod proxy:
+// GET /api/v1/namespaces/{ns}/pods/{[https:]pod:9187}/proxy/metrics.
+type ProxySource struct {
+	Kubernetes kubernetes.Interface
+	// Timeout bounds one read; 0 means 10 seconds.
+	Timeout time.Duration
+}
+
+// maxBody bounds one exporter response. A cluster with many databases and
+// custom queries can export a lot, but not this much.
+const maxBody = 32 << 20
+
+// Read implements Source.
+func (p ProxySource) Read(ctx context.Context, t Target) (Raw, error) {
+	timeout := p.Timeout
+	if timeout == 0 {
+		timeout = 10 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	name := fmt.Sprintf("%s:%d", t.Pod, Port)
+	if t.TLS {
+		name = "https:" + name
+	}
+	rc, err := p.Kubernetes.CoreV1().RESTClient().Get().
+		Namespace(t.Namespace).Resource("pods").Name(name).
+		SubResource("proxy").Suffix("metrics").Stream(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("reading metrics of %s: %w", t.Pod, err)
+	}
+	defer rc.Close()
+	body, err := io.ReadAll(io.LimitReader(rc, maxBody))
+	if err != nil {
+		return nil, fmt.Errorf("reading metrics of %s: %w", t.Pod, err)
+	}
+	return Parse(bytes.NewReader(body))
+}
+
+// Parse reads the Prometheus text exposition format.
+func Parse(r io.Reader) (Raw, error) {
+	p := expfmt.NewTextParser(model.UTF8Validation)
+	fams, err := p.TextToMetricFamilies(r)
+	if err != nil {
+		return nil, fmt.Errorf("parsing metrics: %w", err)
+	}
+	out := make(Raw, len(fams))
+	for name, f := range fams {
+		for _, m := range f.GetMetric() {
+			v, ok := value(f.GetType(), m)
+			if !ok {
+				continue
+			}
+			labels := make(map[string]string, len(m.GetLabel()))
+			for _, l := range m.GetLabel() {
+				labels[l.GetName()] = l.GetValue()
+			}
+			out[name] = append(out[name], Series{Labels: labels, Value: v})
+		}
+	}
+	return out, nil
+}
+
+func value(t dto.MetricType, m *dto.Metric) (float64, bool) {
+	switch t {
+	case dto.MetricType_COUNTER:
+		return m.GetCounter().GetValue(), true
+	case dto.MetricType_GAUGE:
+		return m.GetGauge().GetValue(), true
+	case dto.MetricType_UNTYPED:
+		return m.GetUntyped().GetValue(), true
+	}
+	return 0, false // histograms and summaries carry nothing we chart
+}
+
+// Sum adds every series of a metric whose labels match; ok is false when
+// the metric has no such series.
+func (r Raw) Sum(name string, match map[string]string) (float64, bool) {
+	var sum float64
+	found := false
+	for _, s := range r[name] {
+		if matches(s.Labels, match) && !math.IsNaN(s.Value) {
+			sum += s.Value
+			found = true
+		}
+	}
+	return sum, found
+}
+
+// Max is the largest value of a metric whose labels match.
+func (r Raw) Max(name string, match map[string]string) (float64, bool) {
+	best := math.Inf(-1)
+	found := false
+	for _, s := range r[name] {
+		if matches(s.Labels, match) && !math.IsNaN(s.Value) && s.Value > best {
+			best = s.Value
+			found = true
+		}
+	}
+	return best, found
+}
+
+func matches(labels, match map[string]string) bool {
+	for k, v := range match {
+		if labels[k] != v {
+			return false
+		}
+	}
+	return true
+}

@@ -12,6 +12,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/utils/ptr"
 
+	"github.com/pscsmoke/cnpg-admin/internal/core/audit"
 	"github.com/pscsmoke/cnpg-admin/internal/core/credentials"
 	"github.com/pscsmoke/cnpg-admin/internal/core/podlog"
 )
@@ -123,6 +124,9 @@ func TestCredentialsMaskedUntilRevealed(t *testing.T) {
 	}
 	if !strings.Contains(h.audit.String(), "kind=credentials.reveal") || !strings.Contains(h.audit.String(), "revealed") {
 		t.Fatalf("audit = %q", h.audit)
+	}
+	if recs, err := audit.Read(h.log, audit.Filter{}); err != nil || len(recs) != 1 || recs[0].Result != audit.Revealed || recs[0].Action != "credentials.reveal" {
+		t.Fatalf("audit log = %+v, %v", recs, err)
 	}
 	if w := h.do("POST", "/api/clusters/prod/db/pg/credentials/reveal", map[string]string{"user": "superuser"}); w.Code == 200 || !strings.Contains(w.Body.String(), "superuser access is off") {
 		t.Fatalf("superuser: %d %s", w.Code, w.Body)

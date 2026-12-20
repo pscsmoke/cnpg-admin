@@ -128,6 +128,8 @@ func PlanSwitchover(ctx context.Context, c client.Reader, req SwitchoverRequest,
 	after.Status.PhaseReason = reason
 
 	p := &change.Plan{
+		Action:  "cluster.switchover",
+		Target:  change.Target{Namespace: cl.Namespace, Cluster: cl.Name},
 		Title:   fmt.Sprintf("Switch over cluster %s to %s", cl.Name, req.Target),
 		Confirm: req.Target,
 		Steps: []change.Step{{
@@ -209,7 +211,9 @@ func PlanScale(ctx context.Context, c client.Reader, req ScaleRequest) (*change.
 		verb = "Scale down"
 	}
 	p := &change.Plan{
-		Title: fmt.Sprintf("%s cluster %s from %d to %d instances", verb, cl.Name, cur, want),
+		Action: "cluster.scale",
+		Target: change.Target{Namespace: cl.Namespace, Cluster: cl.Name},
+		Title:  fmt.Sprintf("%s cluster %s from %d to %d instances", verb, cl.Name, cur, want),
 		Steps: []change.Step{{
 			Verb: change.Patch, Kind: "Cluster", Object: after, Patch: patch,
 			Why: fmt.Sprintf("set spec.instances from %d to %d", cur, want),

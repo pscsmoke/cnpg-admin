@@ -285,7 +285,7 @@ func PlanCreate(ctx context.Context, c client.Reader, req CreateRequest) (*chang
 		d.Spec.Schemas = append(d.Spec.Schemas, cnpgv1.SchemaSpec{DatabaseObjectSpec: cnpgv1.DatabaseObjectSpec{Name: s, Ensure: cnpgv1.EnsurePresent}, Owner: req.Owner})
 	}
 
-	p := &change.Plan{Title: fmt.Sprintf("Create database %s on cluster %s/%s", req.Name, req.Namespace, req.Cluster)}
+	p := &change.Plan{Action: "database.create", Target: change.Target{Namespace: req.Namespace, Cluster: req.Cluster}, Title: fmt.Sprintf("Create database %s on cluster %s/%s", req.Name, req.Namespace, req.Cluster)}
 	p.Add("Database", req.Name)
 	p.Add("Owner", req.Owner)
 	p.Add("Cluster", req.Namespace+"/"+req.Cluster)
@@ -328,7 +328,7 @@ func PlanDrop(ctx context.Context, c client.Reader, req DropRequest) (*change.Pl
 	if err != nil {
 		return nil, err
 	}
-	p := &change.Plan{Confirm: d.Spec.Name}
+	p := &change.Plan{Action: "database.drop", Target: change.Target{Namespace: d.Namespace, Cluster: d.Spec.ClusterRef.Name}, Confirm: d.Spec.Name}
 	p.Add("Database", d.Spec.Name)
 	p.Add("Cluster", d.Namespace+"/"+d.Spec.ClusterRef.Name)
 	p.Add("Resource", "Database "+d.Name)

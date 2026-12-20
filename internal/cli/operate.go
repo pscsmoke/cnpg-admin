@@ -10,6 +10,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/pscsmoke/cnpg-admin/internal/core/audit"
 	"github.com/pscsmoke/cnpg-admin/internal/core/backup"
 	"github.com/pscsmoke/cnpg-admin/internal/core/change"
 	"github.com/pscsmoke/cnpg-admin/internal/core/cluster"
@@ -262,7 +263,20 @@ The password is masked unless you pass --reveal. Reading the Secret needs
 			if err != nil {
 				return err
 			}
-			c, err := credentials.Get(cmd.Context(), clients.Client, ns, args[0], u, reveal)
+			var c *credentials.Credentials
+			get := func(ctx context.Context) (err error) {
+				c, err = credentials.Get(ctx, clients.Client, ns, args[0], u, reveal)
+				return err
+			}
+			if reveal {
+				rec, rerr := g.recorder(audit.CLI, cmd.ErrOrStderr())
+				if rerr != nil {
+					return rerr
+				}
+				err = rec.Do(cmd.Context(), clients, audit.Actor{}, revealEntry(ns, args[0], u), get)
+			} else {
+				err = get(cmd.Context())
+			}
 			if err != nil {
 				return err
 			}
@@ -327,4 +341,12 @@ func allLogs(cmd *cobra.Command, clients *kube.Clients, req podlog.Request, raw 
 		fmt.Fprintf(cmd.ErrOrStderr(), "warning: %s: %v\n", pod, err)
 	})
 	return nil
+}
+
+// revealEntry describes a password reveal for the audit log.
+func revealEntry(ns, cluster string, u credentials.User) audit.Entry {
+	return audit.Entry{
+		Action: "credentials.reveal", Namespace: ns, Cluster: cluster,
+		Title: fmt.Sprintf("Show %s password of %s/%s", u, ns, cluster),
+	}
 }
