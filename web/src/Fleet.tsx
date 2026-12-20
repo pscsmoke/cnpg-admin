@@ -1,0 +1,213 @@
+import { useMemo, useState } from 'react'
+import { api, type ClusterSummary, type Fleet as FleetData, type Health } from './api'
+import { ago, shortImage, when } from './format'
+import { useLoad } from './hooks'
+import { href } from './router'
+import { Alert, Empty, HealthBadge, Spinner } from './ui'
+
+const REFRESH_MS = 15000
+// CNPG's phase text for a healthy cluster; not worth repeating under Degraded.
+const HEALTHY_PHASE = 'Cluster in healthy state'
+const HEALTHS: Health[] = ['Healthy', 'Working', 'Degraded', 'Unknown']
+
+type SortKey = 'context' | 'namespace' | 'name' | 'health' | 'instances' | 'lastBackup' | 'created'
+
+const healthRank: Record<string, number> = { Degraded: 0, Unknown: 1, Working: 2, Healthy: 3 }
+
+export function Fleet({ contexts }: { contexts: string[] }) {
+  const [selected, setSelected] = useState<string[]>([])
+  const [auto, setAuto] = useState(true)
+  const [query, setQuery] = useState('')
+  const [health, setHealth] = useState<Health | ''>('')
+  const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: 'health', desc: false })
+
+  const qs = selected.map((c) => `context=${encodeURIComponent(c)}`).join('&')
+  const fleet = useLoad(() => api<FleetData>(`/api/fleet${qs ? '?' + qs : ''}`), qs, auto ? REFRESH_MS : 0)
+
+  const all = useMemo(() => fleet.data?.results.flatMap((r) => r.clusters) ?? [], [fleet.data])
+  const failed = fleet.data?.results.filter((r) => r.error) ?? []
+  const multi = (fleet.data?.results.length ?? 0) > 1
+
+  const rows = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    const out = all.filter(
+      (c) =>
+        (!health || c.health === health) &&
+        (!q || [c.context, c.namespace, c.name, c.primary, c.image, c.phase].some((v) => v.toLowerCase().includes(q))),
+    )
+    const val = (c: ClusterSummary): string | number => {
+      switch (sort.key) {
+        case 'health':
+          return healthRank[c.health] ?? 9
+        case 'instances':
+          return c.readyInstances - c.instances
+        case 'lastBackup':
+          return c.lastBackup ? Date.parse(c.lastBackup) : 0
+        case 'created':
+          return Date.parse(c.created)
+        default:
+          return c[sort.key]
+      }
+    }
+    return out.sort((a, b) => {
+      const x = val(a)
+      const y = val(b)
+      const d = x < y ? -1 : x > y ? 1 : `${a.context}/${a.namespace}/${a.name}`.localeCompare(`${b.context}/${b.namespace}/${b.name}`)
+      return sort.desc ? -d : d
+    })
+  }, [all, query, health, sort])
+
+  const toggleContext = (c: string) =>
+    setSelected((s) => (s.includes(c) ? s.filter((x) => x !== c) : [...s, c].sort()))
+
+  const th = (key: SortKey, label: string) => (
+    <th aria-sort={sort.key === key ? (sort.desc ? 'descending' : 'ascending') : 'none'}>
+      <button type="button" className="th-sort" onClick={() => setSort((s) => ({ key, desc: s.key === key ? !s.desc : false }))}>
+        {label}
+        {sort.key === key ? (sort.desc ? ' ↓' : ' ↑') : ''}
+      </button>
+    </th>
+  )
+
+  return (
+    <main className="page">
+      <div className="page-head">
+        <div>
+          <h1>Fleet</h1>
+          <p className="muted">
+            Every CloudNativePG cluster in {selected.length || contexts.length} context
+            {(selected.length || contexts.length) === 1 ? '' : 's'}.
+            {fleet.data && <> Updated {when(fleet.data.at)}.</>}
+          </p>
+        </div>
+        <div className="toolbar">
+          <label className="check">
+            <input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} /> Auto-refresh
+          </label>
+          <button type="button" className="btn btn-secondary" onClick={fleet.reload} disabled={fleet.loading}>
+            {fleet.loading ? <Spinner /> : 'Refresh'}
+          </button>
+        </div>
+      </div>
+
+      {contexts.length > 1 && (
+        <div className="chips" role="group" aria-label="Contexts">
+          <button type="button" className={`chip ${selected.length === 0 ? 'chip-on' : ''}`} onClick={() => setSelected([])}>
+            All contexts
+          </button>
+          {contexts.map((c) => (
+            <button
+              type="button"
+              key={c}
+              className={`chip ${selected.includes(c) ? 'chip-on' : ''}`}
+              onClick={() => toggleContext(c)}
+              aria-pressed={selected.includes(c)}
+            >
+              {c}
+            </button>
+          ))}
+        </div>
+      )}
+
+      <div className="tiles">
+        <button type="button" className={`tile ${health === '' ? 'tile-on' : ''}`} onClick={() => setHealth('')}>
+          <span className="tile-n">{all.length}</span>
+          <span className="tile-l">Clusters</span>
+        </button>
+        {HEALTHS.map((h) => (
+          <button
+            type="button"
+            key={h}
+            className={`tile tile-${h.toLowerCase()} ${health === h ? 'tile-on' : ''}`}
+            onClick={() => setHealth(health === h ? '' : h)}
+          >
+            <span className="tile-n">{fleet.data?.counts[h] ?? 0}</span>
+            <span className="tile-l">{h}</span>
+          </button>
+        ))}
+      </div>
+
+      {fleet.error && <Alert>Could not refresh: {fleet.error}</Alert>}
+      {failed.length > 0 && (
+        <Alert kind="warn">
+          <strong>
+            {failed.length} context{failed.length === 1 ? '' : 's'} could not be read.
+          </strong>{' '}
+          The clusters of the others are shown.
+          <ul className="plain">
+            {failed.map((f) => (
+              <li key={f.context}>
+                <code>{f.context}</code>: {f.error?.replace(`context "${f.context}": `, '')}
+              </li>
+            ))}
+          </ul>
+        </Alert>
+      )}
+
+      <div className="filter">
+        <input
+          type="search"
+          placeholder="Filter by name, namespace, context, primary or image"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          aria-label="Filter clusters"
+        />
+      </div>
+
+      {!fleet.data && fleet.loading ? (
+        <Empty>
+          <Spinner /> Reading clusters…
+        </Empty>
+      ) : rows.length === 0 ? (
+        <Empty>{all.length === 0 ? 'No CNPG clusters found in these contexts.' : 'No clusters match the filter.'}</Empty>
+      ) : (
+        <div className="table-wrap">
+          <table className="table">
+            <thead>
+              <tr>
+                {multi && th('context', 'Context')}
+                {th('namespace', 'Namespace')}
+                {th('name', 'Cluster')}
+                {th('health', 'Health')}
+                {th('instances', 'Ready')}
+                <th>Primary</th>
+                <th>Image</th>
+                {th('lastBackup', 'Last backup')}
+                {th('created', 'Age')}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((c) => {
+                const link = href({ page: 'cluster', context: c.context, namespace: c.namespace, name: c.name, tab: 'overview' })
+                return (
+                  <tr key={`${c.context}/${c.namespace}/${c.name}`} className="row-link" onClick={() => (window.location.hash = link)}>
+                    {multi && <td className="muted">{c.context}</td>}
+                    <td>{c.namespace}</td>
+                    <td>
+                      <a href={link} onClick={(e) => e.stopPropagation()}>
+                        <strong>{c.name}</strong>
+                      </a>
+                    </td>
+                    <td>
+                      <HealthBadge health={c.health} />
+                      {c.health !== 'Healthy' && c.phase && c.phase !== HEALTHY_PHASE && <div className="sub">{c.phase}</div>}
+                    </td>
+                    <td className={c.readyInstances < c.instances ? 'warn-text' : ''}>
+                      {c.readyInstances}/{c.instances}
+                    </td>
+                    <td className="mono">{c.primary || '–'}</td>
+                    <td className="mono" title={c.image}>
+                      {shortImage(c.image)}
+                    </td>
+                    <td title={when(c.lastBackup)}>{c.lastBackup ? ago(c.lastBackup) + ' ago' : <span className="muted">never</span>}</td>
+                    <td>{ago(c.created)}</td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </main>
+  )
+}

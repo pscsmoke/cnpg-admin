@@ -26,6 +26,19 @@ import (
 	"github.com/pscsmoke/cnpg-admin/internal/core/kube"
 )
 
+// envs holds each test's API server, for tests that add users. Integration
+// tests do not run in parallel.
+var envs = map[string]*envtest.Environment{}
+
+func currentEnv(t *testing.T) *envtest.Environment {
+	t.Helper()
+	env, ok := envs[t.Name()]
+	if !ok {
+		t.Fatal("no API server started for this test")
+	}
+	return env
+}
+
 func startAPIServer(t *testing.T) (client.Client, string) {
 	t.Helper()
 	crds := os.Getenv("CNPG_CRDS")
@@ -38,6 +51,8 @@ func startAPIServer(t *testing.T) (client.Client, string) {
 		t.Fatalf("starting envtest: %v", err)
 	}
 	t.Cleanup(func() { _ = env.Stop() })
+	envs[t.Name()] = env
+	t.Cleanup(func() { delete(envs, t.Name()) })
 
 	user, err := env.AddUser(envtest.User{Name: "admin", Groups: []string{"system:masters"}}, nil)
 	if err != nil {

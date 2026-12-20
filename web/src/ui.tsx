@@ -1,0 +1,111 @@
+import { useEffect, useRef, type ReactNode } from 'react'
+import type { AccessResult, Health } from './api'
+
+export function HealthBadge({ health }: { health: Health | string }) {
+  return <span className={`badge health-${String(health).toLowerCase()}`}>{health}</span>
+}
+
+export function Status({ value }: { value: string }) {
+  const v = value.toLowerCase()
+  const tone = ['healthy', 'applied', 'completed', 'true', 'ready'].includes(v)
+    ? 'ok'
+    : ['failed', 'error', 'false', 'degraded'].includes(v)
+      ? 'bad'
+      : 'neutral'
+  return <span className={`pill pill-${tone}`}>{value || '–'}</span>
+}
+
+export function Alert({ kind = 'error', children }: { kind?: 'error' | 'warn' | 'info' | 'ok'; children: ReactNode }) {
+  return (
+    <div className={`alert alert-${kind}`} role={kind === 'error' ? 'alert' : 'status'}>
+      {children}
+    </div>
+  )
+}
+
+export function Empty({ children }: { children: ReactNode }) {
+  return <div className="empty">{children}</div>
+}
+
+// ActionButton greys itself out when Kubernetes RBAC says no, and says why.
+export function ActionButton({
+  access,
+  onClick,
+  children,
+  danger,
+  small,
+}: {
+  access?: AccessResult
+  onClick: () => void
+  children: ReactNode
+  danger?: boolean
+  small?: boolean
+}) {
+  const denied = access !== undefined && !access.allowed
+  const title = denied ? `Not allowed: ${access?.reason ?? 'Kubernetes RBAC denies this'}` : undefined
+  return (
+    <button
+      type="button"
+      className={`btn btn-secondary ${danger ? 'btn-danger' : ''} ${small ? 'btn-small' : ''}`}
+      onClick={onClick}
+      disabled={denied}
+      title={title}
+    >
+      {children}
+    </button>
+  )
+}
+
+export function Modal({
+  title,
+  onClose,
+  children,
+  wide,
+}: {
+  title: string
+  onClose: () => void
+  children: ReactNode
+  wide?: boolean
+}) {
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const prev = document.activeElement as HTMLElement | null
+    const first = ref.current?.querySelector<HTMLElement>('input, select, textarea, button:not(.modal-close)')
+    first?.focus()
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      prev?.focus()
+    }
+  }, [onClose])
+  return (
+    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className={`modal ${wide ? 'modal-wide' : ''}`} role="dialog" aria-modal="true" aria-label={title} ref={ref}>
+        <header className="modal-head">
+          <h2>{title}</h2>
+          <button type="button" className="modal-close" onClick={onClose} aria-label="Close">
+            ×
+          </button>
+        </header>
+        <div className="modal-body">{children}</div>
+      </div>
+    </div>
+  )
+}
+
+export function Field({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) {
+  return (
+    <label className="field">
+      <span className="field-label">{label}</span>
+      {children}
+      {hint && <span className="field-hint">{hint}</span>}
+    </label>
+  )
+}
+
+export function Spinner() {
+  return <span className="spinner" aria-label="Loading" />
+}

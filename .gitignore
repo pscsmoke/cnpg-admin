@@ -1,3 +1,4 @@
 /bin/
 /.cache/
 /dist/
+/web/node_modules/

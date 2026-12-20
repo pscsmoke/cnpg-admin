@@ -10,7 +10,9 @@ serves, list CNPG clusters with their health, list backups, and restore a
 cluster to a new one, to the latest point or a point in time, and create and
 drop databases and roles. The TUI shows a live fleet view of every CNPG
 cluster across your contexts and can start a restore or manage a cluster's
-databases and roles from it. The web UI comes next.
+databases and roles from it. The web dashboard (`cnpg-admin serve`) shows the
+same fleet and cluster details and does the same restores and database and
+role changes, with the same checks.
 
 ## Install
 
@@ -133,6 +135,34 @@ and one that can't be reached is listed under the table without hiding the
 rest. Keys: `↑/↓` move, `enter` details, `R` restore, `D` databases and roles, `/` filter, `p` only problems,
 `s` sort (health, context, name, age), `r` refresh, `?` help, `q` quit.
 
+### Web dashboard
+
+```sh
+cnpg-admin serve                             # every context, on http://127.0.0.1:8484
+cnpg-admin serve --context prod,staging -n db
+cnpg-admin serve --addr 127.0.0.1:9000
+```
+
+Open the link it prints. The dashboard shows the fleet (health tiles, a
+sortable, filterable table across contexts, unreachable contexts listed
+apart) and, per cluster, its instances, conditions, services, recent events,
+backups, databases and roles. From a cluster you can restore into a new
+cluster (latest, a time, LSN, transaction ID, restore point or end of a
+backup), and create and drop databases and roles.
+
+It acts as you, with your kubeconfig, so Kubernetes RBAC decides what it can
+do; actions RBAC denies are greyed out (checked with
+`SelfSubjectAccessReview`). Every change is built by the same core as the
+CLI, checked by the API server in a server-side dry run, and shown with its
+API calls and manifest before you apply it. Drops and restores ask you to
+type the name. A checked plan is applied exactly as shown, once, within 10
+minutes. Each applied change is logged to stderr.
+
+Only the browser that opened the printed link can use it: the link's token
+becomes an HttpOnly, SameSite=Strict cookie, changes need a custom header and
+a same-origin `Origin`, and the `Host` header must be loopback (add names
+with `--allowed-host`). It listens on 127.0.0.1 unless you pass `--addr`.
+
 `--kubeconfig`, `KUBECONFIG` and `~/.kube/config` are read the same way as
 `kubectl`, so exec plugins (EKS, GKE, AKS, OIDC) work unchanged.
 
@@ -152,11 +182,19 @@ make test               # unit tests
 make test-integration   # CLI against a real API server with the CNPG CRDs (envtest)
 make lint
 make build              # bin/cnpg-admin
+make web                # rebuild the web frontend (needs Node.js 22+)
 ```
 
 Layout: `internal/core` holds all Kubernetes and CNPG logic; `internal/cli`,
-`internal/tui` (and later `internal/web`) only parse input and render core
-results. Interfaces never call the Kubernetes API directly.
+`internal/tui` and `internal/web` only parse input and render core results.
+Interfaces never call the Kubernetes API directly.
+
+The web frontend is React and TypeScript in `web/`, built with Vite into
+`internal/web/dist`, which is embedded in the binary and committed, so `go
+build` and `go install` need no Node.js. After changing `web/`, run `make
+web` and commit the result; CI fails if the committed build is stale. For
+frontend work, run `cnpg-admin serve` and `npm run dev` in `web/`, which
+proxies the API (open the Vite URL with `?token=` from the serve link).
 
 Targets CloudNativePG 1.30 and later. CNPG types come from
 [`github.com/cloudnative-pg/api`](https://pkg.go.dev/github.com/cloudnative-pg/api).
