@@ -1,0 +1,86 @@
+# HELP cnpg_collector_up 1 if PostgreSQL is up, 0 otherwise.
+# TYPE cnpg_collector_up gauge
+cnpg_collector_up{cluster="pg-main"} 1
+# HELP cnpg_collector_pg_wal Total size in bytes of WAL segments in the '/var/lib/postgresql/data/pgdata/pg_wal' directory  computed as (wal_segment_size * count)
+# TYPE cnpg_collector_pg_wal gauge
+cnpg_collector_pg_wal{value="count"} 12
+cnpg_collector_pg_wal{value="keep"} 32
+cnpg_collector_pg_wal{value="max"} 64
+cnpg_collector_pg_wal{value="min"} 5
+cnpg_collector_pg_wal{value="size"} 2.01326592e+08
+cnpg_collector_pg_wal{value="slots_max"} NaN
+# HELP cnpg_collector_pg_wal_archive_status Number of WAL segments in the '/var/lib/postgresql/data/pgdata/pg_wal/archive_status' directory (ready, done)
+# TYPE cnpg_collector_pg_wal_archive_status gauge
+cnpg_collector_pg_wal_archive_status{value="done"} 11
+cnpg_collector_pg_wal_archive_status{value="ready"} 1
+# HELP cnpg_backends_total Number of backends
+# TYPE cnpg_backends_total gauge
+cnpg_backends_total{application_name="app",datname="app",state="active",usename="app"} 4
+cnpg_backends_total{application_name="app",datname="app",state="idle",usename="app"} 36
+cnpg_backends_total{application_name="cnpg_metrics_exporter",datname="postgres",state="active",usename="postgres"} 1
+# HELP cnpg_backends_max_tx_duration_seconds Maximum duration of a transaction in seconds
+# TYPE cnpg_backends_max_tx_duration_seconds gauge
+cnpg_backends_max_tx_duration_seconds{application_name="app",datname="app",state="active",usename="app"} 12.5
+cnpg_backends_max_tx_duration_seconds{application_name="app",datname="app",state="idle",usename="app"} 0
+# HELP cnpg_pg_settings_setting Setting value
+# TYPE cnpg_pg_settings_setting gauge
+cnpg_pg_settings_setting{name="max_connections"} 100
+cnpg_pg_settings_setting{name="shared_buffers"} 16384
+# HELP cnpg_pg_replication_lag Replication lag behind primary in seconds
+# TYPE cnpg_pg_replication_lag gauge
+cnpg_pg_replication_lag 0
+# HELP cnpg_pg_replication_in_recovery Whether the instance is in recovery
+# TYPE cnpg_pg_replication_in_recovery gauge
+cnpg_pg_replication_in_recovery 0
+# HELP cnpg_pg_stat_replication_replay_diff_bytes Difference in bytes from the last write-ahead log location replayed by the standby
+# TYPE cnpg_pg_stat_replication_replay_diff_bytes gauge
+cnpg_pg_stat_replication_replay_diff_bytes{application_name="pg-main-2",client_addr="10.0.0.12",client_port="51234",usename="streaming_replica"} 8192
+cnpg_pg_stat_replication_replay_diff_bytes{application_name="pg-main-3",client_addr="10.0.0.13",client_port="51240",usename="streaming_replica"} 1.6777216e+07
+# HELP cnpg_pg_stat_archiver_seconds_since_last_archival Seconds since the last successful archival operation
+# TYPE cnpg_pg_stat_archiver_seconds_since_last_archival gauge
+cnpg_pg_stat_archiver_seconds_since_last_archival 42
+# HELP cnpg_pg_stat_archiver_seconds_since_last_failure Seconds since the last failed archival operation
+# TYPE cnpg_pg_stat_archiver_seconds_since_last_failure gauge
+cnpg_pg_stat_archiver_seconds_since_last_failure -1
+# HELP cnpg_pg_database_size_bytes Disk space used by the database
+# TYPE cnpg_pg_database_size_bytes gauge
+cnpg_pg_database_size_bytes{datname="app"} 1.073741824e+09
+cnpg_pg_database_size_bytes{datname="postgres"} 7.5e+06
+# HELP cnpg_pg_database_xid_age Number of transactions from the frozen XID to the current one
+# TYPE cnpg_pg_database_xid_age gauge
+cnpg_pg_database_xid_age{datname="app"} 1.2e+08
+cnpg_pg_database_xid_age{datname="postgres"} 5e+07
+# HELP cnpg_pg_replication_slots_active Flag indicating whether the slot is active
+# TYPE cnpg_pg_replication_slots_active gauge
+cnpg_pg_replication_slots_active{database="",slot_name="_cnpg_pg_main_2",slot_type="physical"} 1
+cnpg_pg_replication_slots_active{database="app",slot_name="debezium",slot_type="logical"} 0
+# HELP cnpg_pg_replication_slots_pg_wal_lsn_diff Replication lag in bytes
+# TYPE cnpg_pg_replication_slots_pg_wal_lsn_diff gauge
+cnpg_pg_replication_slots_pg_wal_lsn_diff{database="",slot_name="_cnpg_pg_main_2",slot_type="physical"} 8192
+cnpg_pg_replication_slots_pg_wal_lsn_diff{database="app",slot_name="debezium",slot_type="logical"} 2.147483648e+09
+# HELP cnpg_pg_stat_database_xact_commit Number of transactions in this database that have been committed
+# TYPE cnpg_pg_stat_database_xact_commit counter
+cnpg_pg_stat_database_xact_commit{datname="app"} 100000
+cnpg_pg_stat_database_xact_commit{datname="postgres"} 5000
+# HELP cnpg_pg_stat_database_xact_rollback Number of transactions in this database that have been rolled back
+# TYPE cnpg_pg_stat_database_xact_rollback counter
+cnpg_pg_stat_database_xact_rollback{datname="app"} 100
+cnpg_pg_stat_database_xact_rollback{datname="postgres"} 0
+# HELP cnpg_pg_stat_database_blks_hit Number of times disk blocks were found already in the buffer cache
+# TYPE cnpg_pg_stat_database_blks_hit counter
+cnpg_pg_stat_database_blks_hit{datname="app"} 990000
+# HELP cnpg_pg_stat_database_blks_read Number of disk blocks read in this database
+# TYPE cnpg_pg_stat_database_blks_read counter
+cnpg_pg_stat_database_blks_read{datname="app"} 10000
+# HELP cnpg_pg_stat_database_deadlocks Number of deadlocks detected in this database
+# TYPE cnpg_pg_stat_database_deadlocks counter
+cnpg_pg_stat_database_deadlocks{datname="app"} 2
+# HELP cnpg_pg_stat_database_temp_bytes Total amount of data written to temporary files by queries in this database
+# TYPE cnpg_pg_stat_database_temp_bytes counter
+cnpg_pg_stat_database_temp_bytes{datname="app"} 1e+06
+# HELP cnpg_pg_stat_checkpointer_checkpoints_req Number of requested checkpoints that have been performed
+# TYPE cnpg_pg_stat_checkpointer_checkpoints_req counter
+cnpg_pg_stat_checkpointer_checkpoints_req 10
+# HELP cnpg_pg_stat_checkpointer_checkpoints_timed Number of scheduled checkpoints that have been performed
+# TYPE cnpg_pg_stat_checkpointer_checkpoints_timed counter
+cnpg_pg_stat_checkpointer_checkpoints_timed 90

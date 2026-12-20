@@ -65,6 +65,7 @@ func ClusterChecks(namespace, cluster, appSecret, superuserSecret string) []Chec
 		// An in-place upgrade patches the Cluster; one by import creates one.
 		{Key: "upgrade", Verb: "patch", Group: cnpgGroup, Resource: "clusters", Namespace: namespace, Name: cluster},
 		{Key: "logs", Verb: "get", Group: "", Resource: "pods/log", Namespace: namespace},
+		{Key: "metrics", Verb: "get", Group: "", Resource: "pods/proxy", Namespace: namespace},
 		{Key: "appCredentials", Verb: "get", Group: "", Resource: "secrets", Namespace: namespace, Name: appSecret},
 	}
 	if superuserSecret != "-" {

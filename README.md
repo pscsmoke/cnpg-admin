@@ -215,6 +215,75 @@ archive (`--server-name` keeps the old major's archive clean). Asking for the
 old image after a failed upgrade plans a rollback. `--import` instead creates a
 new cluster that loads every database and role with pg_dump and leaves the
 source alone. In the TUI press `U`; in the web dashboard use the Upgrade tab.
+### Audit: what cnpg-admin changed, and statements inside PostgreSQL
+
+```sh
+cnpg-admin audit log --since 24h                     # every change and password reveal, newest first
+cnpg-admin audit log --cluster db/orders --result failed -o json
+cnpg-admin audit verify                              # check the hash chain (exit 3 if broken)
+cnpg-admin audit events -A                           # Events cnpg-admin wrote, from every admin
+
+cnpg-admin cluster query-audit show orders -n db
+cnpg-admin cluster query-audit set orders --log ddl,role,write -n db   # pgaudit; first time restarts
+cnpg-admin cluster query-audit logs orders --since 1h --class DDL
+cnpg-admin cluster query-audit off orders -n db
+```
+
+**Admin audit.** Every change cnpg-admin applies (from the CLI, the TUI or the
+web dashboard) and every password it reveals is recorded: time, the
+Kubernetes user the API server authenticated (`SelfSubjectReview`), the local
+account and host, the interface, context, cluster, plan details, API calls,
+result and error. A failed change is recorded too. Records go to
+`~/.local/state/cnpg-admin/audit.jsonl` (or `$XDG_STATE_HOME`; change it with
+`--audit-log` or `$CNPG_ADMIN_AUDIT_LOG`, or turn it off with `off`). Each line
+carries the SHA-256 of the line before it, so `audit verify` finds edited,
+removed or inserted lines; it prints the last hash so you can keep it
+elsewhere and notice lines cut from the end. If the log cannot be written,
+the change is refused before it runs.
+
+With `--audit-events` (on by default) each record is also a Kubernetes Event
+on the PostgreSQL cluster (reason such as `AdminDatabaseDropApplied`,
+reporting controller `cnpg-admin`), so other admins see it with
+`kubectl describe cluster` or `cnpg-admin audit events`. The API server keeps
+Events for about an hour by default, so the file is the lasting record. Not
+being allowed to create Events never blocks a change; the record notes it.
+
+**Query audit.** `query-audit set` writes `pgaudit.*` parameters into
+`spec.postgresql.parameters`; CNPG then adds pgaudit to
+`shared_preload_libraries` and runs `CREATE EXTENSION` in every database.
+Turning it on or off restarts PostgreSQL (the plan says how, from
+`primaryUpdateStrategy` and `primaryUpdateMethod`, and asks you to type the
+cluster name); changing classes later does not. Classes are `read`, `write`,
+`function`, `role`, `ddl`, `misc`, `misc_set` and `all` (with `-x` to exclude);
+the default is `ddl,role`. The image must include pgaudit (CNPG's standard
+images do, minimal ones do not). `query-audit logs` reads the pgaudit lines
+from every instance's log and filters them by user, database, class, command
+or text. Pod logs are short-lived: ship them to your log store to keep them.
+
+In the TUI: `A` on the fleet opens the admin audit log; `a` on the ops screen
+shows query audit settings and statements (`e` change classes, `o` turn off).
+In the web dashboard: the Audit page (filters, chain check, Events from every
+admin) and an Audit tab per cluster.
+
+### Live metrics
+
+```sh
+cnpg-admin metrics pg-main -n db             # every signal, per instance
+cnpg-admin metrics pg-main -n db --watch     # redraw every 15s, with rates
+cnpg-admin metrics -A --fail-on critical     # one line per cluster; exit 3 on critical
+```
+
+cnpg-admin reads each instance's built-in exporter (port 9187) through the
+Kubernetes API server's pod proxy, so nothing needs installing in the
+cluster; it needs `get` on `pods/proxy` in the cluster's namespace. It grades
+replication lag (seconds on replicas, bytes on the primary), connections
+against `max_connections`, transactions per second, WAL archiving, WAL
+waiting to archive, WAL held by inactive slots, the longest transaction,
+transaction ID age, cache hit ratio, deadlocks, temp file writes and
+requested checkpoints. Rates need two readings at least the exporter's cache
+TTL apart (30s by default). History is kept in memory for an hour while
+cnpg-admin runs. In the TUI press `M`; in the web dashboard open the Metrics
+tab, and the fleet table gets a Metrics column with a TPS sparkline.
 
 ### Fleet view (TUI)
 
@@ -227,7 +296,7 @@ cnpg-admin tui --refresh 30s --timeout 5s    # refresh interval, per-context tim
 The dashboard lists every cluster with its context, health, ready instances,
 primary, last backup and age, problems first. Contexts are read in parallel,
 and one that can't be reached is listed under the table without hiding the
-rest. Keys: `↑/↓` move, `enter` details, `R` restore, `D` databases and roles, `O` operate, `/` filter, `p` only problems,
+rest. Keys: `↑/↓` move, `enter` details, `R` restore, `D` databases and roles, `O` operate, `B` backups, `M` metrics, `A` audit log, `/` filter, `p` only problems,
 `s` sort (health, context, name, age), `r` refresh, `?` help, `q` quit.
 
 ### Web dashboard
@@ -252,7 +321,8 @@ do; actions RBAC denies are greyed out (checked with
 CLI, checked by the API server in a server-side dry run, and shown with its
 API calls and manifest before you apply it. Drops and restores ask you to
 type the name. A checked plan is applied exactly as shown, once, within 10
-minutes. Each applied change is logged to stderr.
+minutes. Each applied change and password reveal goes to the audit log (see
+Audit above) and a line on stderr.
 
 Only the browser that opened the printed link can use it: the link's token
 becomes an HttpOnly, SameSite=Strict cookie, changes need a custom header and

@@ -409,7 +409,7 @@ func PlanCreate(ctx context.Context, c client.Reader, req CreateRequest) (*chang
 		}
 	}
 
-	p := &change.Plan{}
+	p := &change.Plan{Action: "role.create", Target: change.Target{Namespace: req.Namespace, Cluster: req.Cluster}}
 	p.Add("Role", req.Name)
 	p.Add("Cluster", req.Namespace+"/"+req.Cluster)
 	attrs := attributes(rc)
@@ -586,7 +586,7 @@ func PlanDrop(ctx context.Context, c client.Reader, req DropRequest) (*change.Pl
 		}
 	}
 
-	p := &change.Plan{}
+	p := &change.Plan{Action: "role.drop", Target: change.Target{Namespace: req.Namespace, Cluster: req.Cluster}}
 	switch {
 	case dr != nil:
 		p.Confirm = dr.Spec.Name

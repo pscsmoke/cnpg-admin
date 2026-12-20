@@ -23,11 +23,13 @@ import {
   ScaleForm,
   SwitchoverForm,
 } from './Operations'
+import { ClusterAdminAudit, QueryAuditCard, StatementsCard } from './QueryAudit'
 import { BackupHealthCard, ScheduleForm, SchedulesCard } from './Schedules'
 import { PoolerForm, PoolersCard, UpgradeCard } from './Poolers'
 import { DatabaseCreateForm, DatabaseDropForm, RestoreForm, RoleCreateForm, RoleDropForm } from './Forms'
 import { ago, when } from './format'
 import { useLoad } from './hooks'
+import { MetricsTab } from './Metrics'
 import { PlanDialog } from './PlanDialog'
 import { href } from './router'
 import { ActionButton, Alert, BackupBadge, Empty, HealthBadge, Modal, Spinner, Status } from './ui'
@@ -36,12 +38,14 @@ const REFRESH_MS = 15000
 
 const TABS = [
   ['overview', 'Overview'],
+  ['metrics', 'Metrics'],
   ['backups', 'Backups'],
   ['databases', 'Databases'],
   ['roles', 'Roles'],
   ['poolers', 'Poolers'],
   ['logs', 'Logs'],
   ['upgrade', 'Upgrade'],
+  ['audit', 'Audit'],
   ['restore', 'Restore'],
 ] as const
 
@@ -167,6 +171,7 @@ export function ClusterPage({ context, namespace, name, tab }: { context: string
           onBackups={() => go('backups')}
         />
       )}
+      {d && tab === 'metrics' && <MetricsTab base={base} />}
       {d && tab === 'logs' && <Logs base={base} cluster={d} access={a} />}
       {d && tab === 'poolers' && (
         <PoolersCard
@@ -179,6 +184,9 @@ export function ClusterPage({ context, namespace, name, tab }: { context: string
         />
       )}
       {d && tab === 'upgrade' && <UpgradeCard key={bump} base={base} cluster={name} access={a} onPlanned={planned} />}
+      {d && tab === 'audit' && <QueryAuditCard key={`qa#${bump}`} base={base} access={a} onPlanned={planned} />}
+      {d && tab === 'audit' && <StatementsCard base={base} cluster={d} access={a} />}
+      {d && tab === 'audit' && <ClusterAdminAudit context={context} namespace={namespace} name={name} bump={bump} />}
       {d && tab === 'backups' && d.backupHealth && <BackupHealthCard h={d.backupHealth} />}
       {d && tab === 'backups' && d.backupHealth && (
         <SchedulesCard
