@@ -1,0 +1,74 @@
+package cli
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/spf13/cobra"
+
+	"github.com/pscsmoke/cnpg-admin/internal/core/fleet"
+	"github.com/pscsmoke/cnpg-admin/internal/tui"
+)
+
+func newTUICommand(g *globalOptions) *cobra.Command {
+	var (
+		namespace string
+		refresh   time.Duration
+		timeout   time.Duration
+	)
+	cmd := &cobra.Command{
+		Use:     "tui",
+		Aliases: []string{"fleet", "ui"},
+		Short:   "Open the terminal dashboard of CNPG clusters across your contexts",
+		Long: `Open a live terminal dashboard of every CNPG cluster your kubeconfig can reach.
+
+By default it reads every context in your kubeconfig and every namespace.
+Use --context to pick contexts and -n to stay in one namespace. A context
+that cannot be reached is listed below the table and never hides the others.`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			contexts, err := fleetContexts(g)
+			if err != nil {
+				return err
+			}
+			list := fleet.KubeLister(g.loader(), fleet.Scope{Namespace: namespace, AllNamespaces: namespace == ""})
+			m := tui.New(cmd.Context(), tui.Config{
+				Refresh: refresh,
+				Fetch: func(ctx context.Context, now time.Time) fleet.Snapshot {
+					return fleet.Fetch(ctx, contexts, list, fleet.Options{Timeout: timeout}, now)
+				},
+			})
+			_, err = tea.NewProgram(m, tea.WithContext(cmd.Context()), tea.WithOutput(cmd.OutOrStdout())).Run()
+			if errors.Is(err, tea.ErrInterrupted) || (errors.Is(err, tea.ErrProgramKilled) && cmd.Context().Err() != nil) {
+				return nil // interrupted from the terminal
+			}
+			return err
+		},
+	}
+	cmd.Flags().StringVarP(&namespace, "namespace", "n", "", "show one namespace (default: every namespace)")
+	cmd.Flags().DurationVar(&refresh, "refresh", 15*time.Second, "how often to refresh; 0 turns auto-refresh off")
+	cmd.Flags().DurationVar(&timeout, "timeout", 10*time.Second, "how long to wait for each context")
+	return cmd
+}
+
+// fleetContexts is --context if given, otherwise every kubeconfig context.
+func fleetContexts(g *globalOptions) ([]string, error) {
+	if len(g.contexts) > 0 {
+		return g.contexts, nil
+	}
+	all, err := g.loader().Contexts()
+	if err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(all))
+	for _, c := range all {
+		out = append(out, c.Name)
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("no contexts in kubeconfig")
+	}
+	return out, nil
+}

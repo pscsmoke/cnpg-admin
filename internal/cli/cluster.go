@@ -10,6 +10,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/pscsmoke/cnpg-admin/internal/core/cluster"
+	"github.com/pscsmoke/cnpg-admin/internal/core/fleet"
 	"github.com/pscsmoke/cnpg-admin/internal/core/output"
 )
 
@@ -102,23 +103,5 @@ func newClusterCommand(g *globalOptions) *cobra.Command {
 }
 
 func listInContext(ctx context.Context, g *globalOptions, kubeContext, namespace string, all bool, now time.Time) ([]cluster.Summary, error) {
-	l := g.loader()
-	clients, err := l.Connect(kubeContext)
-	if err != nil {
-		return nil, err
-	}
-	ns := ""
-	if !all {
-		ns = namespace
-		if ns == "" {
-			if ns, err = l.DefaultNamespace(clients.Context); err != nil {
-				return nil, err
-			}
-		}
-	}
-	items, err := cluster.List(ctx, clients.Client, clients.Context, cluster.ListOptions{Namespace: ns}, now)
-	if err != nil {
-		return nil, fmt.Errorf("context %q: listing clusters: %w", clients.Context, err)
-	}
-	return items, nil
+	return fleet.ListInContext(ctx, g.loader(), kubeContext, fleet.Scope{Namespace: namespace, AllNamespaces: all}, now)
 }
