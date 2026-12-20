@@ -1,0 +1,62 @@
+// Package cli holds the Cobra commands. Commands parse flags, call the core
+// and render the result; they hold no Kubernetes logic themselves.
+package cli
+
+import (
+	"io"
+
+	"github.com/spf13/cobra"
+
+	"github.com/pscsmoke/cnpg-admin/internal/core/kube"
+	"github.com/pscsmoke/cnpg-admin/internal/core/output"
+)
+
+// Version is set at build time with -ldflags.
+var Version = "dev"
+
+type globalOptions struct {
+	kubeconfig string
+	contexts   []string
+	output     string
+}
+
+func (g *globalOptions) loader() kube.Loader { return kube.Loader{Kubeconfig: g.kubeconfig} }
+
+func (g *globalOptions) format() (output.Format, error) { return output.ParseFormat(g.output) }
+
+// NewRootCommand builds the cnpg-admin command tree.
+func NewRootCommand(out, errOut io.Writer) *cobra.Command {
+	g := &globalOptions{}
+	root := &cobra.Command{
+		Use:           "cnpg-admin",
+		Short:         "Manage CloudNativePG clusters and databases",
+		SilenceUsage:  true,
+		SilenceErrors: true,
+	}
+	root.SetOut(out)
+	root.SetErr(errOut)
+	pf := root.PersistentFlags()
+	pf.StringVar(&g.kubeconfig, "kubeconfig", "", "path to the kubeconfig file (default: $KUBECONFIG or ~/.kube/config)")
+	pf.StringSliceVar(&g.contexts, "context", nil, "kubeconfig context(s) to use; repeat or comma-separate for several (default: current)")
+	pf.StringVarP(&g.output, "output", "o", "table", "output format: table, json or yaml")
+
+	root.AddCommand(
+		newVersionCommand(),
+		newContextCommand(g),
+		newClusterCommand(g),
+		newCapabilitiesCommand(g),
+	)
+	return root
+}
+
+func newVersionCommand() *cobra.Command {
+	return &cobra.Command{
+		Use:   "version",
+		Short: "Print the cnpg-admin version",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cmd.Println(Version)
+			return nil
+		},
+	}
+}
