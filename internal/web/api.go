@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"time"
 
+	cnpgv1 "github.com/cloudnative-pg/api/pkg/api/v1"
+	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/yaml"
 
@@ -14,6 +16,7 @@ import (
 	"github.com/pscsmoke/cnpg-admin/internal/core/capability"
 	"github.com/pscsmoke/cnpg-admin/internal/core/change"
 	"github.com/pscsmoke/cnpg-admin/internal/core/cluster"
+	"github.com/pscsmoke/cnpg-admin/internal/core/credentials"
 	"github.com/pscsmoke/cnpg-admin/internal/core/database"
 	"github.com/pscsmoke/cnpg-admin/internal/core/fleet"
 	"github.com/pscsmoke/cnpg-admin/internal/core/kube"
@@ -39,6 +42,14 @@ func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST "+c+"/restore/plan", s.planRestore)
 	mux.HandleFunc("POST "+c+"/databases/plan", s.planDatabase)
 	mux.HandleFunc("POST "+c+"/roles/plan", s.planRole)
+
+	// Day-to-day operations.
+	mux.HandleFunc("POST "+c+"/backup/plan", s.planBackup)
+	mux.HandleFunc("POST "+c+"/switchover/plan", s.planSwitchover)
+	mux.HandleFunc("POST "+c+"/scale/plan", s.planScale)
+	mux.HandleFunc("GET "+c+"/logs", s.logs)
+	mux.HandleFunc("GET "+c+"/credentials", s.credentials)
+	mux.HandleFunc("POST "+c+"/credentials/reveal", s.revealCredentials)
 
 	mux.HandleFunc("GET /api/plans/{id}", s.getPlan)
 	mux.HandleFunc("POST /api/plans/{id}/apply", s.applyPlan)
@@ -192,7 +203,16 @@ func (s *Server) access(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := readCtx(r)
 	defer cancel()
-	writeJSON(w, http.StatusOK, access.Review(ctx, c.Client, access.ClusterChecks(r.PathValue("ns"), r.PathValue("name"))))
+	ns, name := r.PathValue("ns"), r.PathValue("name")
+	appSecret, superSecret := "", ""
+	var cl cnpgv1.Cluster
+	if err := c.Client.Get(ctx, types.NamespacedName{Namespace: ns, Name: name}, &cl); err == nil {
+		appSecret, _ = credentials.SecretName(&cl, credentials.App)
+		if superSecret, err = credentials.SecretName(&cl, credentials.Superuser); err != nil {
+			superSecret = "-"
+		}
+	}
+	writeJSON(w, http.StatusOK, access.Review(ctx, c.Client, access.ClusterChecks(ns, name, appSecret, superSecret)))
 }
 
 func nonNil[T any](s []T) []T {

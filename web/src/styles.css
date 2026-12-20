@@ -214,3 +214,17 @@ details.more[open] { display: flex; flex-direction: column; gap: 12px; }
   .grid-2 { grid-template-columns: 1fr; }
   .page-head { flex-direction: column; }
 }
+
+.log-controls { align-items: flex-end; flex-wrap: wrap; justify-content: flex-start; }
+.log-controls .field { flex: 0 0 auto; }
+.log {
+  font-family: var(--mono); font-size: 12px; line-height: 1.5; margin: 0;
+  background: var(--surface-2); border: 1px solid var(--border); border-radius: 6px;
+  padding: 10px 12px; max-height: 70vh; overflow: auto; white-space: pre-wrap; word-break: break-word;
+}
+.log-time, .log-logger { color: var(--muted); }
+.log-level { font-weight: 600; }
+.log-bad { color: var(--bad); }
+.log-warn { color: var(--warn); }
+.cred-row { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
+.cred-row span { word-break: break-all; }

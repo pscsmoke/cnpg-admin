@@ -65,6 +65,8 @@ func press(m Model, keys ...string) Model {
 			msg = tea.KeyPressMsg{Code: tea.KeyTab}
 		case "left":
 			msg = tea.KeyPressMsg{Code: tea.KeyLeft}
+		case "backspace":
+			msg = tea.KeyPressMsg{Code: tea.KeyBackspace}
 		case "right":
 			msg = tea.KeyPressMsg{Code: tea.KeyRight}
 		default:

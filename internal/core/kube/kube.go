@@ -10,6 +10,7 @@ import (
 	cnpgv1 "github.com/cloudnative-pg/api/pkg/api/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/discovery"
+	"k8s.io/client-go/kubernetes"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"
@@ -112,6 +113,9 @@ type Clients struct {
 	Context   string
 	Client    client.Client
 	Discovery discovery.DiscoveryInterface
+	// Kubernetes is the typed clientset, for what controller-runtime cannot
+	// do, such as streaming pod logs.
+	Kubernetes kubernetes.Interface
 }
 
 // Connect builds clients for a context ("" = current).
@@ -139,5 +143,9 @@ func (l Loader) Connect(context string) (*Clients, error) {
 	if err != nil {
 		return nil, fmt.Errorf("context %q: %w", context, err)
 	}
-	return &Clients{Context: context, Client: c, Discovery: dc}, nil
+	cs, err := kubernetes.NewForConfig(rc)
+	if err != nil {
+		return nil, fmt.Errorf("context %q: %w", context, err)
+	}
+	return &Clients{Context: context, Client: c, Discovery: dc, Kubernetes: cs}, nil
 }

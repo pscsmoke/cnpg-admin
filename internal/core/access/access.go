@@ -6,6 +6,7 @@ package access
 
 import (
 	"context"
+	"strings"
 	"sync"
 
 	authv1 "k8s.io/api/authorization/v1"
@@ -31,8 +32,11 @@ type Result struct {
 const cnpgGroup = "postgresql.cnpg.io"
 
 // ClusterChecks are the questions behind the actions on one cluster.
-func ClusterChecks(namespace, cluster string) []Check {
-	return []Check{
+// appSecret and superuserSecret name the credential Secrets; an empty name
+// asks about every Secret in the namespace, and superuser is skipped when
+// superuserSecret is "-" (superuser access off).
+func ClusterChecks(namespace, cluster, appSecret, superuserSecret string) []Check {
+	checks := []Check{
 		{Key: "restore", Verb: "create", Group: cnpgGroup, Resource: "clusters", Namespace: namespace},
 		{Key: "createDatabase", Verb: "create", Group: cnpgGroup, Resource: "databases", Namespace: namespace},
 		{Key: "dropDatabase", Verb: "delete", Group: cnpgGroup, Resource: "databases", Namespace: namespace},
@@ -41,7 +45,16 @@ func ClusterChecks(namespace, cluster string) []Check {
 		{Key: "editCluster", Verb: "patch", Group: cnpgGroup, Resource: "clusters", Namespace: namespace, Name: cluster},
 		{Key: "listBackups", Verb: "list", Group: cnpgGroup, Resource: "backups", Namespace: namespace},
 		{Key: "listEvents", Verb: "list", Group: "", Resource: "events", Namespace: namespace},
+		{Key: "backup", Verb: "create", Group: cnpgGroup, Resource: "backups", Namespace: namespace},
+		{Key: "switchover", Verb: "patch", Group: cnpgGroup, Resource: "clusters/status", Namespace: namespace, Name: cluster},
+		{Key: "scale", Verb: "patch", Group: cnpgGroup, Resource: "clusters", Namespace: namespace, Name: cluster},
+		{Key: "logs", Verb: "get", Group: "", Resource: "pods/log", Namespace: namespace},
+		{Key: "appCredentials", Verb: "get", Group: "", Resource: "secrets", Namespace: namespace, Name: appSecret},
 	}
+	if superuserSecret != "-" {
+		checks = append(checks, Check{Key: "superuserCredentials", Verb: "get", Group: "", Resource: "secrets", Namespace: namespace, Name: superuserSecret})
+	}
+	return checks
 }
 
 // Review answers every check concurrently. A check that cannot be asked
@@ -65,14 +78,17 @@ func Review(ctx context.Context, c client.Client, checks []Check) map[string]Res
 }
 
 func review(ctx context.Context, c client.Client, ch Check) Result {
+	// "pods/log" is resource pods, subresource log.
+	res, sub, _ := strings.Cut(ch.Resource, "/")
 	ssar := &authv1.SelfSubjectAccessReview{
 		Spec: authv1.SelfSubjectAccessReviewSpec{
 			ResourceAttributes: &authv1.ResourceAttributes{
-				Namespace: ch.Namespace,
-				Verb:      ch.Verb,
-				Group:     ch.Group,
-				Resource:  ch.Resource,
-				Name:      ch.Name,
+				Namespace:   ch.Namespace,
+				Verb:        ch.Verb,
+				Group:       ch.Group,
+				Resource:    res,
+				Subresource: sub,
+				Name:        ch.Name,
 			},
 		},
 	}

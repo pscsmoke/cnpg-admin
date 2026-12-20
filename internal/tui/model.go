@@ -29,6 +29,8 @@ type Config struct {
 	Restore *RestoreConfig
 	// Manage turns on the databases and roles screen (key D). Nil hides it.
 	Manage *ManageConfig
+	// Operate turns on the operations screen (key O). Nil hides it.
+	Operate *OperateConfig
 }
 
 // sortKey orders the table.
@@ -73,6 +75,7 @@ type Model struct {
 
 	rs restoreForm  // the restore screen, when active
 	ms manageScreen // the databases and roles screen, when active
+	os opsScreen    // the operations screen, when active
 
 	width, height int
 }
@@ -142,7 +145,16 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 
+	case opsDetailMsg, opsPlanMsg, opsAppliedMsg, logsMsg, logsTickMsg, credsMsg:
+		if m.os.active {
+			return m.updateOperate(msg)
+		}
+		return m, nil
+
 	case tea.KeyPressMsg:
+		if m.os.active {
+			return m.updateOperate(msg)
+		}
 		if m.ms.active {
 			return m.updateManage(msg)
 		}
@@ -228,6 +240,8 @@ func (m Model) updateKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.openRestore()
 	case "D":
 		return m.openManage()
+	case "O":
+		return m.openOperate()
 	case "enter", "d":
 		if len(m.rows) > 0 {
 			m.detail = !m.detail

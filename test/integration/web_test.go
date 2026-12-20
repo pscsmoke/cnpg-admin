@@ -145,7 +145,7 @@ func TestWebAgainstAPIServer(t *testing.T) {
 		}
 		call("GET", "/api/clusters/test-cluster/databases/orders/access", nil, &admin)
 		call("GET", "/api/clusters/viewer/databases/orders/access", nil, &view)
-		for _, k := range []string{"restore", "createDatabase", "dropDatabase", "createRole"} {
+		for _, k := range []string{"restore", "createDatabase", "dropDatabase", "createRole", "backup", "switchover", "scale", "logs", "appCredentials"} {
 			if !admin[k].Allowed {
 				t.Errorf("admin %s not allowed", k)
 			}

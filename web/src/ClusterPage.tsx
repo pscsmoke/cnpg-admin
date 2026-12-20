@@ -9,6 +9,7 @@ import {
   type Plan,
   type Role,
 } from './api'
+import { BackupForm, CredentialsPanel, Logs, ScaleForm, SwitchoverForm } from './Operations'
 import { DatabaseCreateForm, DatabaseDropForm, RestoreForm, RoleCreateForm, RoleDropForm } from './Forms'
 import { ago, when } from './format'
 import { useLoad } from './hooks'
@@ -23,6 +24,7 @@ const TABS = [
   ['backups', 'Backups'],
   ['databases', 'Databases'],
   ['roles', 'Roles'],
+  ['logs', 'Logs'],
   ['restore', 'Restore'],
 ] as const
 
@@ -31,6 +33,10 @@ type Dialog =
   | { kind: 'dropDatabase'; db: Database }
   | { kind: 'createRole' }
   | { kind: 'dropRole'; role: Role }
+  | { kind: 'backup' }
+  | { kind: 'switchover'; target?: string }
+  | { kind: 'scale' }
+  | { kind: 'credentials' }
 
 export function ClusterPage({ context, namespace, name, tab }: { context: string; namespace: string; name: string; tab: string }) {
   const base = clusterPath(context, namespace, name)
@@ -74,6 +80,19 @@ export function ClusterPage({ context, namespace, name, tab }: { context: string
           )}
         </div>
         <div className="toolbar">
+          {d && (
+            <>
+              <ActionButton access={a?.backup} onClick={() => setDialog({ kind: 'backup' })}>
+                Back up now…
+              </ActionButton>
+              <ActionButton access={a?.switchover} onClick={() => setDialog({ kind: 'switchover' })}>
+                Switch over…
+              </ActionButton>
+              <ActionButton access={a?.scale} onClick={() => setDialog({ kind: 'scale' })}>
+                Scale…
+              </ActionButton>
+            </>
+          )}
           <button type="button" className="btn btn-secondary" onClick={detail.reload} disabled={detail.loading}>
             {detail.loading ? <Spinner /> : 'Refresh'}
           </button>
@@ -97,7 +116,15 @@ export function ClusterPage({ context, namespace, name, tab }: { context: string
         </Empty>
       )}
 
-      {d && tab === 'overview' && <Overview d={d} />}
+      {d && tab === 'overview' && (
+        <Overview
+          d={d}
+          access={a}
+          onSwitchover={(target) => setDialog({ kind: 'switchover', target })}
+          onCredentials={() => setDialog({ kind: 'credentials' })}
+        />
+      )}
+      {d && tab === 'logs' && <Logs base={base} cluster={d} access={a} />}
       {d && tab === 'backups' && (
         <Backups
           base={base}
@@ -159,6 +186,26 @@ export function ClusterPage({ context, namespace, name, tab }: { context: string
           <RoleDropForm base={base} role={dialog.role} onPlanned={planned} />
         </Modal>
       )}
+      {dialog?.kind === 'backup' && (
+        <Modal title={`Back up ${name} now`} onClose={() => setDialog(undefined)}>
+          <BackupForm base={base} onPlanned={planned} />
+        </Modal>
+      )}
+      {dialog?.kind === 'switchover' && d && (
+        <Modal title={`Switch over ${name}`} onClose={() => setDialog(undefined)}>
+          <SwitchoverForm base={base} cluster={d} initial={dialog.target} onPlanned={planned} />
+        </Modal>
+      )}
+      {dialog?.kind === 'scale' && d && (
+        <Modal title={`Scale ${name}`} onClose={() => setDialog(undefined)}>
+          <ScaleForm base={base} cluster={d} onPlanned={planned} />
+        </Modal>
+      )}
+      {dialog?.kind === 'credentials' && d && (
+        <Modal title={`Connect to ${name}`} onClose={() => setDialog(undefined)} wide>
+          <CredentialsPanel base={base} cluster={d} access={a} />
+        </Modal>
+      )}
       {plan && (
         <PlanDialog
           plan={plan}
@@ -173,7 +220,17 @@ export function ClusterPage({ context, namespace, name, tab }: { context: string
   )
 }
 
-function Overview({ d }: { d: ClusterDetail }) {
+function Overview({
+  d,
+  access,
+  onSwitchover,
+  onCredentials,
+}: {
+  d: ClusterDetail
+  access?: Access
+  onSwitchover: (target: string) => void
+  onCredentials: () => void
+}) {
   const fqdn = (svc: string) => `${svc}.${d.namespace}.svc`
   return (
     <>
@@ -211,6 +268,7 @@ function Overview({ d }: { d: ClusterDetail }) {
                   <th>Status</th>
                   <th>Timeline</th>
                   <th>IP</th>
+                  <th />
                 </tr>
               </thead>
               <tbody>
@@ -223,6 +281,13 @@ function Overview({ d }: { d: ClusterDetail }) {
                     </td>
                     <td>{i.timeline ?? '–'}</td>
                     <td className="mono">{i.ip || '–'}</td>
+                    <td className="right">
+                      {i.role !== 'primary' && i.status === 'healthy' && (
+                        <ActionButton small access={access?.switchover} onClick={() => onSwitchover(i.name)}>
+                          Promote…
+                        </ActionButton>
+                      )}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -240,7 +305,10 @@ function Overview({ d }: { d: ClusterDetail }) {
             <dd className="mono">{fqdn(d.services.r)}</dd>
             <dt>App credentials</dt>
             <dd>
-              Secret <code>{d.appSecret}</code>
+              Secret <code>{d.appSecret}</code>{' '}
+              <ActionButton small access={access?.appCredentials} onClick={onCredentials}>
+                Show…
+              </ActionButton>
             </dd>
             <dt>Backups</dt>
             <dd>{d.backup}</dd>
