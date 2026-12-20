@@ -31,6 +31,8 @@ func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/session", s.session)
 	mux.HandleFunc("GET /api/fleet", s.fleet)
 	mux.HandleFunc("GET /api/contexts/{ctx}/capabilities", s.capabilities)
+	mux.HandleFunc("GET /api/contexts/{ctx}/namespaces/{ns}/create-options", s.createOptions)
+	mux.HandleFunc("POST /api/contexts/{ctx}/namespaces/{ns}/clusters/plan", s.planCreateCluster)
 
 	const c = "/api/clusters/{ctx}/{ns}/{name}"
 	mux.HandleFunc("GET "+c, s.clusterDetail)

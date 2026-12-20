@@ -32,6 +32,8 @@ type Config struct {
 	Manage *ManageConfig
 	// Operate turns on the operations screen (key O). Nil hides it.
 	Operate *OperateConfig
+	// Create turns on the new cluster screen (key N). Nil hides it.
+	Create *CreateConfig
 }
 
 // sortKey orders the table.
@@ -77,6 +79,7 @@ type Model struct {
 	rs restoreForm  // the restore screen, when active
 	ms manageScreen // the databases and roles screen, when active
 	os opsScreen    // the operations screen, when active
+	cs createForm   // the new cluster screen, when active
 
 	width, height int
 }
@@ -152,7 +155,16 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 
+	case createOptionsMsg, createPlanMsg, createAppliedMsg:
+		if m.cs.active {
+			return m.updateCreate(msg)
+		}
+		return m, nil
+
 	case tea.KeyPressMsg:
+		if m.cs.active {
+			return m.updateCreate(msg)
+		}
 		if m.os.active {
 			return m.updateOperate(msg)
 		}
@@ -245,6 +257,8 @@ func (m Model) updateKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.openOperate()
 	case "B":
 		return m.openBackups()
+	case "N":
+		return m.openCreate()
 	case "enter", "d":
 		if len(m.rows) > 0 {
 			m.detail = !m.detail

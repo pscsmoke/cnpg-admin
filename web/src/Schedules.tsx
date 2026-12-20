@@ -7,7 +7,7 @@ import { ActionButton, Alert, BackupBadge, Empty, Field } from './ui'
 // Backup health and ScheduledBackups. Every change only plans: the server
 // builds it, the API server dry-runs it and the plan dialog asks first.
 
-const PRESETS: [string, string][] = [
+export const CRON_PRESETS: [string, string][] = [
   ['Daily 02:00', '0 0 2 * * *'],
   ['Every 6 hours', '0 0 */6 * * *'],
   ['Hourly', '0 0 * * * *'],
@@ -16,7 +16,7 @@ const PRESETS: [string, string][] = [
 
 // cronHint explains a six-field schedule, catching the five-field mistake
 // before the server does.
-function cronHint(v: string): string {
+export function cronHint(v: string): string {
   const t = v.trim()
   if (!t) return 'Six fields with seconds first, or @daily, @hourly, "@every 6h". Times are in the operator\'s time zone, usually UTC.'
   if (t.startsWith('@')) return 'Descriptor, such as @daily or "@every 6h".'
@@ -276,7 +276,7 @@ export function ScheduleForm({
       <Field label="Schedule (cron)" hint={cronHint(cron)}>
         <input className="mono" value={cron} onChange={(e) => setCron(e.target.value)} required />
         <span className="presets">
-          {PRESETS.map(([label, v]) => (
+          {CRON_PRESETS.map(([label, v]) => (
             <button type="button" key={v} className={`chip ${cron === v ? 'chip-on' : ''}`} onClick={() => setCron(v)}>
               {label}
             </button>

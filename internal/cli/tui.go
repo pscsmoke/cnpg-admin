@@ -17,6 +17,7 @@ import (
 	"github.com/pscsmoke/cnpg-admin/internal/core/fleet"
 	"github.com/pscsmoke/cnpg-admin/internal/core/kube"
 	"github.com/pscsmoke/cnpg-admin/internal/core/podlog"
+	"github.com/pscsmoke/cnpg-admin/internal/core/provision"
 	"github.com/pscsmoke/cnpg-admin/internal/core/restore"
 	"github.com/pscsmoke/cnpg-admin/internal/core/role"
 	"github.com/pscsmoke/cnpg-admin/internal/tui"
@@ -49,6 +50,7 @@ that cannot be reached is listed below the table and never hides the others.`,
 				Restore: restoreHooks(g.loader()),
 				Manage:  manageHooks(g.loader()),
 				Operate: operateHooks(g.loader()),
+				Create:  createHooks(g.loader()),
 				Fetch: func(ctx context.Context, now time.Time) fleet.Snapshot {
 					return fleet.Fetch(ctx, contexts, list, fleet.Options{Timeout: timeout}, now)
 				},
@@ -155,6 +157,22 @@ func manageHooks(l kube.Loader) *tui.ManageConfig {
 			}
 			return p.Apply(ctx, c.Client, false)
 		},
+	}
+}
+
+// createHooks connects the TUI's new cluster screen to the core.
+func createHooks(l kube.Loader) *tui.CreateConfig {
+	mh := manageHooks(l)
+	return &tui.CreateConfig{
+		Options: func(ctx context.Context, kc, ns string) (provision.Options, error) {
+			c, err := l.Connect(kc)
+			if err != nil {
+				return provision.Options{}, err
+			}
+			return provision.ReadOptions(ctx, c.Client, ns), nil
+		},
+		Plan:  mh.Plan,
+		Apply: mh.Apply,
 	}
 }
 
