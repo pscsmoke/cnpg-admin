@@ -1,0 +1,18 @@
+# TYPE cnpg_collector_up gauge
+cnpg_collector_up{cluster="pg-main"} 1
+# TYPE cnpg_collector_pg_wal gauge
+cnpg_collector_pg_wal{value="size"} 1.6777216e+08
+# TYPE cnpg_backends_total gauge
+cnpg_backends_total{application_name="reports",datname="app",state="active",usename="app"} 3
+# TYPE cnpg_pg_settings_setting gauge
+cnpg_pg_settings_setting{name="max_connections"} 100
+# TYPE cnpg_pg_replication_lag gauge
+cnpg_pg_replication_lag 45
+# TYPE cnpg_pg_replication_in_recovery gauge
+cnpg_pg_replication_in_recovery 1
+# TYPE cnpg_pg_database_size_bytes gauge
+cnpg_pg_database_size_bytes{datname="app"} 1.073741824e+09
+# TYPE cnpg_pg_stat_database_xact_commit counter
+cnpg_pg_stat_database_xact_commit{datname="app"} 2000
+# TYPE cnpg_pg_stat_database_xact_rollback counter
+cnpg_pg_stat_database_xact_rollback{datname="app"} 0
