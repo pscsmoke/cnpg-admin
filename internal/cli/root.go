@@ -47,6 +47,7 @@ func NewRootCommand(out, errOut io.Writer) *cobra.Command {
 		newBackupCommand(g),
 		newDatabaseCommand(g),
 		newRoleCommand(g),
+		newPoolerCommand(g),
 		newCapabilitiesCommand(g),
 		newTUICommand(g),
 		newServeCommand(g),
