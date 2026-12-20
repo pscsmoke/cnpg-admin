@@ -241,3 +241,17 @@ details.more[open] { display: flex; flex-direction: column; gap: 12px; }
 .presets { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .link { background: none; border: 0; padding: 0; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
 .findings .badge { white-space: nowrap; flex: none; }
+
+.topnav { display: flex; gap: 4px; }
+.topnav a { color: var(--muted); padding: 4px 10px; border-radius: 6px; font-size: 13.5px; }
+.topnav a:hover { text-decoration: none; background: var(--surface-2); color: var(--text); }
+.topnav a.topnav-on { color: var(--text); background: var(--surface-2); font-weight: 600; }
+.filters { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; margin-bottom: 12px; }
+.filters .field { flex: 0 0 auto; margin: 0; }
+.filters input, .filters select { min-width: 130px; }
+.stmt { font-family: var(--mono); font-size: 12.5px; white-space: pre-wrap; word-break: break-word; max-width: 560px; }
+.row-failed td { background: var(--bad-bg); }
+.audit-detail td { background: var(--surface-2); white-space: normal; }
+.class-picks { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 4px 0 8px; }
+.chain-ok { color: var(--ok); font-weight: 600; }
+.chain-bad { color: var(--bad); font-weight: 600; }

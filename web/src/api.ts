@@ -227,6 +227,7 @@ export interface Session {
   version: string
   contexts: string[]
   planTTL: number
+  auditLog: string
 }
 
 export class ApiError extends Error {
@@ -303,4 +304,93 @@ export interface Credentials {
   uri?: string
   jdbcURI?: string
   revealed: boolean
+}
+
+export interface AuditRecord {
+  id: string
+  time: string
+  interface: 'cli' | 'tui' | 'web'
+  actor: { kubeUser?: string; osUser?: string; host?: string; remote?: string }
+  context: string
+  action: string
+  namespace?: string
+  cluster?: string
+  title: string
+  details?: { label: string; value: string }[]
+  steps?: { verb: string; kind: string; namespace: string; name: string }[]
+  result: 'applied' | 'failed' | 'revealed'
+  error?: string
+  durationMs: number
+  event?: string
+  prev: string
+}
+
+export interface AuditLog {
+  path: string
+  records: AuditRecord[]
+}
+
+export interface AuditVerify {
+  report: { path: string; records: number; problems: string[] }
+  lastHash: string
+}
+
+export interface AuditEvent {
+  time: string
+  context: string
+  namespace: string
+  cluster: string
+  action: string
+  result: string
+  actor: string
+  note: string
+  id: string
+}
+
+export function actorText(a: AuditRecord['actor']): string {
+  if (a.kubeUser) return a.kubeUser
+  if (a.osUser && a.host) return `${a.osUser}@${a.host}`
+  return a.osUser || '–'
+}
+
+export interface QueryAuditSettings {
+  enabled: boolean
+  classes: string[]
+  logParameter: boolean
+  logRelation: boolean
+  logCatalog: boolean
+  parameters: Record<string, string>
+  logStatement?: string
+  image?: string
+}
+
+export interface QueryAuditInfo {
+  settings: QueryAuditSettings
+  classes: string[]
+  defaultClasses: string[]
+}
+
+export interface AuditEntry {
+  time: string
+  pod: string
+  user: string
+  database: string
+  client?: string
+  auditType: string
+  statementId: string
+  substatementId: string
+  class: string
+  command: string
+  objectType?: string
+  objectName?: string
+  statement: string
+  parameter?: string
+}
+
+export interface AuditResult {
+  instances: string[]
+  entries: AuditEntry[]
+  scanned: number
+  errors: string[]
+  at: string
 }
