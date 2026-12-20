@@ -180,6 +180,39 @@ unfence the instance/all, `h` hibernate or wake, `p` promote or demote the
 cluster. In the web dashboard: Restart…, Fence…, Hibernate… and Promote/Demote
 cluster… on the cluster page, and per-instance Restart… and Fence… buttons.
 
+### Configuration: parameters, CPU and memory, volume sizes
+
+```sh
+cnpg-admin cluster config show orders -n db                 # parameters, resources, volumes
+cnpg-admin cluster config set orders work_mem=16MB log_min_duration_statement=250ms -n db
+cnpg-admin cluster config set orders shared_buffers=2GB --memory-request 8Gi --memory-limit 8Gi
+cnpg-admin cluster config set orders --unset max_wal_size --dry-run
+cnpg-admin cluster config set orders --storage-size 100Gi --wal-storage-size 20Gi
+cnpg-admin cluster config set orders --cpu-limit none       # remove the CPU limit
+```
+
+One JSON patch changes `spec.postgresql.parameters`, `spec.resources`,
+`spec.storage.size` and `spec.walStorage.size`. The plan shows a diff, each
+line marked with what it takes to apply: **reload** (no restart), **restart**
+(a parameter PostgreSQL reads only at start, so every instance restarts,
+replicas first), **rolling update** (CPU and memory) or **volume resize**.
+Which parameters need a restart comes from the PostgreSQL 13 to 19 GUC tables,
+for the major version the cluster runs. Parameters the operator manages
+(`archive_command`, `port`, `ssl_*`, ...) and names PostgreSQL does not know
+are refused before anything is sent, because an unknown parameter stops
+PostgreSQL from starting (`--allow-unknown` overrides). Volumes only grow, and
+the plan warns when the storage class does not allow expansion. The plan says
+what happens to the primary (`primaryUpdateStrategy`/`primaryUpdateMethod`),
+is dry-run by the API server and CNPG's webhook, asks you to type the cluster
+name, and the patch is refused if the fields changed since they were read.
+
+In the TUI ops screen press `e`: the parameters are listed with restart
+markers, and you type edits on one line (`work_mem=16MB -max_wal_size
+resources.requests.memory=8Gi storage.size=100Gi`; `tab` copies the selected
+parameter). In the web dashboard, the cluster's Config tab edits parameters
+in place (with autocomplete and restart markers), CPU, memory and volume
+sizes, and the plan dialog shows the diff.
+
 ### Fleet view (TUI)
 
 ```sh

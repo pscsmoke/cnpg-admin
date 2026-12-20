@@ -125,6 +125,10 @@ func writeChange(w io.Writer, kubeContext string, p *change.Plan, dryRun bool) {
 	for _, d := range p.Details {
 		fmt.Fprintf(w, "  %-12s %s\n", d.Label, d.Value)
 	}
+	if len(p.Diff) > 0 {
+		fmt.Fprintln(w, "Changes:")
+		change.WriteDiff(w, p.Diff)
+	}
 	fmt.Fprintln(w, "API calls (checked by the API server):")
 	for _, s := range p.Steps {
 		fmt.Fprintf(w, "  - %s %s %s/%s: %s\n", s.Verb, s.Kind, s.Object.GetNamespace(), s.Object.GetName(), s.Why)

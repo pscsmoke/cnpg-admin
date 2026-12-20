@@ -54,9 +54,11 @@ type Detail struct {
 // Plan is a change ready to show, check and apply.
 type Plan struct {
 	// Title is a one-line summary, such as "Drop database orders on cluster pg-main".
-	Title    string   `json:"title"`
-	Details  []Detail `json:"details"`
-	Warnings []string `json:"warnings,omitempty"`
+	Title   string   `json:"title"`
+	Details []Detail `json:"details"`
+	// Diff, when set, lists each field the change edits, before and after.
+	Diff     []FieldChange `json:"diff,omitempty"`
+	Warnings []string      `json:"warnings,omitempty"`
 	// Destructive is true when applying it removes data or access in
 	// PostgreSQL. Interfaces ask the person to type Confirm first.
 	Destructive bool   `json:"destructive"`

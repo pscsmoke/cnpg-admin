@@ -214,6 +214,7 @@ export interface Plan {
   kind: string
   title: string
   details: { label: string; value: string }[]
+  diff?: FieldChange[]
   steps: PlanStep[]
   warnings: string[]
   destructive: boolean
@@ -303,4 +304,42 @@ export interface Credentials {
   uri?: string
   jdbcURI?: string
   revealed: boolean
+}
+
+export type Effect = 'reload' | 'restart' | 'rolling update' | 'volume resize' | ''
+
+export interface FieldChange {
+  field: string
+  from?: string
+  to?: string
+  removed?: boolean
+  effect?: Effect
+  note?: string
+}
+
+export interface ParameterInfo {
+  name: string
+  restart?: boolean
+  managed?: string
+}
+
+export interface Resources {
+  cpu?: string
+  memory?: string
+}
+
+export interface ClusterConfig {
+  namespace: string
+  cluster: string
+  majorVersion?: number
+  instances: number
+  parameters: Record<string, string>
+  requests: Resources
+  limits: Resources
+  storageSize?: string
+  storageClass?: string
+  walStorageSize?: string
+  primaryUpdateStrategy: string
+  primaryUpdateMethod: string
+  catalog?: ParameterInfo[]
 }

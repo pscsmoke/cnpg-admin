@@ -171,6 +171,13 @@ func operateHooks(l kube.Loader) *tui.OperateConfig {
 		},
 		Plan:  mh.Plan,
 		Apply: mh.Apply,
+		Config: func(ctx context.Context, kc, ns, name string) (*cluster.Config, error) {
+			c, err := l.Connect(kc)
+			if err != nil {
+				return nil, err
+			}
+			return cluster.GetConfig(ctx, c.Client, ns, name)
+		},
 		Logs: func(ctx context.Context, kc string, req podlog.Request) (*podlog.Result, error) {
 			c, err := l.Connect(kc)
 			if err != nil {
