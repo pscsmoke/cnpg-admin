@@ -95,7 +95,7 @@ func TestCertificates(t *testing.T) {
 		}},
 	}
 	certs := Certificates(cl, now)
-	if len(certs) != 4 || certs[0].Secret != "my-ca" || certs[0].Level != Critical {
+	if len(certs) != 4 || certs[0].Secret != "my-ca" || certs[0].Level != Critical || strings.HasSuffix(certs[0].Purpose, ", ") {
 		t.Fatalf("certs = %+v", certs)
 	}
 	byName := map[string]Certificate{}

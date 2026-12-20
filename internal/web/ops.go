@@ -131,6 +131,20 @@ func (s *Server) logs(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := readCtx(r)
 	defer cancel()
+	if q.Get("all") == "true" {
+		if req.Instance != "" {
+			writeJSON(w, http.StatusBadRequest, apiError{Error: "pass instance or all=true, not both"})
+			return
+		}
+		res, err := podlog.ReadAll(ctx, c.Kubernetes, c.Client, req, s.cfg.Now())
+		if err != nil {
+			writeErr(w, err, http.StatusBadGateway)
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		writeJSON(w, http.StatusOK, res)
+		return
+	}
 	res, err := podlog.Read(ctx, c.Kubernetes, c.Client, req, s.cfg.Now())
 	if err != nil {
 		writeErr(w, err, http.StatusBadGateway)

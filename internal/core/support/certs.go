@@ -61,7 +61,9 @@ func Certificates(cl *cnpgv1.Cluster, now time.Time) []Certificate {
 			return
 		}
 		if r, ok := roles[name]; ok {
-			r.purpose += ", " + purpose
+			if purpose != "" {
+				r.purpose += ", " + purpose
+			}
 			r.userDefined = r.userDefined || user
 			roles[name] = r
 			return
