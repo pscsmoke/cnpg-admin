@@ -1,0 +1,547 @@
+import { useState } from 'react'
+import {
+  api,
+  clusterPath,
+  type Access,
+  type Backup,
+  type ClusterDetail,
+  type Database,
+  type Plan,
+  type Role,
+} from './api'
+import { DatabaseCreateForm, DatabaseDropForm, RestoreForm, RoleCreateForm, RoleDropForm } from './Forms'
+import { ago, when } from './format'
+import { useLoad } from './hooks'
+import { PlanDialog } from './PlanDialog'
+import { href } from './router'
+import { ActionButton, Alert, Empty, HealthBadge, Modal, Spinner, Status } from './ui'
+
+const REFRESH_MS = 15000
+
+const TABS = [
+  ['overview', 'Overview'],
+  ['backups', 'Backups'],
+  ['databases', 'Databases'],
+  ['roles', 'Roles'],
+  ['restore', 'Restore'],
+] as const
+
+type Dialog =
+  | { kind: 'createDatabase' }
+  | { kind: 'dropDatabase'; db: Database }
+  | { kind: 'createRole' }
+  | { kind: 'dropRole'; role: Role }
+
+export function ClusterPage({ context, namespace, name, tab }: { context: string; namespace: string; name: string; tab: string }) {
+  const base = clusterPath(context, namespace, name)
+  const key = base
+  const detail = useLoad(() => api<ClusterDetail>(base), key, REFRESH_MS)
+  const access = useLoad(() => api<Access>(`${base}/access`), key)
+  const [plan, setPlan] = useState<Plan>()
+  const [dialog, setDialog] = useState<Dialog>()
+  const [restoreBackup, setRestoreBackup] = useState<string>()
+  const [bump, setBump] = useState(0)
+
+  const go = (t: string) => {
+    window.location.hash = href({ page: 'cluster', context, namespace, name, tab: t })
+  }
+  const planned = (p: Plan) => {
+    setDialog(undefined)
+    setPlan(p)
+  }
+  const a = access.data
+
+  const d = detail.data
+  return (
+    <main className="page">
+      <nav className="crumbs" aria-label="Breadcrumb">
+        <a href="#/">Fleet</a> <span>/</span> <span className="muted">{context}</span> <span>/</span>{' '}
+        <span className="muted">{namespace}</span>
+      </nav>
+      <div className="page-head">
+        <div>
+          <h1>
+            {name} {d && <HealthBadge health={d.health} />}
+          </h1>
+          {d && (
+            <p className="muted">
+              {d.health === 'Degraded' && d.phase === 'Cluster in healthy state'
+                ? `${d.readyInstances} of ${d.instances} instances ready`
+                : d.phase || 'No status yet'}
+              {d.phaseReason ? ` · ${d.phaseReason}` : ''}
+              {d.replicaCluster ? ' · replica cluster' : ''}
+            </p>
+          )}
+        </div>
+        <div className="toolbar">
+          <button type="button" className="btn btn-secondary" onClick={detail.reload} disabled={detail.loading}>
+            {detail.loading ? <Spinner /> : 'Refresh'}
+          </button>
+        </div>
+      </div>
+
+      {detail.error && <Alert>{detail.data ? `Could not refresh: ${detail.error}` : detail.error}</Alert>}
+      {access.error && <Alert kind="warn">Could not check your permissions ({access.error}). The API server still checks every change.</Alert>}
+
+      <div className="tabs" role="tablist">
+        {TABS.map(([id, label]) => (
+          <button key={id} type="button" role="tab" aria-selected={tab === id} className={`tab ${tab === id ? 'tab-on' : ''}`} onClick={() => go(id)}>
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {!d && detail.loading && (
+        <Empty>
+          <Spinner /> Loading cluster…
+        </Empty>
+      )}
+
+      {d && tab === 'overview' && <Overview d={d} />}
+      {d && tab === 'backups' && (
+        <Backups
+          base={base}
+          canRestore={a?.restore}
+          bump={bump}
+          onRestore={(b) => {
+            setRestoreBackup(b)
+            go('restore')
+          }}
+        />
+      )}
+      {d && tab === 'databases' && (
+        <Databases
+          base={base}
+          access={a}
+          bump={bump}
+          onCreate={() => setDialog({ kind: 'createDatabase' })}
+          onDrop={(db) => setDialog({ kind: 'dropDatabase', db })}
+        />
+      )}
+      {d && tab === 'roles' && (
+        <Roles
+          base={base}
+          access={a}
+          bump={bump}
+          onCreate={() => setDialog({ kind: 'createRole' })}
+          onDrop={(role) => setDialog({ kind: 'dropRole', role })}
+        />
+      )}
+      {d && tab === 'restore' && (
+        <section className="card">
+          <h2>Restore into a new cluster</h2>
+          <p className="muted">
+            Restore never changes <strong>{name}</strong>. It creates a new cluster from its backups and WAL archive, to the latest
+            point or to a point in time. The new cluster does not archive WAL unless you say where.
+          </p>
+          {a?.restore && !a.restore.allowed && <Alert kind="warn">You cannot create clusters in {namespace}: {a.restore.reason}</Alert>}
+          <RestoreForm base={base} cluster={d} initialBackup={restoreBackup} onPlanned={planned} />
+        </section>
+      )}
+
+      {dialog?.kind === 'createDatabase' && (
+        <Modal title={`New database on ${name}`} onClose={() => setDialog(undefined)} wide>
+          <DatabaseCreateForm base={base} onPlanned={planned} />
+        </Modal>
+      )}
+      {dialog?.kind === 'dropDatabase' && (
+        <Modal title={`Drop database ${dialog.db.name}`} onClose={() => setDialog(undefined)}>
+          <DatabaseDropForm base={base} db={dialog.db} onPlanned={planned} />
+        </Modal>
+      )}
+      {dialog?.kind === 'createRole' && (
+        <Modal title={`New role on ${name}`} onClose={() => setDialog(undefined)} wide>
+          <RoleCreateForm base={base} onPlanned={planned} />
+        </Modal>
+      )}
+      {dialog?.kind === 'dropRole' && (
+        <Modal title={`Drop role ${dialog.role.name}`} onClose={() => setDialog(undefined)}>
+          <RoleDropForm base={base} role={dialog.role} onPlanned={planned} />
+        </Modal>
+      )}
+      {plan && (
+        <PlanDialog
+          plan={plan}
+          onClose={() => setPlan(undefined)}
+          onApplied={() => {
+            setBump((b) => b + 1)
+            detail.reload()
+          }}
+        />
+      )}
+    </main>
+  )
+}
+
+function Overview({ d }: { d: ClusterDetail }) {
+  const fqdn = (svc: string) => `${svc}.${d.namespace}.svc`
+  return (
+    <>
+      <div className="stats">
+        <Stat label="Ready instances" value={`${d.readyInstances}/${d.instances}`} warn={d.readyInstances < d.instances} />
+        <Stat label="Primary" value={d.primary || '–'} mono />
+        <Stat label="Image" value={d.image || '–'} mono />
+        <Stat label="Timeline" value={d.timeline ? String(d.timeline) : '–'} />
+        <Stat label="Storage" value={[d.storageSize, d.storageClass].filter(Boolean).join(' · ') || '–'} />
+        <Stat label="Last backup" value={d.lastBackup ? `${ago(d.lastBackup)} ago` : 'never'} title={when(d.lastBackup)} warn={!d.lastBackup} />
+        <Stat label="Restorable from" value={d.firstRecoverability ? when(d.firstRecoverability) : '–'} />
+        <Stat label="Age" value={ago(d.created)} title={when(d.created)} />
+      </div>
+
+      {d.targetPrimary && d.targetPrimary !== d.primary && (
+        <Alert kind="info">
+          Switching primary to <code>{d.targetPrimary}</code>.
+        </Alert>
+      )}
+      {d.lastFailedBackup && (!d.lastBackup || Date.parse(d.lastFailedBackup) > Date.parse(d.lastBackup)) && (
+        <Alert kind="warn">The last backup failed at {when(d.lastFailedBackup)}.</Alert>
+      )}
+
+      <div className="grid-2">
+        <section className="card">
+          <h2>Instances</h2>
+          {d.instanceList.length === 0 ? (
+            <Empty>No instances reported yet.</Empty>
+          ) : (
+            <table className="table compact">
+              <thead>
+                <tr>
+                  <th>Pod</th>
+                  <th>Role</th>
+                  <th>Status</th>
+                  <th>Timeline</th>
+                  <th>IP</th>
+                </tr>
+              </thead>
+              <tbody>
+                {d.instanceList.map((i) => (
+                  <tr key={i.name}>
+                    <td className="mono">{i.name}</td>
+                    <td>{i.role === 'primary' ? <strong>primary</strong> : i.role}</td>
+                    <td>
+                      <Status value={i.status} />
+                    </td>
+                    <td>{i.timeline ?? '–'}</td>
+                    <td className="mono">{i.ip || '–'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </section>
+        <section className="card">
+          <h2>Connect</h2>
+          <dl className="kv">
+            <dt>Read-write</dt>
+            <dd className="mono">{fqdn(d.services.rw)}</dd>
+            <dt>Read-only</dt>
+            <dd className="mono">{fqdn(d.services.ro)}</dd>
+            <dt>Any instance</dt>
+            <dd className="mono">{fqdn(d.services.r)}</dd>
+            <dt>App credentials</dt>
+            <dd>
+              Secret <code>{d.appSecret}</code>
+            </dd>
+            <dt>Backups</dt>
+            <dd>{d.backup}</dd>
+          </dl>
+        </section>
+      </div>
+
+      <section className="card">
+        <h2>Conditions</h2>
+        {d.conditions.length === 0 ? (
+          <Empty>No conditions reported.</Empty>
+        ) : (
+          <table className="table compact">
+            <thead>
+              <tr>
+                <th>Type</th>
+                <th>Status</th>
+                <th>Reason</th>
+                <th>Message</th>
+                <th>Changed</th>
+              </tr>
+            </thead>
+            <tbody>
+              {d.conditions.map((c) => (
+                <tr key={c.type}>
+                  <td>{c.type}</td>
+                  <td>
+                    <Status value={c.status} />
+                  </td>
+                  <td>{c.reason || '–'}</td>
+                  <td className="wrap">{c.message || '–'}</td>
+                  <td title={when(c.changed)}>{ago(c.changed)} ago</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </section>
+
+      <section className="card">
+        <h2>Recent events</h2>
+        {d.eventsError && <Alert kind="warn">{d.eventsError}</Alert>}
+        {d.events.length === 0 ? (
+          <Empty>No recent events for this cluster or its pods.</Empty>
+        ) : (
+          <table className="table compact">
+            <thead>
+              <tr>
+                <th>When</th>
+                <th>Type</th>
+                <th>Object</th>
+                <th>Reason</th>
+                <th>Message</th>
+              </tr>
+            </thead>
+            <tbody>
+              {d.events.map((e, i) => (
+                <tr key={i} className={e.type === 'Warning' ? 'row-warn' : ''}>
+                  <td title={when(e.last)}>
+                    {ago(e.last)} ago{e.count > 1 ? ` (×${e.count})` : ''}
+                  </td>
+                  <td>{e.type}</td>
+                  <td className="mono">{e.object}</td>
+                  <td>{e.reason}</td>
+                  <td className="wrap">{e.message}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </section>
+    </>
+  )
+}
+
+function Stat({ label, value, mono, warn, title }: { label: string; value: string; mono?: boolean; warn?: boolean; title?: string }) {
+  return (
+    <div className={`stat ${warn ? 'stat-warn' : ''}`} title={title ?? value}>
+      <div className="stat-l">{label}</div>
+      <div className={`stat-v ${mono ? 'mono' : ''}`}>{value}</div>
+    </div>
+  )
+}
+
+function Backups({
+  base,
+  canRestore,
+  bump,
+  onRestore,
+}: {
+  base: string
+  canRestore?: Access[string]
+  bump: number
+  onRestore: (backup: string) => void
+}) {
+  const list = useLoad(() => api<Backup[]>(`${base}/backups`), `${base}#${bump}`, REFRESH_MS)
+  if (list.error && !list.data) return <Alert>{list.error}</Alert>
+  if (!list.data)
+    return (
+      <Empty>
+        <Spinner /> Loading backups…
+      </Empty>
+    )
+  if (list.data.length === 0) return <Empty>No Backup resources for this cluster.</Empty>
+  return (
+    <section className="card">
+      <table className="table">
+        <thead>
+          <tr>
+            <th>Backup</th>
+            <th>Method</th>
+            <th>Phase</th>
+            <th>Started</th>
+            <th>Finished</th>
+            <th>Backup ID</th>
+            <th />
+          </tr>
+        </thead>
+        <tbody>
+          {list.data.map((b) => (
+            <tr key={b.name}>
+              <td className="mono">{b.name}</td>
+              <td>
+                {b.method}
+                {b.plugin && <div className="sub">{b.plugin}</div>}
+              </td>
+              <td>
+                <Status value={b.phase || 'pending'} />
+                {b.error && <div className="sub error-text">{b.error}</div>}
+              </td>
+              <td title={when(b.started)}>{b.started ? `${ago(b.started)} ago` : '–'}</td>
+              <td title={when(b.stopped)}>{b.stopped ? `${ago(b.stopped)} ago` : '–'}</td>
+              <td className="mono">{b.backupID || '–'}</td>
+              <td className="right">
+                {b.phase === 'completed' && (
+                  <ActionButton small access={canRestore} onClick={() => onRestore(b.name)}>
+                    Restore…
+                  </ActionButton>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+  )
+}
+
+function Databases({
+  base,
+  access,
+  bump,
+  onCreate,
+  onDrop,
+}: {
+  base: string
+  access?: Access
+  bump: number
+  onCreate: () => void
+  onDrop: (db: Database) => void
+}) {
+  const list = useLoad(() => api<Database[]>(`${base}/databases`), `${base}#${bump}`, REFRESH_MS)
+  return (
+    <section className="card">
+      <div className="card-head">
+        <p className="muted">
+          Databases declared as CNPG <code>Database</code> resources. The operator creates and drops them; cnpg-admin never
+          connects to PostgreSQL.
+        </p>
+        <ActionButton access={access?.createDatabase} onClick={onCreate}>
+          New database…
+        </ActionButton>
+      </div>
+      {list.error && <Alert>{list.error}</Alert>}
+      {!list.data ? (
+        !list.error && (
+          <Empty>
+            <Spinner /> Loading databases…
+          </Empty>
+        )
+      ) : list.data.length === 0 ? (
+        <Empty>No Database resources for this cluster.</Empty>
+      ) : (
+        <table className="table">
+          <thead>
+            <tr>
+              <th>Database</th>
+              <th>Owner</th>
+              <th>Status</th>
+              <th>Extensions</th>
+              <th>On delete</th>
+              <th>Resource</th>
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            {list.data.map((db) => (
+              <tr key={db.resource}>
+                <td>
+                  <strong>{db.name}</strong>
+                </td>
+                <td>{db.owner}</td>
+                <td>
+                  <Status value={db.ensure === 'absent' ? `absent/${db.status}` : db.status} />
+                  {db.message && <div className="sub">{db.message}</div>}
+                </td>
+                <td>{db.extensions?.join(', ') || '–'}</td>
+                <td>{db.reclaimPolicy}</td>
+                <td className="mono">{db.resource}</td>
+                <td className="right">
+                  <ActionButton small danger access={access?.dropDatabase} onClick={() => onDrop(db)}>
+                    Drop…
+                  </ActionButton>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </section>
+  )
+}
+
+function Roles({
+  base,
+  access,
+  bump,
+  onCreate,
+  onDrop,
+}: {
+  base: string
+  access?: Access
+  bump: number
+  onCreate: () => void
+  onDrop: (role: Role) => void
+}) {
+  const list = useLoad(() => api<Role[]>(`${base}/roles`), `${base}#${bump}`, REFRESH_MS)
+  return (
+    <section className="card">
+      <div className="card-head">
+        <p className="muted">
+          Roles managed by the operator, as <code>DatabaseRole</code> resources or in the cluster's <code>spec.managed.roles</code>.
+        </p>
+        <ActionButton access={access?.createRole} onClick={onCreate}>
+          New role…
+        </ActionButton>
+      </div>
+      {list.error && <Alert>{list.error}</Alert>}
+      {!list.data ? (
+        !list.error && (
+          <Empty>
+            <Spinner /> Loading roles…
+          </Empty>
+        )
+      ) : list.data.length === 0 ? (
+        <Empty>No managed roles on this cluster.</Empty>
+      ) : (
+        <table className="table">
+          <thead>
+            <tr>
+              <th>Role</th>
+              <th>Attributes</th>
+              <th>Member of</th>
+              <th>Password</th>
+              <th>Status</th>
+              <th>Managed in</th>
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            {list.data.map((r) => (
+              <tr key={`${r.via}/${r.name}`}>
+                <td>
+                  <strong>{r.name}</strong>
+                </td>
+                <td>{r.attributes.join(' ') || '–'}</td>
+                <td>{r.inRoles?.join(', ') || '–'}</td>
+                <td className="wrap">{r.password}</td>
+                <td>
+                  <Status value={r.ensure === 'absent' ? `absent/${r.status}` : r.status} />
+                  {r.message && <div className="sub">{r.message}</div>}
+                </td>
+                <td>
+                  {r.via}
+                  {r.resource && <div className="sub mono">{r.resource}</div>}
+                </td>
+                <td className="right">
+                  <ActionButton
+                    small
+                    danger
+                    access={r.resource ? access?.dropRole : access?.editCluster}
+                    onClick={() => onDrop(r)}
+                  >
+                    Drop…
+                  </ActionButton>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </section>
+  )
+}

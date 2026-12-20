@@ -1,0 +1,163 @@
+// Package web is the web interface: a JSON API over the shared core plus the
+// browser app, embedded in the binary. It runs locally with the person's
+// kubeconfig, so Kubernetes RBAC decides what it can do, exactly as for the
+// CLI and TUI. Every change is planned, checked by the API server in a dry
+// run, shown, and applied only when the person confirms it.
+package web
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"log"
+	"net/http"
+	"os"
+	"strings"
+	"time"
+
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+
+	"github.com/pscsmoke/cnpg-admin/internal/core/fleet"
+	"github.com/pscsmoke/cnpg-admin/internal/core/kube"
+)
+
+// Config wires the server to the core.
+type Config struct {
+	// Contexts are the kubeconfig contexts the server reads and may change.
+	// Requests naming any other context are refused.
+	Contexts []string
+	// List reads the clusters of one context for the fleet view.
+	List fleet.Lister
+	// Connect returns clients for one context.
+	Connect func(kubeContext string) (*kube.Clients, error)
+	// Timeout bounds each context in the fleet view.
+	Timeout time.Duration
+	// Token is the session secret from the startup link.
+	Token string
+	// AllowedHosts are extra Host header names to accept besides loopback,
+	// for when the server is reached by another name.
+	AllowedHosts []string
+	Version      string
+	// Audit receives one line per applied change. Nil means stderr.
+	Audit io.Writer
+	// Now is the clock; nil means time.Now.
+	Now func() time.Time
+	// Assets overrides the embedded frontend (tests).
+	Assets fs.FS
+}
+
+// Server is the web interface.
+type Server struct {
+	cfg      Config
+	contexts map[string]bool
+	plans    *planStore
+	audit    *log.Logger
+	handler  http.Handler
+}
+
+// New builds the server.
+func New(cfg Config) (*Server, error) {
+	if cfg.Token == "" {
+		return nil, errors.New("web: a session token is required")
+	}
+	if len(cfg.Contexts) == 0 {
+		return nil, errors.New("web: no contexts to serve")
+	}
+	if cfg.Now == nil {
+		cfg.Now = time.Now
+	}
+	if cfg.Audit == nil {
+		cfg.Audit = os.Stderr
+	}
+	if cfg.Assets == nil {
+		cfg.Assets = assets()
+	}
+	s := &Server{
+		cfg:      cfg,
+		contexts: map[string]bool{},
+		plans:    newPlanStore(cfg.Now),
+		audit:    log.New(cfg.Audit, "audit: ", log.LstdFlags),
+	}
+	for _, c := range cfg.Contexts {
+		s.contexts[c] = true
+	}
+	mux := http.NewServeMux()
+	s.routes(mux)
+	mux.Handle("/", spa(cfg.Assets))
+	s.handler = newGuard(cfg.Token, cfg.AllowedHosts).wrap(mux)
+	return s, nil
+}
+
+// ServeHTTP implements http.Handler.
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.handler.ServeHTTP(w, r) }
+
+// spa serves the frontend, falling back to index.html for app routes.
+func spa(files fs.FS) http.Handler {
+	fileServer := http.FileServerFS(files)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			w.Header().Set("Allow", "GET, HEAD")
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		p := strings.TrimPrefix(r.URL.Path, "/")
+		if p == "" {
+			p = "index.html"
+		}
+		if _, err := fs.Stat(files, p); err != nil {
+			r2 := r.Clone(r.Context())
+			r2.URL.Path = "/"
+			fileServer.ServeHTTP(w, r2)
+			return
+		}
+		fileServer.ServeHTTP(w, r)
+	})
+}
+
+// apiError is every error body.
+type apiError struct {
+	Error string `json:"error"`
+	Code  string `json:"code,omitempty"`
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+// writeErr maps an error to a status: Kubernetes API errors keep theirs,
+// anything else gets fallback.
+func writeErr(w http.ResponseWriter, err error, fallback int) {
+	status, code := fallback, ""
+	var se apierrors.APIStatus
+	switch {
+	case apierrors.IsForbidden(err):
+		status, code = http.StatusForbidden, "forbidden"
+	case apierrors.IsNotFound(err):
+		status, code = http.StatusNotFound, "notFound"
+	case apierrors.IsConflict(err), apierrors.IsAlreadyExists(err):
+		status, code = http.StatusConflict, "conflict"
+	case apierrors.IsInvalid(err), apierrors.IsBadRequest(err):
+		status, code = http.StatusUnprocessableEntity, "invalid"
+	case errors.Is(err, context.DeadlineExceeded):
+		status, code = http.StatusGatewayTimeout, "timeout"
+	case errors.As(err, &se):
+		if c := int(se.Status().Code); c >= 400 {
+			status = c
+		}
+	}
+	writeJSON(w, status, apiError{Error: err.Error(), Code: code})
+}
+
+func decode(w http.ResponseWriter, r *http.Request, v any) error {
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(v); err != nil {
+		return fmt.Errorf("reading request: %w", err)
+	}
+	return nil
+}

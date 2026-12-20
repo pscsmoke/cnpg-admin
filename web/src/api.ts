@@ -1,0 +1,202 @@
+// Types mirror the Go API in internal/web and internal/core.
+
+export type Health = 'Healthy' | 'Degraded' | 'Working' | 'Unknown'
+
+export interface ClusterSummary {
+  context: string
+  namespace: string
+  name: string
+  health: Health
+  phase: string
+  instances: number
+  readyInstances: number
+  primary: string
+  image: string
+  lastBackup?: string
+  created: string
+}
+
+export interface FleetResult {
+  context: string
+  clusters: ClusterSummary[]
+  error?: string
+  tookMs: number
+}
+
+export interface Fleet {
+  at: string
+  results: FleetResult[]
+  counts: Partial<Record<Health, number>>
+}
+
+export interface Instance {
+  name: string
+  role: string
+  status: string
+  timeline?: number
+  ip?: string
+}
+
+export interface Condition {
+  type: string
+  status: string
+  reason?: string
+  message?: string
+  changed: string
+}
+
+export interface KubeEvent {
+  type: string
+  reason: string
+  object: string
+  message: string
+  count: number
+  last: string
+}
+
+export interface ClusterDetail extends ClusterSummary {
+  phaseReason?: string
+  targetPrimary?: string
+  timeline?: number
+  instanceList: Instance[]
+  conditions: Condition[]
+  storageSize?: string
+  storageClass?: string
+  walStorageSize?: string
+  backup: string
+  firstRecoverability?: string
+  lastFailedBackup?: string
+  services: { rw: string; ro: string; r: string }
+  appSecret?: string
+  replicaCluster: boolean
+  events: KubeEvent[]
+  eventsError?: string
+}
+
+export interface Backup {
+  namespace: string
+  name: string
+  cluster: string
+  method: string
+  plugin?: string
+  phase: string
+  backupID?: string
+  started?: string
+  stopped?: string
+  error?: string
+}
+
+export interface Database {
+  namespace: string
+  resource: string
+  cluster: string
+  name: string
+  owner: string
+  ensure: string
+  reclaimPolicy: string
+  status: string
+  message?: string
+  extensions?: string[]
+  schemas?: string[]
+  created: string
+}
+
+export interface Role {
+  namespace: string
+  cluster: string
+  name: string
+  via: string
+  resource?: string
+  attributes: string[]
+  inRoles?: string[]
+  connectionLimit: number
+  validUntil?: string
+  password: string
+  ensure: string
+  status: string
+  message?: string
+}
+
+export interface AccessResult {
+  allowed: boolean
+  reason?: string
+}
+
+export type Access = Record<string, AccessResult>
+
+export interface PlanStep {
+  verb: string
+  kind: string
+  namespace: string
+  name: string
+  why: string
+}
+
+export interface Plan {
+  id: string
+  context: string
+  kind: string
+  title: string
+  details: { label: string; value: string }[]
+  steps: PlanStep[]
+  warnings: string[]
+  destructive: boolean
+  confirm?: string
+  manifest?: string
+  expiresAt: string
+  done: string
+}
+
+export interface Session {
+  version: string
+  contexts: string[]
+  planTTL: number
+}
+
+export class ApiError extends Error {
+  status: number
+  code?: string
+  constructor(status: number, message: string, code?: string) {
+    super(message)
+    this.status = status
+    this.code = code
+  }
+}
+
+export async function api<T>(path: string, init?: { method?: string; body?: unknown }): Promise<T> {
+  const method = init?.method ?? 'GET'
+  const headers: Record<string, string> = { Accept: 'application/json' }
+  if (method !== 'GET') {
+    // Required on every change; see internal/web/auth.go.
+    headers['X-CNPG-Admin'] = '1'
+  }
+  let body: string | undefined
+  if (init?.body !== undefined) {
+    headers['Content-Type'] = 'application/json'
+    body = JSON.stringify(init.body)
+  }
+  const res = await fetch(path, { method, headers, body, credentials: 'same-origin' })
+  if (res.status === 204) return undefined as T
+  const text = await res.text()
+  let data: unknown = undefined
+  try {
+    data = text ? JSON.parse(text) : undefined
+  } catch {
+    // not JSON
+  }
+  if (!res.ok) {
+    const e = data as { error?: string; code?: string } | undefined
+    throw new ApiError(res.status, e?.error ?? (text || res.statusText), e?.code)
+  }
+  return data as T
+}
+
+const enc = encodeURIComponent
+
+export function clusterPath(ctx: string, ns: string, name: string): string {
+  return `/api/clusters/${enc(ctx)}/${enc(ns)}/${enc(name)}`
+}
+
+export function errorText(e: unknown): string {
+  return e instanceof Error ? e.message : String(e)
+}

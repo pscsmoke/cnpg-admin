@@ -5,7 +5,7 @@ CNPG_MANIFEST     := $(CACHE)/cnpg-$(CNPG_VERSION).yaml
 VERSION           ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS           := -X github.com/pscsmoke/cnpg-admin/internal/cli.Version=$(VERSION)
 
-.PHONY: build test test-integration lint fmt
+.PHONY: build test test-integration lint fmt web web-check
 
 build:
 	go build -ldflags "$(LDFLAGS)" -o bin/cnpg-admin ./cmd/cnpg-admin
@@ -30,3 +30,12 @@ lint:
 
 fmt:
 	gofmt -w .
+
+# Rebuilds the embedded web frontend into internal/web/dist.
+web:
+	cd web && npm ci && npm run build
+
+# Fails if internal/web/dist does not match a fresh build of web/.
+web-check: web
+	@git diff --exit-code --stat -- internal/web/dist || (echo "internal/web/dist is stale: run make web and commit it"; exit 1)
+	@test -z "$$(git status --porcelain -- internal/web/dist)" || (echo "untracked files in internal/web/dist: run make web and commit them"; git status --porcelain -- internal/web/dist; exit 1)

@@ -49,6 +49,7 @@ func NewRootCommand(out, errOut io.Writer) *cobra.Command {
 		newRoleCommand(g),
 		newCapabilitiesCommand(g),
 		newTUICommand(g),
+		newServeCommand(g),
 	)
 	return root
 }
