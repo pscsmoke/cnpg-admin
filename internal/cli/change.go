@@ -10,6 +10,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/pscsmoke/cnpg-admin/internal/core/audit"
 	"github.com/pscsmoke/cnpg-admin/internal/core/change"
 	"github.com/pscsmoke/cnpg-admin/internal/core/kube"
 	"github.com/pscsmoke/cnpg-admin/internal/core/output"
@@ -99,7 +100,14 @@ func runChange(cmd *cobra.Command, g *globalOptions, namespace string, fl change
 			return errors.New("not confirmed; nothing was changed (pass --yes to skip the question)")
 		}
 	}
-	if err := plan.Apply(ctx, clients.Client, false); err != nil {
+	rec, err := g.recorder(audit.CLI, errOut)
+	if err != nil {
+		return err
+	}
+	err = rec.Do(ctx, clients, audit.Actor{}, audit.EntryOf(plan), func(ctx context.Context) error {
+		return plan.Apply(ctx, clients.Client, false)
+	})
+	if err != nil {
 		return err
 	}
 	fmt.Fprintf(errOut, "Done in context %s. The operator applies it next; check with: %s\n", clients.Context, followUp(cmd, ns))
