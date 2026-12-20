@@ -10,6 +10,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/spf13/cobra"
 
+	"github.com/pscsmoke/cnpg-admin/internal/core/audit"
 	"github.com/pscsmoke/cnpg-admin/internal/core/backup"
 	"github.com/pscsmoke/cnpg-admin/internal/core/change"
 	"github.com/pscsmoke/cnpg-admin/internal/core/cluster"
@@ -47,13 +48,19 @@ that cannot be reached is listed below the table and never hides the others.`,
 				return err
 			}
 			list := fleet.KubeLister(g.loader(), fleet.Scope{Namespace: namespace, AllNamespaces: namespace == ""})
+			// Warnings would draw over the screen; the record notes them.
+			rec, err := g.recorder(audit.TUI, nil)
+			if err != nil {
+				return err
+			}
 			m := tui.New(cmd.Context(), tui.Config{
 				Refresh: refresh,
-				Restore: restoreHooks(g.loader()),
-				Manage:  manageHooks(g.loader()),
-				Operate: operateHooks(g.loader()),
+				Restore: restoreHooks(g.loader(), rec),
+				Manage:  manageHooks(g.loader(), rec),
+				Operate: operateHooks(g.loader(), rec),
 				Metrics: metricsHooks(g.loader()),
-				Create:  createHooks(g.loader()),
+				Create:  createHooks(g.loader(), rec),
+				Audit:   auditHooks(rec),
 				Fetch: func(ctx context.Context, now time.Time) fleet.Snapshot {
 					return fleet.Fetch(ctx, contexts, list, fleet.Options{Timeout: timeout}, now)
 				},
@@ -91,7 +98,7 @@ func fleetContexts(g *globalOptions) ([]string, error) {
 }
 
 // restoreHooks connects the TUI's restore screen to the core.
-func restoreHooks(l kube.Loader) *tui.RestoreConfig {
+func restoreHooks(l kube.Loader, rec *audit.Recorder) *tui.RestoreConfig {
 	return &tui.RestoreConfig{
 		Backups: func(ctx context.Context, kc, ns, name string) ([]backup.Summary, error) {
 			c, err := l.Connect(kc)
@@ -119,13 +126,15 @@ func restoreHooks(l kube.Loader) *tui.RestoreConfig {
 			if err != nil {
 				return err
 			}
-			return restore.Create(ctx, c.Client, p, false)
+			return rec.Do(ctx, c, audit.Actor{}, p.AuditEntry(""), func(ctx context.Context) error {
+				return restore.Create(ctx, c.Client, p, false)
+			})
 		},
 	}
 }
 
 // manageHooks connects the TUI's databases and roles screen to the core.
-func manageHooks(l kube.Loader) *tui.ManageConfig {
+func manageHooks(l kube.Loader, rec *audit.Recorder) *tui.ManageConfig {
 	return &tui.ManageConfig{
 		Load: func(ctx context.Context, kc, ns, name string) ([]database.Summary, []role.Summary, error) {
 			c, err := l.Connect(kc)
@@ -158,14 +167,16 @@ func manageHooks(l kube.Loader) *tui.ManageConfig {
 			if err != nil {
 				return err
 			}
-			return p.Apply(ctx, c.Client, false)
+			return rec.Do(ctx, c, audit.Actor{}, audit.EntryOf(p), func(ctx context.Context) error {
+				return p.Apply(ctx, c.Client, false)
+			})
 		},
 	}
 }
 
 // createHooks connects the TUI's new cluster screen to the core.
-func createHooks(l kube.Loader) *tui.CreateConfig {
-	mh := manageHooks(l)
+func createHooks(l kube.Loader, rec *audit.Recorder) *tui.CreateConfig {
+	mh := manageHooks(l, rec)
 	return &tui.CreateConfig{
 		Options: func(ctx context.Context, kc, ns string) (provision.Options, error) {
 			c, err := l.Connect(kc)
@@ -217,8 +228,8 @@ func metricsHooks(l kube.Loader) *tui.MetricsConfig {
 }
 
 // operateHooks connects the TUI's operations screen to the core.
-func operateHooks(l kube.Loader) *tui.OperateConfig {
-	mh := manageHooks(l)
+func operateHooks(l kube.Loader, rec *audit.Recorder) *tui.OperateConfig {
+	mh := manageHooks(l, rec)
 	return &tui.OperateConfig{
 		Detail: func(ctx context.Context, kc, ns, name string) (*cluster.Detail, error) {
 			c, err := l.Connect(kc)
@@ -241,7 +252,48 @@ func operateHooks(l kube.Loader) *tui.OperateConfig {
 			if err != nil {
 				return nil, err
 			}
-			return credentials.Get(ctx, c.Client, ns, name, u, reveal)
+			if !reveal {
+				return credentials.Get(ctx, c.Client, ns, name, u, false)
+			}
+			var cr *credentials.Credentials
+			err = rec.Do(ctx, c, audit.Actor{}, revealEntry(ns, name, u), func(ctx context.Context) (err error) {
+				cr, err = credentials.Get(ctx, c.Client, ns, name, u, true)
+				return err
+			})
+			return cr, err
+		},
+		QueryAudit: queryAuditHooks(l),
+	}
+}
+
+// auditHooks connects the TUI's admin audit screen to the local log.
+func auditHooks(rec *audit.Recorder) *tui.AuditConfig {
+	if rec == nil || rec.Log == nil {
+		return &tui.AuditConfig{}
+	}
+	path := rec.Log.Path
+	return &tui.AuditConfig{
+		Path: path,
+		Read: func(f audit.Filter) ([]audit.Record, error) { return audit.Read(path, f) },
+	}
+}
+
+// queryAuditHooks connects the TUI's query audit stage to the core.
+func queryAuditHooks(l kube.Loader) *tui.QueryAuditConfig {
+	return &tui.QueryAuditConfig{
+		Settings: func(ctx context.Context, kc, ns, name string) (*cluster.QueryAudit, error) {
+			c, err := l.Connect(kc)
+			if err != nil {
+				return nil, err
+			}
+			return cluster.GetQueryAudit(ctx, c.Client, ns, name)
+		},
+		Logs: func(ctx context.Context, kc string, req podlog.AuditRequest) (*podlog.AuditResult, error) {
+			c, err := l.Connect(kc)
+			if err != nil {
+				return nil, err
+			}
+			return podlog.ReadAudit(ctx, c.Kubernetes, c.Client, req, time.Now())
 		},
 	}
 }

@@ -107,6 +107,14 @@ func withAnnotation(cl *cnpgv1.Cluster, key string, value *string) *cnpgv1.Clust
 	return after
 }
 
+// fenceAction is the audit action of a fence or unfence.
+func fenceAction(on bool) string {
+	if on {
+		return "cluster.fence"
+	}
+	return "cluster.unfence"
+}
+
 func instanceNames(cl *cnpgv1.Cluster) []string {
 	var out []string
 	for _, in := range instances(cl) {
@@ -139,7 +147,7 @@ func PlanHibernate(ctx context.Context, c client.Reader, req HibernateRequest) (
 		}
 		on := "on"
 		value = &on
-		p = &change.Plan{Title: "Hibernate cluster " + cl.Name, Confirm: cl.Name}
+		p = &change.Plan{Action: "cluster.hibernate", Target: change.Target{Namespace: cl.Namespace, Cluster: cl.Name}, Title: "Hibernate cluster " + cl.Name, Confirm: cl.Name}
 		p.Add("Cluster", cl.Namespace+"/"+cl.Name)
 		p.Add("Pods", fmt.Sprintf("%d instance(s) stopped and deleted: %s", len(instanceNames(cl)), orNoneList(instanceNames(cl))))
 		p.Add("Volumes", "kept, so waking the cluster up brings back the same data")
@@ -156,7 +164,7 @@ func PlanHibernate(ctx context.Context, c client.Reader, req HibernateRequest) (
 		}
 		off := "off"
 		value = &off
-		p = &change.Plan{Title: "Wake up cluster " + cl.Name + " from hibernation"}
+		p = &change.Plan{Action: "cluster.wake", Target: change.Target{Namespace: cl.Namespace, Cluster: cl.Name}, Title: "Wake up cluster " + cl.Name + " from hibernation"}
 		p.Add("Cluster", cl.Namespace+"/"+cl.Name)
 		p.Add("Pods", "recreated on the kept volumes; the former primary comes back as primary")
 		p.Warnings = append(p.Warnings, "Clients can connect again once the primary is ready; the cluster list shows when it is healthy.")
@@ -251,8 +259,10 @@ func PlanFence(ctx context.Context, c client.Reader, req FenceRequest) (*change.
 		why = fmt.Sprintf("set annotation %s=%s", FencedAnnotation, *value)
 	}
 	p := &change.Plan{
-		Title: fmt.Sprintf("%s %s", titleCase(fenceVerb(req.On)), fenceTarget(in, cl.Name)),
-		Steps: []change.Step{{Verb: change.Patch, Kind: "Cluster", Object: withAnnotation(cl, FencedAnnotation, value), Patch: patch, Why: why}},
+		Action: fenceAction(req.On),
+		Target: change.Target{Namespace: cl.Namespace, Cluster: cl.Name},
+		Title:  fmt.Sprintf("%s %s", titleCase(fenceVerb(req.On)), fenceTarget(in, cl.Name)),
+		Steps:  []change.Step{{Verb: change.Patch, Kind: "Cluster", Object: withAnnotation(cl, FencedAnnotation, value), Patch: patch, Why: why}},
 	}
 	p.Add("Cluster", cl.Namespace+"/"+cl.Name)
 	p.Add("Fenced now", orNoneList(fenced))
@@ -345,6 +355,8 @@ func planClusterRestart(cl *cnpgv1.Cluster, now time.Time) (*change.Plan, error)
 		return nil, err
 	}
 	p := &change.Plan{
+		Action:  "cluster.restart",
+		Target:  change.Target{Namespace: cl.Namespace, Cluster: cl.Name},
 		Title:   "Restart every instance of cluster " + cl.Name,
 		Confirm: cl.Name,
 		Steps: []change.Step{{
@@ -388,6 +400,8 @@ func planPrimaryRestart(cl *cnpgv1.Cluster) (*change.Plan, error) {
 	after.Status.Phase = cnpgv1.PhaseInplacePrimaryRestart
 	after.Status.PhaseReason = reason
 	p := &change.Plan{
+		Action:  "cluster.restart",
+		Target:  change.Target{Namespace: cl.Namespace, Cluster: cl.Name},
 		Title:   fmt.Sprintf("Restart the primary %s of cluster %s in place", st.CurrentPrimary, cl.Name),
 		Confirm: st.CurrentPrimary,
 		Steps: []change.Step{{
@@ -413,6 +427,8 @@ func planReplicaRestart(ctx context.Context, c client.Reader, cl *cnpgv1.Cluster
 	}
 	gone := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Namespace: pod.Namespace, Name: pod.Name, UID: pod.UID}}
 	p := &change.Plan{
+		Action:  "cluster.restart",
+		Target:  change.Target{Namespace: cl.Namespace, Cluster: cl.Name},
 		Title:   fmt.Sprintf("Restart replica %s of cluster %s", instance, cl.Name),
 		Confirm: instance,
 		Steps: []change.Step{{
@@ -570,6 +586,8 @@ func PlanPromote(ctx context.Context, c client.Reader, req PromoteRequest) (*cha
 		why += " and spec.replica.promotionToken, in one patch as CNPG requires"
 	}
 	p := &change.Plan{
+		Action:  "replica.promote",
+		Target:  change.Target{Namespace: cl.Namespace, Cluster: cl.Name},
 		Title:   fmt.Sprintf("Promote replica cluster %s to primary", cl.Name),
 		Confirm: cl.Name,
 		Steps:   []change.Step{{Verb: change.Patch, Kind: "Cluster", Object: after, Patch: patch, Why: why}},
@@ -619,6 +637,8 @@ func planStandalonePromote(cl *cnpgv1.Cluster, t Topology) (*change.Plan, error)
 	f := false
 	after.Spec.ReplicaCluster.Enabled = &f
 	p := &change.Plan{
+		Action:      "replica.promote",
+		Target:      change.Target{Namespace: cl.Namespace, Cluster: cl.Name},
 		Title:       fmt.Sprintf("Promote replica cluster %s to a standalone primary", cl.Name),
 		Confirm:     cl.Name,
 		Destructive: true,
@@ -686,6 +706,8 @@ func PlanDemote(ctx context.Context, c client.Reader, req DemoteRequest) (*chang
 	after.Spec.ReplicaCluster.Primary = req.To
 	after.Spec.ReplicaCluster.Source = req.To
 	p := &change.Plan{
+		Action:  "replica.demote",
+		Target:  change.Target{Namespace: cl.Namespace, Cluster: cl.Name},
 		Title:   fmt.Sprintf("Demote cluster %s to a replica of %s", cl.Name, req.To),
 		Confirm: cl.Name,
 		Steps: []change.Step{{

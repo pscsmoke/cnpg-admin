@@ -1,4 +1,5 @@
 import { api, ApiError, type Session } from './api'
+import { AuditPage } from './Audit'
 import { ClusterPage } from './ClusterPage'
 import { CreateCluster } from './CreateCluster'
 import { Fleet } from './Fleet'
@@ -27,6 +28,16 @@ export function App() {
           CNPG Admin
         </a>
         {session.data && (
+          <nav className="topnav">
+            <a href="#/" className={route.page !== 'audit' ? 'topnav-on' : ''}>
+              Fleet
+            </a>
+            <a href="#/audit" className={route.page === 'audit' ? 'topnav-on' : ''}>
+              Audit
+            </a>
+          </nav>
+        )}
+        {session.data && (
           <span className="topbar-meta">
             {session.data.contexts.length} context{session.data.contexts.length === 1 ? '' : 's'} · acting as your kubeconfig
             user · {session.data.version}
@@ -49,6 +60,8 @@ export function App() {
         <Empty>
           <Spinner /> Connecting…
         </Empty>
+      ) : route.page === 'audit' ? (
+        <AuditPage session={session.data} />
       ) : route.page === 'cluster' ? (
         <ClusterPage key={`${route.context}/${route.namespace}/${route.name}`} {...route} />
       ) : route.page === 'create' ? (
