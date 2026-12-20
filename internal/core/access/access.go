@@ -46,6 +46,10 @@ func ClusterChecks(namespace, cluster, appSecret, superuserSecret string) []Chec
 		{Key: "listBackups", Verb: "list", Group: cnpgGroup, Resource: "backups", Namespace: namespace},
 		{Key: "listEvents", Verb: "list", Group: "", Resource: "events", Namespace: namespace},
 		{Key: "backup", Verb: "create", Group: cnpgGroup, Resource: "backups", Namespace: namespace},
+		{Key: "listSchedules", Verb: "list", Group: cnpgGroup, Resource: "scheduledbackups", Namespace: namespace},
+		{Key: "createSchedule", Verb: "create", Group: cnpgGroup, Resource: "scheduledbackups", Namespace: namespace},
+		{Key: "editSchedule", Verb: "patch", Group: cnpgGroup, Resource: "scheduledbackups", Namespace: namespace},
+		{Key: "deleteSchedule", Verb: "delete", Group: cnpgGroup, Resource: "scheduledbackups", Namespace: namespace},
 		{Key: "switchover", Verb: "patch", Group: cnpgGroup, Resource: "clusters/status", Namespace: namespace, Name: cluster},
 		{Key: "scale", Verb: "patch", Group: cnpgGroup, Resource: "clusters", Namespace: namespace, Name: cluster},
 		// Hibernation, fencing, the rolling restart and replica cluster

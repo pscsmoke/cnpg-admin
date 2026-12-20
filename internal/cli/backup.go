@@ -90,6 +90,6 @@ func newBackupCommand(g *globalOptions) *cobra.Command {
 	list.Flags().StringVarP(&namespace, "namespace", "n", "", "namespace to list (default: the context's namespace)")
 	list.Flags().BoolVarP(&all, "all-namespaces", "A", false, "list backups in every namespace")
 	list.Flags().StringVar(&clusterName, "cluster", "", "only backups of this cluster")
-	cmd.AddCommand(list, newBackupCreateCommand(g))
+	cmd.AddCommand(list, newBackupCreateCommand(g), newScheduleCommand(g), newBackupHealthCommand(g))
 	return cmd
 }

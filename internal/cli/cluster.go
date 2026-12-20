@@ -9,6 +9,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/pscsmoke/cnpg-admin/internal/core/backup"
 	"github.com/pscsmoke/cnpg-admin/internal/core/cluster"
 	"github.com/pscsmoke/cnpg-admin/internal/core/fleet"
 	"github.com/pscsmoke/cnpg-admin/internal/core/output"
@@ -21,7 +22,7 @@ type clusterTable struct {
 }
 
 func (t clusterTable) Headers() []string {
-	h := []string{"NAMESPACE", "NAME", "HEALTH", "READY", "PRIMARY", "IMAGE", "LAST BACKUP", "AGE"}
+	h := []string{"NAMESPACE", "NAME", "HEALTH", "READY", "PRIMARY", "IMAGE", "LAST BACKUP", "BACKUPS", "AGE"}
 	if t.multi {
 		h = append([]string{"CONTEXT"}, h...)
 	}
@@ -38,7 +39,7 @@ func (t clusterTable) Rows() [][]string {
 		r := []string{
 			s.Namespace, s.Name, string(s.Health),
 			strconv.Itoa(s.ReadyInstances) + "/" + strconv.Itoa(s.Instances),
-			s.Primary, s.Image, backup, output.HumanDuration(t.now.Sub(s.Created)),
+			s.Primary, s.Image, backup, backupLevel(s.BackupHealth), output.HumanDuration(t.now.Sub(s.Created)),
 		}
 		if t.multi {
 			r = append([]string{s.Context}, r...)
@@ -106,4 +107,16 @@ func newClusterCommand(g *globalOptions) *cobra.Command {
 
 func listInContext(ctx context.Context, g *globalOptions, kubeContext, namespace string, all bool, now time.Time) ([]cluster.Summary, error) {
 	return fleet.ListInContext(ctx, g.loader(), kubeContext, fleet.Scope{Namespace: namespace, AllNamespaces: all}, now)
+}
+
+// backupLevel is the BACKUPS column: the health level, upper-cased when
+// critical so it stands out in a plain table.
+func backupLevel(h *backup.Health) string {
+	switch {
+	case h == nil:
+		return "-"
+	case h.Level == backup.Critical:
+		return "CRITICAL"
+	}
+	return string(h.Level)
 }
