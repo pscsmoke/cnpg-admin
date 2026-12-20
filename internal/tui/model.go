@@ -25,6 +25,8 @@ type Config struct {
 	Refresh time.Duration // zero turns auto-refresh off
 	// Now is the clock; tests pin it. Nil means time.Now.
 	Now func() time.Time
+	// Restore turns on the restore screen (key R). Nil hides it.
+	Restore *RestoreConfig
 }
 
 // sortKey orders the table.
@@ -66,6 +68,8 @@ type Model struct {
 
 	filter    textinput.Model
 	filtering bool
+
+	rs restoreForm // the restore screen, when active
 
 	width, height int
 }
@@ -123,7 +127,16 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.loading = true
 		return m, m.fetch()
 
+	case backupsMsg, planMsg, createdMsg:
+		if m.rs.active {
+			return m.updateRestore(msg)
+		}
+		return m, nil
+
 	case tea.KeyPressMsg:
+		if m.rs.active {
+			return m.updateRestore(msg)
+		}
 		if m.filtering {
 			return m.updateFilter(msg)
 		}
@@ -199,6 +212,8 @@ func (m Model) updateKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		sel := m.selectedKey()
 		m.rebuild()
 		m.reselect(sel)
+	case "R":
+		return m.openRestore()
 	case "enter", "d":
 		if len(m.rows) > 0 {
 			m.detail = !m.detail

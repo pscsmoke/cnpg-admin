@@ -53,6 +53,9 @@ func (m Model) render() string {
 	if m.help {
 		return m.helpView()
 	}
+	if m.rs.active {
+		return fit(m.restoreView()+"\n\n"+m.restoreFooter(), m.width)
+	}
 	var b strings.Builder
 	b.WriteString(m.titleLine() + "\n")
 	b.WriteString(m.statusLine() + "\n\n")
@@ -299,6 +302,9 @@ func (m Model) footerLine() string {
 		return dimStyle.Render("enter keep filter · esc clear · ↑/↓ move")
 	}
 	keys := "↑/↓ move · enter details · / filter · p problems · s sort · r refresh · ? help · q quit"
+	if m.cfg.Restore != nil {
+		keys = strings.Replace(keys, "enter details", "enter details · R restore", 1)
+	}
 	return dimStyle.Render(ansi.Truncate(keys, m.width, "…"))
 }
 
@@ -312,6 +318,7 @@ func (m Model) helpView() string {
 		{"esc", "close details, clear filter"},
 		{"p", "show only clusters that are not Healthy"},
 		{"s", "sort by health, context, name or age"},
+		{"R", "restore the selected cluster into a new one (point in time optional)"},
 		{"r", "refresh now"},
 		{"q", "quit"},
 	}
