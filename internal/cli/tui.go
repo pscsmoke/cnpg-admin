@@ -11,9 +11,12 @@ import (
 
 	"github.com/pscsmoke/cnpg-admin/internal/core/backup"
 	"github.com/pscsmoke/cnpg-admin/internal/core/change"
+	"github.com/pscsmoke/cnpg-admin/internal/core/cluster"
+	"github.com/pscsmoke/cnpg-admin/internal/core/credentials"
 	"github.com/pscsmoke/cnpg-admin/internal/core/database"
 	"github.com/pscsmoke/cnpg-admin/internal/core/fleet"
 	"github.com/pscsmoke/cnpg-admin/internal/core/kube"
+	"github.com/pscsmoke/cnpg-admin/internal/core/podlog"
 	"github.com/pscsmoke/cnpg-admin/internal/core/restore"
 	"github.com/pscsmoke/cnpg-admin/internal/core/role"
 	"github.com/pscsmoke/cnpg-admin/internal/tui"
@@ -45,6 +48,7 @@ that cannot be reached is listed below the table and never hides the others.`,
 				Refresh: refresh,
 				Restore: restoreHooks(g.loader()),
 				Manage:  manageHooks(g.loader()),
+				Operate: operateHooks(g.loader()),
 				Fetch: func(ctx context.Context, now time.Time) fleet.Snapshot {
 					return fleet.Fetch(ctx, contexts, list, fleet.Options{Timeout: timeout}, now)
 				},
@@ -150,6 +154,36 @@ func manageHooks(l kube.Loader) *tui.ManageConfig {
 				return err
 			}
 			return p.Apply(ctx, c.Client, false)
+		},
+	}
+}
+
+// operateHooks connects the TUI's operations screen to the core.
+func operateHooks(l kube.Loader) *tui.OperateConfig {
+	mh := manageHooks(l)
+	return &tui.OperateConfig{
+		Detail: func(ctx context.Context, kc, ns, name string) (*cluster.Detail, error) {
+			c, err := l.Connect(kc)
+			if err != nil {
+				return nil, err
+			}
+			return cluster.Get(ctx, c.Client, kc, ns, name, time.Now())
+		},
+		Plan:  mh.Plan,
+		Apply: mh.Apply,
+		Logs: func(ctx context.Context, kc string, req podlog.Request) (*podlog.Result, error) {
+			c, err := l.Connect(kc)
+			if err != nil {
+				return nil, err
+			}
+			return podlog.Read(ctx, c.Kubernetes, c.Client, req, time.Now())
+		},
+		Credentials: func(ctx context.Context, kc, ns, name string, u credentials.User, reveal bool) (*credentials.Credentials, error) {
+			c, err := l.Connect(kc)
+			if err != nil {
+				return nil, err
+			}
+			return credentials.Get(ctx, c.Client, ns, name, u, reveal)
 		},
 	}
 }

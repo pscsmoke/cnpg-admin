@@ -59,6 +59,9 @@ func (m Model) render() string {
 	if m.ms.active {
 		return fit(m.manageView()+"\n\n"+m.manageFooter(), m.width)
 	}
+	if m.os.active {
+		return fit(m.operateView()+"\n\n"+m.operateFooter(), m.width)
+	}
 	var b strings.Builder
 	b.WriteString(m.titleLine() + "\n")
 	b.WriteString(m.statusLine() + "\n\n")
@@ -305,6 +308,9 @@ func (m Model) footerLine() string {
 		return dimStyle.Render("enter keep filter · esc clear · ↑/↓ move")
 	}
 	keys := "↑/↓ move · enter details · / filter · p problems · s sort · r refresh · ? help · q quit"
+	if m.cfg.Operate != nil {
+		keys = strings.Replace(keys, "enter details", "enter details · O operate", 1)
+	}
 	if m.cfg.Manage != nil {
 		keys = strings.Replace(keys, "enter details", "enter details · D dbs & roles", 1)
 	}
@@ -326,6 +332,7 @@ func (m Model) helpView() string {
 		{"s", "sort by health, context, name or age"},
 		{"R", "restore the selected cluster into a new one (point in time optional)"},
 		{"D", "databases and roles of the selected cluster: create, drop"},
+		{"O", "operate the selected cluster: back up now, switch over, scale, logs, credentials"},
 		{"r", "refresh now"},
 		{"q", "quit"},
 	}

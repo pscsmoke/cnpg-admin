@@ -200,3 +200,31 @@ export function clusterPath(ctx: string, ns: string, name: string): string {
 export function errorText(e: unknown): string {
   return e instanceof Error ? e.message : String(e)
 }
+
+export interface LogLine {
+  time?: string
+  level?: string
+  logger?: string
+  message: string
+  raw: string
+}
+
+export interface LogResult {
+  pod: string
+  instances: string[]
+  lines: LogLine[]
+  at: string
+}
+
+export interface Credentials {
+  user: 'app' | 'superuser'
+  secret: string
+  username: string
+  password: string
+  host: string
+  port: string
+  dbname?: string
+  uri?: string
+  jdbcURI?: string
+  revealed: boolean
+}

@@ -7,7 +7,7 @@ import { Alert, Field } from './ui'
 // Every form only plans: it sends the request, the server builds the change
 // and has the API server dry-run it, and the plan dialog takes it from there.
 
-function usePlanSubmit(onPlanned: (p: Plan) => void) {
+export function usePlanSubmit(onPlanned: (p: Plan) => void) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
   const submit = async (path: string, body: unknown) => {
@@ -24,7 +24,7 @@ function usePlanSubmit(onPlanned: (p: Plan) => void) {
   return { busy, error, submit }
 }
 
-function Submit({ busy, error, label = 'Check plan', danger }: { busy: boolean; error?: string; label?: string; danger?: boolean }) {
+export function Submit({ busy, error, label = 'Check plan', danger }: { busy: boolean; error?: string; label?: string; danger?: boolean }) {
   return (
     <>
       {error && <Alert>{error}</Alert>}
@@ -38,7 +38,7 @@ function Submit({ busy, error, label = 'Check plan', danger }: { busy: boolean; 
   )
 }
 
-function Radio<T extends string>({ name, value, current, onChange, children }: { name: string; value: T; current: T; onChange: (v: T) => void; children: ReactNode }) {
+export function Radio<T extends string>({ name, value, current, onChange, children }: { name: string; value: T; current: T; onChange: (v: T) => void; children: ReactNode }) {
   return (
     <label className="radio">
       <input type="radio" name={name} value={value} checked={current === value} onChange={() => onChange(value)} />

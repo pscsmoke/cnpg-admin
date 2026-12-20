@@ -17,6 +17,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+	k8sfake "k8s.io/client-go/kubernetes/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
@@ -42,7 +43,7 @@ func newHarness(t *testing.T, objs ...client.Object) *harness {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := fake.NewClientBuilder().WithScheme(s).WithObjects(objs...).Build()
+	c := fake.NewClientBuilder().WithScheme(s).WithObjects(objs...).WithStatusSubresource(&cnpgv1.Cluster{}).Build()
 	h := &harness{t: t, c: c, audit: &bytes.Buffer{}, now: t0}
 	srv, err := New(Config{
 		Contexts: []string{"prod", "arn:aws:eks:eu-west-1:1:cluster/stage"},
@@ -52,7 +53,9 @@ func newHarness(t *testing.T, objs ...client.Object) *harness {
 			}
 			return cluster.List(ctx, c, kc, cluster.ListOptions{}, now)
 		},
-		Connect: func(kc string) (*kube.Clients, error) { return &kube.Clients{Context: kc, Client: c}, nil },
+		Connect: func(kc string) (*kube.Clients, error) {
+			return &kube.Clients{Context: kc, Client: c, Kubernetes: k8sfake.NewClientset()}, nil
+		},
 		Token:   token,
 		Version: "test",
 		Audit:   h.audit,

@@ -21,6 +21,9 @@ const (
 	Update Verb = "update"
 	Patch  Verb = "patch"
 	Delete Verb = "delete"
+	// PatchStatus patches the status subresource, as the CNPG plugin does
+	// to request a switchover.
+	PatchStatus Verb = "patch-status"
 )
 
 // Step is one API call. Object is what is sent (for Patch, the object after
@@ -77,7 +80,7 @@ func (p *Plan) Add(label, value string) { p.Details = append(p.Details, Detail{l
 // server-side dry run, so the API server and admission webhooks check it but
 // nothing is stored. Objects are copied, so a plan can be applied twice
 // (dry run, then for real).
-func (p *Plan) Apply(ctx context.Context, c client.Writer, dryRun bool) error {
+func (p *Plan) Apply(ctx context.Context, c client.Client, dryRun bool) error {
 	for _, s := range p.Steps {
 		obj := s.Object.DeepCopyObject().(client.Object)
 		var err error
@@ -100,6 +103,12 @@ func (p *Plan) Apply(ctx context.Context, c client.Writer, dryRun bool) error {
 				o = append(o, client.DryRunAll)
 			}
 			err = c.Patch(ctx, obj, s.Patch, o...)
+		case PatchStatus:
+			o := []client.SubResourcePatchOption{strict}
+			if dryRun {
+				o = append(o, client.DryRunAll)
+			}
+			err = c.Status().Patch(ctx, obj, s.Patch, o...)
 		case Delete:
 			var o []client.DeleteOption
 			if dryRun {

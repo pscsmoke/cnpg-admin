@@ -1,0 +1,682 @@
+package tui
+
+import (
+	"context"
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+
+	"charm.land/bubbles/v2/textinput"
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/pscsmoke/cnpg-admin/internal/core/backup"
+	"github.com/pscsmoke/cnpg-admin/internal/core/change"
+	"github.com/pscsmoke/cnpg-admin/internal/core/cluster"
+	"github.com/pscsmoke/cnpg-admin/internal/core/credentials"
+	"github.com/pscsmoke/cnpg-admin/internal/core/podlog"
+)
+
+// OperateConfig turns on the operations screen (key O): back up now,
+// switchover, scale, instance logs and credentials. The functions reach the
+// core; the screen collects input and shows plans, as the other screens do.
+type OperateConfig struct {
+	// Detail reads one cluster with its instances.
+	Detail func(ctx context.Context, kubeContext, namespace, name string) (*cluster.Detail, error)
+	// Plan builds a change and has the API server check it (dry run).
+	Plan func(ctx context.Context, kubeContext string, build Builder) (*change.Plan, error)
+	// Apply carries out a checked plan.
+	Apply func(ctx context.Context, kubeContext string, p *change.Plan) error
+	// Logs reads the tail of one instance's log.
+	Logs func(ctx context.Context, kubeContext string, req podlog.Request) (*podlog.Result, error)
+	// Credentials reads the app or superuser credentials, masked unless
+	// reveal is true.
+	Credentials func(ctx context.Context, kubeContext, namespace, name string, u credentials.User, reveal bool) (*credentials.Credentials, error)
+	// LogRefresh is how often a followed log is read again; zero means 3s.
+	LogRefresh time.Duration
+}
+
+type opsStage int
+
+const (
+	oMain opsStage = iota
+	oScale
+	oPlanning
+	oReview
+	oApplying
+	oLogs
+	oCreds
+)
+
+type (
+	opsDetailMsg struct {
+		key string
+		d   *cluster.Detail
+		err error
+	}
+	opsPlanMsg struct {
+		plan *change.Plan
+		err  error
+	}
+	opsAppliedMsg struct{ err error }
+	logsMsg       struct {
+		gen int
+		res *podlog.Result
+		err error
+	}
+	logsTickMsg struct{ gen int }
+	credsMsg    struct {
+		gen int
+		c   *credentials.Credentials
+		err error
+	}
+)
+
+// opsScreen is the state of the operations screen.
+type opsScreen struct {
+	active  bool
+	src     cluster.Summary
+	stage   opsStage
+	from    opsStage
+	loading bool
+	detail  *cluster.Detail
+	loadErr error
+	cursor  int // over detail.Instances
+
+	instances textinput.Model // scale target
+	confirm   textinput.Model
+	plan      *change.Plan
+	err       error
+	flash     string
+
+	// logs
+	gen      int // drops answers for a log or secret no longer shown
+	logPod   string
+	logs     *podlog.Result
+	logErr   error
+	scroll   int // lines up from the bottom
+	follow   bool
+	logsBusy bool
+
+	// credentials
+	user   credentials.User
+	reveal bool
+	creds  *credentials.Credentials
+	crErr  error
+}
+
+func (m Model) openOperate() (Model, tea.Cmd) {
+	s, ok := m.Selected()
+	if !ok || m.cfg.Operate == nil {
+		return m, nil
+	}
+	m.os = opsScreen{active: true, src: s}
+	return m.reloadOperate()
+}
+
+func (m Model) reloadOperate() (Model, tea.Cmd) {
+	s := m.os.src
+	m.os.loading = true
+	detail, ctx, k := m.cfg.Operate.Detail, m.ctx, key(s)
+	return m, func() tea.Msg {
+		d, err := detail(ctx, s.Context, s.Namespace, s.Name)
+		return opsDetailMsg{key: k, d: d, err: err}
+	}
+}
+
+func (o opsScreen) selectedInstance() string {
+	if o.detail != nil && o.cursor < len(o.detail.Instances) {
+		return o.detail.Instances[o.cursor].Name
+	}
+	return ""
+}
+
+func (m Model) updateOperate(msg tea.Msg) (tea.Model, tea.Cmd) {
+	o := &m.os
+	switch msg := msg.(type) {
+	case opsDetailMsg:
+		if msg.key != key(o.src) {
+			return m, nil
+		}
+		o.loading, o.loadErr = false, msg.err
+		if msg.err == nil {
+			o.detail = msg.d
+			o.cursor = max(0, min(o.cursor, len(o.detail.Instances)-1))
+		}
+		return m, nil
+	case opsPlanMsg:
+		if o.stage != oPlanning {
+			return m, nil
+		}
+		o.plan, o.err = msg.plan, msg.err
+		if msg.err != nil {
+			o.stage = o.from
+			return m, nil
+		}
+		o.stage = oReview
+		if o.plan.Confirm != "" {
+			o.confirm = newInput(64, "")
+			return m, o.confirm.Focus()
+		}
+		return m, nil
+	case opsAppliedMsg:
+		if msg.err != nil {
+			o.stage, o.err = oReview, msg.err
+			return m, nil
+		}
+		o.flash = "✓ " + o.plan.Title + ". The operator carries it out next."
+		o.stage, o.plan, o.err = oMain, nil, nil
+		return m.reloadOperate()
+	case logsMsg:
+		if msg.gen != o.gen || o.stage != oLogs {
+			return m, nil
+		}
+		o.logsBusy = false
+		o.logErr = msg.err
+		if msg.err == nil {
+			o.logs = msg.res
+			o.logPod = msg.res.Pod
+		}
+		if o.follow {
+			return m, m.logsTick()
+		}
+		return m, nil
+	case logsTickMsg:
+		if msg.gen != o.gen || o.stage != oLogs || !o.follow || o.logsBusy {
+			return m, nil
+		}
+		return m.readLogs()
+	case credsMsg:
+		if msg.gen != o.gen || o.stage != oCreds {
+			return m, nil
+		}
+		o.creds, o.crErr = msg.c, msg.err
+		return m, nil
+	case tea.KeyPressMsg:
+		return m.operateKeys(msg)
+	}
+	return m, nil
+}
+
+func (m Model) operateKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	o := &m.os
+	k := msg.String()
+	if k == "ctrl+c" {
+		return m, tea.Quit
+	}
+	switch o.stage {
+	case oPlanning, oApplying:
+		return m, nil
+	case oReview:
+		return m.opsReviewKeys(msg)
+	case oScale:
+		return m.scaleKeys(msg)
+	case oLogs:
+		return m.logsKeys(msg)
+	case oCreds:
+		return m.credsKeys(msg)
+	}
+	n := 0
+	if o.detail != nil {
+		n = len(o.detail.Instances)
+	}
+	switch k {
+	case "esc", "q":
+		m.os = opsScreen{}
+		return m, nil
+	case "up", "k":
+		o.cursor = max(0, o.cursor-1)
+	case "down", "j":
+		o.cursor = max(0, min(n-1, o.cursor+1))
+	case "r":
+		if !o.loading {
+			o.flash = ""
+			return m.reloadOperate()
+		}
+	case "b":
+		s := o.src
+		now := m.cfg.Now()
+		return m.opsPlan(func(ctx context.Context, c client.Reader) (*change.Plan, error) {
+			return backup.PlanCreate(ctx, c, backup.CreateRequest{Namespace: s.Namespace, Cluster: s.Name}, now)
+		})
+	case "w":
+		target := o.selectedInstance()
+		if target == "" {
+			return m, nil
+		}
+		s := o.src
+		now := m.cfg.Now()
+		return m.opsPlan(func(ctx context.Context, c client.Reader) (*change.Plan, error) {
+			return cluster.PlanSwitchover(ctx, c, cluster.SwitchoverRequest{Namespace: s.Namespace, Cluster: s.Name, Target: target}, now)
+		})
+	case "i":
+		o.flash, o.err = "", nil
+		o.stage = oScale
+		o.instances = newInput(3, "")
+		o.instances.SetValue(strconv.Itoa(o.src.Instances))
+		o.instances.CursorEnd()
+		return m, o.instances.Focus()
+	case "l", "enter":
+		if m.cfg.Operate.Logs == nil {
+			return m, nil
+		}
+		o.flash, o.err = "", nil
+		o.stage, o.logs, o.logErr, o.scroll, o.follow = oLogs, nil, nil, 0, false
+		o.logPod = o.selectedInstance()
+		return m.readLogs()
+	case "c":
+		if m.cfg.Operate.Credentials == nil {
+			return m, nil
+		}
+		o.flash, o.err = "", nil
+		o.stage, o.user, o.reveal = oCreds, credentials.App, false
+		return m.readCreds()
+	}
+	return m, nil
+}
+
+func (m Model) opsPlan(build Builder) (tea.Model, tea.Cmd) {
+	o := &m.os
+	o.flash = ""
+	o.from, o.stage, o.err, o.plan = o.stage, oPlanning, nil, nil
+	plan, ctx, kc := m.cfg.Operate.Plan, m.ctx, o.src.Context
+	return m, func() tea.Msg {
+		p, err := plan(ctx, kc, build)
+		return opsPlanMsg{plan: p, err: err}
+	}
+}
+
+func (m Model) scaleKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	o := &m.os
+	switch msg.String() {
+	case "esc":
+		o.stage, o.err = oMain, nil
+		return m, nil
+	case "+", "up":
+		n, _ := strconv.Atoi(o.instances.Value())
+		o.instances.SetValue(strconv.Itoa(n + 1))
+		o.instances.CursorEnd()
+		return m, nil
+	case "-", "down":
+		n, _ := strconv.Atoi(o.instances.Value())
+		o.instances.SetValue(strconv.Itoa(max(1, n-1)))
+		o.instances.CursorEnd()
+		return m, nil
+	case "enter":
+		n, err := strconv.Atoi(strings.TrimSpace(o.instances.Value()))
+		if err != nil {
+			o.err = fmt.Errorf("type a number of instances")
+			return m, nil
+		}
+		s := o.src
+		return m.opsPlan(func(ctx context.Context, c client.Reader) (*change.Plan, error) {
+			return cluster.PlanScale(ctx, c, cluster.ScaleRequest{Namespace: s.Namespace, Cluster: s.Name, Instances: n})
+		})
+	}
+	var cmd tea.Cmd
+	o.instances, cmd = o.instances.Update(msg)
+	return m, cmd
+}
+
+func (m Model) opsReviewKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	o := &m.os
+	k := msg.String()
+	if k == "esc" || (o.plan.Confirm == "" && k == "n") {
+		o.stage, o.err = o.from, nil
+		return m, nil
+	}
+	if o.plan.Confirm == "" {
+		if k == "y" {
+			return m.opsApply()
+		}
+		return m, nil
+	}
+	if k == "enter" {
+		if strings.TrimSpace(o.confirm.Value()) != o.plan.Confirm {
+			o.err = fmt.Errorf("type %q exactly to go ahead, or esc to cancel", o.plan.Confirm)
+			return m, nil
+		}
+		return m.opsApply()
+	}
+	var cmd tea.Cmd
+	o.confirm, cmd = o.confirm.Update(msg)
+	return m, cmd
+}
+
+func (m Model) opsApply() (tea.Model, tea.Cmd) {
+	o := &m.os
+	o.stage, o.err = oApplying, nil
+	apply, ctx, kc, p := m.cfg.Operate.Apply, m.ctx, o.src.Context, o.plan
+	return m, func() tea.Msg { return opsAppliedMsg{err: apply(ctx, kc, p)} }
+}
+
+// logs
+
+func (m Model) logRefresh() time.Duration {
+	if d := m.cfg.Operate.LogRefresh; d > 0 {
+		return d
+	}
+	return 3 * time.Second
+}
+
+func (m Model) logsTick() tea.Cmd {
+	gen := m.os.gen
+	return tea.Tick(m.logRefresh(), func(time.Time) tea.Msg { return logsTickMsg{gen: gen} })
+}
+
+func (m Model) readLogs() (tea.Model, tea.Cmd) {
+	o := &m.os
+	o.gen++
+	o.logsBusy = true
+	s, gen, pod := o.src, o.gen, o.logPod
+	logs, ctx := m.cfg.Operate.Logs, m.ctx
+	return m, func() tea.Msg {
+		res, err := logs(ctx, s.Context, podlog.Request{Namespace: s.Namespace, Cluster: s.Name, Instance: pod, Tail: 500})
+		return logsMsg{gen: gen, res: res, err: err}
+	}
+}
+
+func (m Model) logHeight() int { return max(3, m.height-8) }
+
+func (m Model) logsKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	o := &m.os
+	total := 0
+	if o.logs != nil {
+		total = len(o.logs.Lines)
+	}
+	maxScroll := max(0, total-m.logHeight())
+	switch msg.String() {
+	case "esc", "q":
+		o.stage, o.logs, o.follow = oMain, nil, false
+		o.gen++
+		return m, nil
+	case "up", "k":
+		o.scroll = min(maxScroll, o.scroll+1)
+	case "down", "j":
+		o.scroll = max(0, o.scroll-1)
+	case "pgup":
+		o.scroll = min(maxScroll, o.scroll+m.logHeight())
+	case "pgdown":
+		o.scroll = max(0, o.scroll-m.logHeight())
+	case "g", "home":
+		o.scroll = maxScroll
+	case "G", "end":
+		o.scroll = 0
+	case "r":
+		if !o.logsBusy {
+			return m.readLogs()
+		}
+	case "f":
+		o.follow = !o.follow
+		if o.follow {
+			o.scroll = 0
+			if !o.logsBusy {
+				return m.readLogs()
+			}
+		}
+	case "tab", "right", "left", "shift+tab":
+		if o.logs == nil || len(o.logs.Instances) < 2 {
+			return m, nil
+		}
+		names := o.logs.Instances
+		i := 0
+		for j, n := range names {
+			if n == o.logPod {
+				i = j
+			}
+		}
+		d := 1
+		if k := msg.String(); k == "left" || k == "shift+tab" {
+			d = len(names) - 1
+		}
+		o.logPod = names[(i+d)%len(names)]
+		o.scroll = 0
+		return m.readLogs()
+	}
+	return m, nil
+}
+
+// credentials
+
+func (m Model) readCreds() (tea.Model, tea.Cmd) {
+	o := &m.os
+	o.gen++
+	o.creds, o.crErr = nil, nil
+	s, gen, u, reveal := o.src, o.gen, o.user, o.reveal
+	get, ctx := m.cfg.Operate.Credentials, m.ctx
+	return m, func() tea.Msg {
+		c, err := get(ctx, s.Context, s.Namespace, s.Name, u, reveal)
+		return credsMsg{gen: gen, c: c, err: err}
+	}
+}
+
+func (m Model) credsKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	o := &m.os
+	switch msg.String() {
+	case "esc", "q":
+		// Forget the secret as soon as it is off screen.
+		o.stage, o.creds, o.reveal = oMain, nil, false
+		o.gen++
+		return m, nil
+	case "v":
+		o.reveal = !o.reveal
+		return m.readCreds()
+	case "s", "tab":
+		if o.user == credentials.App {
+			o.user = credentials.Superuser
+		} else {
+			o.user = credentials.App
+		}
+		o.reveal = false
+		return m.readCreds()
+	}
+	return m, nil
+}
+
+// views
+
+func (m Model) operateView() string {
+	o := m.os
+	s := o.src
+	var b strings.Builder
+	b.WriteString(titleStyle.Render("cnpg-admin operate") + "  " + dimStyle.Render(s.Context+" · "+s.Namespace+"/"+s.Name) + "\n\n")
+
+	switch o.stage {
+	case oLogs:
+		return b.String() + m.logsView()
+	case oCreds:
+		return b.String() + m.credsView()
+	case oPlanning:
+		b.WriteString(dimStyle.Render("Checking the change with the API server…"))
+		return b.String()
+	case oReview, oApplying:
+		b.WriteString(m.opsChangeView() + "\n\n")
+		if o.err != nil {
+			b.WriteString(errStyle.Render("  ✗ "+o.err.Error()) + "\n\n")
+		}
+		switch {
+		case o.stage == oApplying:
+			b.WriteString(dimStyle.Render("Applying…"))
+		case o.plan.Confirm != "":
+			b.WriteString(headStyle.Render(fmt.Sprintf("Type %q to go ahead: ", o.plan.Confirm)) + o.confirm.View())
+		default:
+			b.WriteString(headStyle.Render("Apply this change? (y/n)"))
+		}
+		return b.String()
+	}
+
+	if o.flash != "" {
+		b.WriteString(okStyle.Render("  "+o.flash) + "\n\n")
+	}
+	if o.err != nil {
+		b.WriteString(errStyle.Render("  ✗ "+o.err.Error()) + "\n\n")
+	}
+	if o.loadErr != nil {
+		b.WriteString(errStyle.Render("  ✗ "+o.loadErr.Error()) + "\n\n")
+	}
+	d := o.detail
+	if d == nil {
+		b.WriteString(dimStyle.Render("  Reading the cluster…"))
+		return b.String()
+	}
+	row := func(k, v string) string { return "  " + labelStyle.Render(k) + v + "\n" }
+	b.WriteString(row("Health", healthCell(d.Health)+"  "+dimStyle.Render(d.Phase)))
+	b.WriteString(row("Instances", fmt.Sprintf("%d/%d ready", d.ReadyInstances, d.Summary.Instances)))
+	if d.TargetPrimary != "" && d.TargetPrimary != d.Primary {
+		b.WriteString(row("Switching to", d.TargetPrimary))
+	}
+	b.WriteString(row("Backups", d.Backup))
+	b.WriteString("\n" + headStyle.Render("Instances") + "\n")
+	if len(d.Instances) == 0 {
+		b.WriteString(dimStyle.Render("  none reported yet") + "\n")
+	}
+	w := []int{28, 10, 14, 10, 16}
+	for i, in := range d.Instances {
+		tl := "-"
+		if in.Timeline > 0 {
+			tl = "TL " + strconv.Itoa(in.Timeline)
+		}
+		cells := []string{in.Name, in.Role, in.Status, tl, orDash(in.IP)}
+		out := make([]string, len(cells))
+		for j, c := range cells {
+			c = ansi.Truncate(c, w[j], "…")
+			out[j] = c + strings.Repeat(" ", max(0, w[j]-ansi.StringWidth(c)))
+		}
+		l := strings.Join(out, "  ")
+		if i == o.cursor {
+			b.WriteString(cursorStyle.Render("▌ "+l) + "\n")
+		} else {
+			b.WriteString("  " + l + "\n")
+		}
+	}
+	if o.stage == oScale {
+		b.WriteString("\n" + headStyle.Render("Scale to ") + o.instances.View() + dimStyle.Render(fmt.Sprintf("  instances (now %d) · +/- or type, enter to check", s.Instances)))
+	}
+	return strings.TrimRight(b.String(), "\n")
+}
+
+func (m Model) opsChangeView() string {
+	p := m.os.plan
+	row := func(k, v string) string { return labelStyle.Render(k) + v }
+	lines := []string{headStyle.Render(p.Title) + dimStyle.Render("  checked by the API server (dry run)")}
+	for _, d := range p.Details {
+		lines = append(lines, row(d.Label, d.Value))
+	}
+	for _, s := range p.Steps {
+		lines = append(lines, dimStyle.Render(fmt.Sprintf("→ %s %s %s: %s", s.Verb, s.Kind, s.Object.GetName(), s.Why)))
+	}
+	for _, w := range p.Warnings {
+		lines = append(lines, errStyle.Render("! ")+w)
+	}
+	return boxStyle.Width(min(m.width, 110)).Render(strings.Join(lines, "\n"))
+}
+
+func (m Model) logsView() string {
+	o := m.os
+	var b strings.Builder
+	head := "Log of " + orDash(o.logPod)
+	if o.logPod == "" {
+		head = "Log of the primary"
+	}
+	state := ""
+	switch {
+	case o.follow:
+		state = " · following"
+	case o.logsBusy:
+		state = " · reading…"
+	}
+	b.WriteString(headStyle.Render(head) + dimStyle.Render(state) + "\n")
+	if o.logErr != nil {
+		b.WriteString(errStyle.Render("  ✗ "+o.logErr.Error()) + "\n")
+	}
+	if o.logs == nil {
+		if o.logErr == nil {
+			b.WriteString(dimStyle.Render("  Reading the log…"))
+		}
+		return b.String()
+	}
+	lines := o.logs.Lines
+	if len(lines) == 0 {
+		b.WriteString(dimStyle.Render("  The log is empty."))
+		return b.String()
+	}
+	h := m.logHeight()
+	end := max(0, len(lines)-o.scroll)
+	start := max(0, end-h)
+	for _, l := range lines[start:end] {
+		text := l.String()
+		switch strings.ToUpper(l.Level) {
+		case "ERROR", "FATAL", "PANIC":
+			text = errStyle.Render(ansi.Truncate(text, m.width, "…"))
+		default:
+			text = ansi.Truncate(text, m.width, "…")
+		}
+		b.WriteString(text + "\n")
+	}
+	if o.scroll > 0 {
+		b.WriteString(dimStyle.Render(fmt.Sprintf("  ↓ %d newer lines", o.scroll)))
+	}
+	return strings.TrimRight(b.String(), "\n")
+}
+
+func (m Model) credsView() string {
+	o := m.os
+	var b strings.Builder
+	who := "Application owner"
+	if o.user == credentials.Superuser {
+		who = "Superuser (postgres)"
+	}
+	b.WriteString(headStyle.Render(who+" credentials") + "\n\n")
+	if o.crErr != nil {
+		b.WriteString(errStyle.Render("  ✗ " + o.crErr.Error()))
+		return b.String()
+	}
+	c := o.creds
+	if c == nil {
+		b.WriteString(dimStyle.Render("  Reading the secret…"))
+		return b.String()
+	}
+	row := func(k, v string) {
+		if v != "" {
+			b.WriteString("  " + labelStyle.Render(k) + ansi.Truncate(v, max(10, m.width-18), "…") + "\n")
+		}
+	}
+	row("Secret", c.Secret)
+	row("Username", c.Username)
+	row("Password", c.Password)
+	row("Host", c.Host)
+	row("Port", c.Port)
+	row("Database", c.Database)
+	row("URI", c.URI)
+	if !c.Revealed {
+		b.WriteString("\n" + dimStyle.Render("  Password masked · v to show it"))
+	} else {
+		b.WriteString("\n" + errStyle.Render("  Password shown · v to hide it; it is forgotten when you leave this screen"))
+	}
+	return b.String()
+}
+
+func (m Model) operateFooter() string {
+	var keys string
+	switch m.os.stage {
+	case oMain:
+		keys = "↑/↓ instance · b back up now · w switch over to instance · i scale · l logs · c credentials · r reload · esc back"
+	case oScale:
+		keys = "+/- or type · enter check · esc cancel"
+	case oReview:
+		if m.os.plan != nil && m.os.plan.Confirm != "" {
+			keys = "type the name, enter to apply · esc cancel"
+		} else {
+			keys = "y apply · n/esc back"
+		}
+	case oLogs:
+		keys = "↑/↓ pgup/pgdn scroll · g/G oldest/newest · tab next instance · f follow · r reload · esc back"
+	case oCreds:
+		keys = "v show/hide password · s app/superuser · esc back"
+	default:
+		keys = "ctrl+c quit"
+	}
+	return dimStyle.Render(ansi.Truncate(keys, m.width, "…"))
+}

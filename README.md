@@ -121,6 +121,33 @@ still owns declared databases or the cluster's bootstrap database.
 In the TUI, select a cluster and press `D`: `n` new database, `a` add role,
 `x` drop (type the name to confirm), `K` stop managing.
 
+### Day-to-day operations
+
+```sh
+cnpg-admin backup create orders -n db                      # on-demand backup, method from the cluster
+cnpg-admin backup create orders --method volumeSnapshot --offline
+cnpg-admin cluster switchover orders --to orders-2 -n db   # planned switchover (alias: promote)
+cnpg-admin cluster scale orders --instances 3 -n db
+cnpg-admin cluster logs orders -n db                       # primary's log, readable
+cnpg-admin cluster logs orders --instance orders-2 -f --raw
+cnpg-admin cluster credentials orders -n db                # app user, password masked
+cnpg-admin cluster credentials orders --superuser --reveal
+```
+
+Backups create a `Backup` resource, like `kubectl cnpg backup`. A switchover
+sets the Cluster status's `targetPrimary`, like `kubectl cnpg promote`; it
+needs a healthy replica, asks you to type its name, and is refused if a
+failover happened since it was planned. Scaling down removes the
+highest-numbered replicas and their volumes and asks for the cluster name.
+Every change is dry-run by the API server first, like the others. Logs need
+`get` on `pods/log`; credentials need `get` on the Secret, and passwords stay
+masked unless you ask (`--reveal`, `v` in the TUI, "Reveal password" in the
+web, which is written to the audit log).
+
+In the TUI, select a cluster and press `O`: `b` back up now, `w` switch over
+to the instance under the cursor, `i` scale, `l` logs (`tab` next instance,
+`f` follow), `c` credentials (`v` show password, `s` superuser).
+
 ### Fleet view (TUI)
 
 ```sh
@@ -132,7 +159,7 @@ cnpg-admin tui --refresh 30s --timeout 5s    # refresh interval, per-context tim
 The dashboard lists every cluster with its context, health, ready instances,
 primary, last backup and age, problems first. Contexts are read in parallel,
 and one that can't be reached is listed under the table without hiding the
-rest. Keys: `↑/↓` move, `enter` details, `R` restore, `D` databases and roles, `/` filter, `p` only problems,
+rest. Keys: `↑/↓` move, `enter` details, `R` restore, `D` databases and roles, `O` operate, `/` filter, `p` only problems,
 `s` sort (health, context, name, age), `r` refresh, `?` help, `q` quit.
 
 ### Web dashboard
@@ -148,7 +175,8 @@ sortable, filterable table across contexts, unreachable contexts listed
 apart) and, per cluster, its instances, conditions, services, recent events,
 backups, databases and roles. From a cluster you can restore into a new
 cluster (latest, a time, LSN, transaction ID, restore point or end of a
-backup), and create and drop databases and roles.
+backup), create and drop databases and roles, back up now, switch over,
+scale, read instance logs (a Logs tab) and show the connection credentials.
 
 It acts as you, with your kubeconfig, so Kubernetes RBAC decides what it can
 do; actions RBAC denies are greyed out (checked with
