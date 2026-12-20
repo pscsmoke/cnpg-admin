@@ -22,6 +22,7 @@ import (
 
 	"github.com/pscsmoke/cnpg-admin/internal/core/fleet"
 	"github.com/pscsmoke/cnpg-admin/internal/core/kube"
+	"github.com/pscsmoke/cnpg-admin/internal/core/metrics"
 )
 
 // Config wires the server to the core.
@@ -59,6 +60,9 @@ type Config struct {
 	Now func() time.Time
 	// Assets overrides the embedded frontend (tests).
 	Assets fs.FS
+	// MetricsSource overrides how instance metrics are read (tests); nil
+	// reads each pod's exporter through the API server's pod proxy.
+	MetricsSource func(*kube.Clients) metrics.Source
 }
 
 // Server is the web interface.
@@ -69,6 +73,7 @@ type Server struct {
 	audit    *log.Logger
 	handler  http.Handler
 	team     bool
+	metrics  collectors
 }
 
 // New builds the server.

@@ -180,6 +180,26 @@ unfence the instance/all, `h` hibernate or wake, `p` promote or demote the
 cluster. In the web dashboard: Restart…, Fence…, Hibernate… and Promote/Demote
 cluster… on the cluster page, and per-instance Restart… and Fence… buttons.
 
+### Live metrics
+
+```sh
+cnpg-admin metrics pg-main -n db             # every signal, per instance
+cnpg-admin metrics pg-main -n db --watch     # redraw every 15s, with rates
+cnpg-admin metrics -A --fail-on critical     # one line per cluster; exit 3 on critical
+```
+
+cnpg-admin reads each instance's built-in exporter (port 9187) through the
+Kubernetes API server's pod proxy, so nothing needs installing in the
+cluster; it needs `get` on `pods/proxy` in the cluster's namespace. It grades
+replication lag (seconds on replicas, bytes on the primary), connections
+against `max_connections`, transactions per second, WAL archiving, WAL
+waiting to archive, WAL held by inactive slots, the longest transaction,
+transaction ID age, cache hit ratio, deadlocks, temp file writes and
+requested checkpoints. Rates need two readings at least the exporter's cache
+TTL apart (30s by default). History is kept in memory for an hour while
+cnpg-admin runs. In the TUI press `M`; in the web dashboard open the Metrics
+tab, and the fleet table gets a Metrics column with a TPS sparkline.
+
 ### Fleet view (TUI)
 
 ```sh
@@ -191,7 +211,7 @@ cnpg-admin tui --refresh 30s --timeout 5s    # refresh interval, per-context tim
 The dashboard lists every cluster with its context, health, ready instances,
 primary, last backup and age, problems first. Contexts are read in parallel,
 and one that can't be reached is listed under the table without hiding the
-rest. Keys: `↑/↓` move, `enter` details, `R` restore, `D` databases and roles, `O` operate, `/` filter, `p` only problems,
+rest. Keys: `↑/↓` move, `enter` details, `R` restore, `D` databases and roles, `O` operate, `B` backups, `M` metrics, `/` filter, `p` only problems,
 `s` sort (health, context, name, age), `r` refresh, `?` help, `q` quit.
 
 ### Web dashboard

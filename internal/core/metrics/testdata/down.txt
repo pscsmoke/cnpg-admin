@@ -1,0 +1,2 @@
+# TYPE cnpg_collector_up gauge
+cnpg_collector_up{cluster="pg-main"} 0

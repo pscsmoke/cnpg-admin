@@ -362,3 +362,17 @@ func TestSafeNext(t *testing.T) {
 		}
 	}
 }
+
+// Metrics collectors reuse recent readings and hold their clients, so each
+// person gets their own.
+func TestTeamMetricsCollectorsPerPerson(t *testing.T) {
+	h := newTeamHarness(t, nil)
+	req := func(user string) *http.Request {
+		return withIdentity(httptest.NewRequest("GET", ext+"/", nil), &Identity{User: user, Source: SourceOIDC})
+	}
+	c := &kube.Clients{Context: "prod"}
+	a1, a2, b := h.srv.collector(req("alice"), c), h.srv.collector(req("alice"), c), h.srv.collector(req("bob"), c)
+	if a1 != a2 || a1 == b {
+		t.Fatalf("collectors: alice %p %p, bob %p", a1, a2, b)
+	}
+}
