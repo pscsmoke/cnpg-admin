@@ -1,8 +1,22 @@
 import { useEffect, useRef, type ReactNode } from 'react'
-import type { AccessResult, Health } from './api'
+import type { AccessResult, BackupHealth, Health } from './api'
+import { headline } from './api'
 
 export function HealthBadge({ health }: { health: Health | string }) {
   return <span className={`badge health-${String(health).toLowerCase()}`}>{health}</span>
+}
+
+const backupGlyph = { ok: '✓', warning: '!', critical: '✖' } as const
+
+// BackupBadge shows a cluster's backup health level, with the most
+// important finding as its tooltip.
+export function BackupBadge({ health }: { health?: BackupHealth }) {
+  if (!health) return <span className="muted">–</span>
+  return (
+    <span className={`badge backup-${health.level}`} title={headline(health)}>
+      {backupGlyph[health.level]} {health.level}
+    </span>
+  )
 }
 
 export function Status({ value }: { value: string }) {

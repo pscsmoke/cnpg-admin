@@ -28,6 +28,11 @@ type Summary struct {
 // Completed reports whether the backup finished and can be restored.
 func (s Summary) Completed() bool { return s.Phase == string(cnpgv1.BackupPhaseCompleted) }
 
+// Failed reports whether the backup ended without a usable result.
+func (s Summary) Failed() bool {
+	return s.Phase == string(cnpgv1.BackupPhaseFailed) || s.Phase == string(cnpgv1.BackupPhaseWalArchivingFailing)
+}
+
 // ListOptions narrows a list. An empty Cluster means every cluster.
 type ListOptions struct {
 	Namespace string

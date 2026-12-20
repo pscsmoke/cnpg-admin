@@ -45,6 +45,9 @@ func (s *Server) routes(mux *http.ServeMux) {
 
 	// Day-to-day operations.
 	mux.HandleFunc("POST "+c+"/backup/plan", s.planBackup)
+	mux.HandleFunc("GET "+c+"/backup-health", s.backupHealth)
+	mux.HandleFunc("POST "+c+"/schedules/plan", s.planScheduleCreate)
+	mux.HandleFunc("POST "+c+"/schedules/{schedule}/plan", s.planScheduleChange)
 	mux.HandleFunc("POST "+c+"/switchover/plan", s.planSwitchover)
 	mux.HandleFunc("POST "+c+"/scale/plan", s.planScale)
 	mux.HandleFunc("POST "+c+"/hibernate/plan", s.planHibernate)

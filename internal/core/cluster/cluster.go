@@ -8,7 +8,10 @@ import (
 	"time"
 
 	cnpgv1 "github.com/cloudnative-pg/api/pkg/api/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/pscsmoke/cnpg-admin/internal/core/backup"
 )
 
 // Health is a one-word state for a cluster.
@@ -35,6 +38,8 @@ type Summary struct {
 	LastBackup     *time.Time    `json:"lastBackup,omitempty"`
 	Age            time.Duration `json:"-"`
 	Created        time.Time     `json:"created"`
+	// BackupHealth grades the cluster's backups; nil when not assessed.
+	BackupHealth *backup.Health `json:"backupHealth,omitempty"`
 }
 
 // ListOptions narrows a list. An empty Namespace means all namespaces.
@@ -55,6 +60,9 @@ func List(ctx context.Context, c client.Client, kubeContext string, opts ListOpt
 	out := make([]Summary, 0, len(list.Items))
 	for i := range list.Items {
 		out = append(out, Summarize(&list.Items[i], kubeContext, now))
+	}
+	if len(list.Items) > 0 {
+		assessBackups(ctx, c, opts.Namespace, list.Items, out, now)
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].Namespace != out[j].Namespace {
@@ -102,5 +110,54 @@ func health(cl *cnpgv1.Cluster) Health {
 	default:
 		// The operator is acting: upgrading, switching over, creating replicas.
 		return Working
+	}
+}
+
+// assessBackups grades every listed cluster's backups from one list each of
+// Backups, ScheduledBackups and plugin ObjectStores. A list that fails (RBAC,
+// no plugin installed) leaves its part unknown rather than failing the list.
+func assessBackups(ctx context.Context, c client.Reader, namespace string, clusters []cnpgv1.Cluster, out []Summary, now time.Time) {
+	type key struct{ ns, name string }
+	backups := map[key][]backup.Summary{}
+	schedules := map[key][]backup.Schedule{}
+	var listErrs []string
+	if items, err := backup.List(ctx, c, backup.ListOptions{Namespace: namespace}); err != nil {
+		listErrs = append(listErrs, "Backups: "+err.Error())
+	} else {
+		for _, b := range items {
+			k := key{b.Namespace, b.Cluster}
+			backups[k] = append(backups[k], b)
+		}
+	}
+	if items, err := backup.ListSchedules(ctx, c, backup.ListOptions{Namespace: namespace}, now); err != nil {
+		listErrs = append(listErrs, "ScheduledBackups: "+err.Error())
+	} else {
+		for _, s := range items {
+			k := key{s.Namespace, s.Cluster}
+			schedules[k] = append(schedules[k], s)
+		}
+	}
+	var stores map[string]*unstructured.Unstructured
+	var storeErr error
+	for i := range clusters {
+		if name, _ := backup.StoreFor(&clusters[i]); name != "" {
+			stores, storeErr = backup.ListObjectStores(ctx, c, namespace)
+			break
+		}
+	}
+	for i := range clusters {
+		cl := &clusters[i]
+		k := key{cl.Namespace, cl.Name}
+		out[i].BackupHealth = backup.Assess(backup.Inputs{
+			Cluster:    cl,
+			Backups:    backups[k],
+			Schedules:  schedules[k],
+			Store:      backup.StoreFromList(cl, stores, storeErr),
+			ListErrors: listErrs,
+		}, now, backup.HealthOptions{})
+		if t := out[i].BackupHealth.LastSuccessful; t != nil {
+			v := *t
+			out[i].LastBackup = &v
+		}
 	}
 }
