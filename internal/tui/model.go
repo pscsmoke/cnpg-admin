@@ -27,6 +27,8 @@ type Config struct {
 	Now func() time.Time
 	// Restore turns on the restore screen (key R). Nil hides it.
 	Restore *RestoreConfig
+	// Manage turns on the databases and roles screen (key D). Nil hides it.
+	Manage *ManageConfig
 }
 
 // sortKey orders the table.
@@ -69,7 +71,8 @@ type Model struct {
 	filter    textinput.Model
 	filtering bool
 
-	rs restoreForm // the restore screen, when active
+	rs restoreForm  // the restore screen, when active
+	ms manageScreen // the databases and roles screen, when active
 
 	width, height int
 }
@@ -133,7 +136,16 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 
+	case inventoryMsg, changePlanMsg, appliedMsg:
+		if m.ms.active {
+			return m.updateManage(msg)
+		}
+		return m, nil
+
 	case tea.KeyPressMsg:
+		if m.ms.active {
+			return m.updateManage(msg)
+		}
 		if m.rs.active {
 			return m.updateRestore(msg)
 		}
@@ -214,6 +226,8 @@ func (m Model) updateKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.reselect(sel)
 	case "R":
 		return m.openRestore()
+	case "D":
+		return m.openManage()
 	case "enter", "d":
 		if len(m.rows) > 0 {
 			m.detail = !m.detail
