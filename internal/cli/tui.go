@@ -10,9 +10,12 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/pscsmoke/cnpg-admin/internal/core/backup"
+	"github.com/pscsmoke/cnpg-admin/internal/core/change"
+	"github.com/pscsmoke/cnpg-admin/internal/core/database"
 	"github.com/pscsmoke/cnpg-admin/internal/core/fleet"
 	"github.com/pscsmoke/cnpg-admin/internal/core/kube"
 	"github.com/pscsmoke/cnpg-admin/internal/core/restore"
+	"github.com/pscsmoke/cnpg-admin/internal/core/role"
 	"github.com/pscsmoke/cnpg-admin/internal/tui"
 )
 
@@ -41,6 +44,7 @@ that cannot be reached is listed below the table and never hides the others.`,
 			m := tui.New(cmd.Context(), tui.Config{
 				Refresh: refresh,
 				Restore: restoreHooks(g.loader()),
+				Manage:  manageHooks(g.loader()),
 				Fetch: func(ctx context.Context, now time.Time) fleet.Snapshot {
 					return fleet.Fetch(ctx, contexts, list, fleet.Options{Timeout: timeout}, now)
 				},
@@ -107,6 +111,45 @@ func restoreHooks(l kube.Loader) *tui.RestoreConfig {
 				return err
 			}
 			return restore.Create(ctx, c.Client, p, false)
+		},
+	}
+}
+
+// manageHooks connects the TUI's databases and roles screen to the core.
+func manageHooks(l kube.Loader) *tui.ManageConfig {
+	return &tui.ManageConfig{
+		Load: func(ctx context.Context, kc, ns, name string) ([]database.Summary, []role.Summary, error) {
+			c, err := l.Connect(kc)
+			if err != nil {
+				return nil, nil, err
+			}
+			dbs, err := database.List(ctx, c.Client, database.ListOptions{Namespace: ns, Cluster: name})
+			if err != nil {
+				return nil, nil, err
+			}
+			roles, err := role.List(ctx, c.Client, role.ListOptions{Namespace: ns, Cluster: name})
+			return dbs, roles, err
+		},
+		Plan: func(ctx context.Context, kc string, build tui.Builder) (*change.Plan, error) {
+			c, err := l.Connect(kc)
+			if err != nil {
+				return nil, err
+			}
+			p, err := build(ctx, c.Client)
+			if err != nil {
+				return nil, err
+			}
+			if err := p.Apply(ctx, c.Client, true); err != nil {
+				return nil, fmt.Errorf("the API server rejected the change: %w", err)
+			}
+			return p, nil
+		},
+		Apply: func(ctx context.Context, kc string, p *change.Plan) error {
+			c, err := l.Connect(kc)
+			if err != nil {
+				return err
+			}
+			return p.Apply(ctx, c.Client, false)
 		},
 	}
 }
