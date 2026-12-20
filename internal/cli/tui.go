@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -16,6 +17,7 @@ import (
 	"github.com/pscsmoke/cnpg-admin/internal/core/database"
 	"github.com/pscsmoke/cnpg-admin/internal/core/fleet"
 	"github.com/pscsmoke/cnpg-admin/internal/core/kube"
+	"github.com/pscsmoke/cnpg-admin/internal/core/metrics"
 	"github.com/pscsmoke/cnpg-admin/internal/core/podlog"
 	"github.com/pscsmoke/cnpg-admin/internal/core/restore"
 	"github.com/pscsmoke/cnpg-admin/internal/core/role"
@@ -49,6 +51,7 @@ that cannot be reached is listed below the table and never hides the others.`,
 				Restore: restoreHooks(g.loader()),
 				Manage:  manageHooks(g.loader()),
 				Operate: operateHooks(g.loader()),
+				Metrics: metricsHooks(g.loader()),
 				Fetch: func(ctx context.Context, now time.Time) fleet.Snapshot {
 					return fleet.Fetch(ctx, contexts, list, fleet.Options{Timeout: timeout}, now)
 				},
@@ -154,6 +157,43 @@ func manageHooks(l kube.Loader) *tui.ManageConfig {
 				return err
 			}
 			return p.Apply(ctx, c.Client, false)
+		},
+	}
+}
+
+// metricsHooks connects the TUI's metrics screen to the core, with one
+// collector, and so one history, per context.
+func metricsHooks(l kube.Loader) *tui.MetricsConfig {
+	var mu sync.Mutex
+	cols := map[string]*metrics.Collector{}
+	collector := func(kc string) (*metrics.Collector, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		if c, ok := cols[kc]; ok {
+			return c, nil
+		}
+		c, err := l.Connect(kc)
+		if err != nil {
+			return nil, err
+		}
+		col := newCollector(c, &metrics.Store{})
+		cols[kc] = col
+		return col, nil
+	}
+	return &tui.MetricsConfig{
+		Collect: func(ctx context.Context, kc, ns, name string, now time.Time) (*metrics.Snapshot, error) {
+			col, err := collector(kc)
+			if err != nil {
+				return nil, err
+			}
+			return col.Collect(ctx, ns, name, now)
+		},
+		History: func(kc, ns, name string, since time.Time) []*metrics.Snapshot {
+			col, err := collector(kc)
+			if err != nil {
+				return nil
+			}
+			return col.Store.Since(metrics.Key(ns, name), since)
 		},
 	}
 }
