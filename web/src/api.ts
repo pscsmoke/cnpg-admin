@@ -223,10 +223,31 @@ export interface Plan {
   done: string
 }
 
+export interface Identity {
+  user: string
+  groups?: string[]
+  email?: string
+  name?: string
+  source: 'oidc' | 'kubeconfig'
+}
+
 export interface Session {
   version: string
   contexts: string[]
   planTTL: number
+  // single: one person's kubeconfig. team: OIDC sign-in, each person impersonated.
+  mode: 'single' | 'team'
+  identity?: Identity
+}
+
+// loginURL starts team-mode sign-in and comes back to this page.
+export function loginURL(): string {
+  return '/auth/login?next=' + encodeURIComponent(window.location.pathname + window.location.hash)
+}
+
+export async function signOut(): Promise<void> {
+  await api<void>('/auth/logout', { method: 'POST' })
+  window.location.assign('/')
 }
 
 export class ApiError extends Error {
@@ -262,6 +283,10 @@ export async function api<T>(path: string, init?: { method?: string; body?: unkn
   }
   if (!res.ok) {
     const e = data as { error?: string; code?: string } | undefined
+    // Team mode: the sign-in expired mid-session. Sign in again and come back.
+    if (res.status === 401 && e?.code === 'login' && path !== '/api/session') {
+      window.location.assign(loginURL())
+    }
     throw new ApiError(res.status, e?.error ?? (text || res.statusText), e?.code)
   }
   return data as T

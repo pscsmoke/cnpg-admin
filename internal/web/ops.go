@@ -184,7 +184,7 @@ func (s *Server) readCredentials(w http.ResponseWriter, r *http.Request, u crede
 		if err != nil {
 			outcome = "failed: " + err.Error()
 		}
-		s.audit.Printf("context=%q kind=credentials.reveal %q %s", c.Context, fmt.Sprintf("Show %s password of %s/%s", u, ns, name), outcome)
+		s.audit.Printf("user=%q context=%q kind=credentials.reveal %q %s", actor(r), c.Context, fmt.Sprintf("Show %s password of %s/%s", u, ns, name), outcome)
 	}
 	if err != nil {
 		writeErr(w, err, http.StatusBadGateway)

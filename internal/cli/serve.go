@@ -6,11 +6,16 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/url"
+	"os"
+	"os/user"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
 
 	"github.com/pscsmoke/cnpg-admin/internal/core/fleet"
+	"github.com/pscsmoke/cnpg-admin/internal/core/kube"
 	"github.com/pscsmoke/cnpg-admin/internal/web"
 )
 
@@ -20,6 +25,9 @@ func newServeCommand(g *globalOptions) *cobra.Command {
 		namespace    string
 		timeout      time.Duration
 		allowedHosts []string
+		auth         string
+		inCluster    bool
+		team         web.TeamConfig
 	)
 	cmd := &cobra.Command{
 		Use:     "serve",
@@ -36,37 +44,78 @@ run and shown first, and drops ask you to type the name.
 
 It prints a link with a one-time session token. Only a browser that opened
 that link can use the dashboard. It listens on 127.0.0.1 by default; if you
-bind another address, anyone who gets the link acts with your credentials.`,
+bind another address, anyone who gets the link acts with your credentials.
+
+Team mode (--auth oidc) is for one shared dashboard. People sign in with
+your identity provider (OIDC), and every Kubernetes call impersonates them:
+their user name and groups, so their own RBAC applies and the API server's
+audit log names them. The server's credentials (kubeconfig, or the pod's
+service account with --in-cluster) only need the right to impersonate
+users and groups; see deploy/team-mode. Map claims the way your API server
+does (--oidc-username-claim, --oidc-*-prefix) so RoleBindings match.
+The client secret is read from CNPG_ADMIN_OIDC_CLIENT_SECRET. Sessions are
+kept in memory: run one replica, and a restart signs everyone out.`,
 		Example: `  cnpg-admin serve
   cnpg-admin serve --context prod-eu,prod-us -n databases
-  cnpg-admin serve --addr 127.0.0.1:9000`,
+  cnpg-admin serve --addr 127.0.0.1:9000
+
+  # Team mode, in a pod behind an HTTPS ingress
+  CNPG_ADMIN_OIDC_CLIENT_SECRET=... cnpg-admin serve --auth oidc --in-cluster \
+    --addr :8484 --external-url https://cnpg-admin.example.com \
+    --oidc-issuer https://login.example.com --oidc-client-id cnpg-admin \
+    --oidc-groups-prefix oidc: --oidc-allowed-groups dba,platform`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			contexts, err := fleetContexts(g)
-			if err != nil {
-				return err
-			}
-			token, err := web.NewToken()
-			if err != nil {
-				return err
-			}
 			l := g.loader()
-			srv, err := web.New(web.Config{
+			l.InCluster = inCluster
+			var contexts []string
+			var err error
+			if inCluster {
+				contexts = []string{kube.InClusterContext}
+			} else if contexts, err = fleetContexts(g); err != nil {
+				return err
+			}
+			scope := fleet.Scope{Namespace: namespace, AllNamespaces: namespace == ""}
+			cfg := web.Config{
 				Contexts:     contexts,
-				List:         fleet.KubeLister(l, fleet.Scope{Namespace: namespace, AllNamespaces: namespace == ""}),
+				List:         fleet.KubeLister(l, scope),
 				Connect:      l.Connect,
 				Timeout:      timeout,
-				Token:        token,
 				AllowedHosts: allowedHosts,
 				Version:      Version,
 				Audit:        cmd.ErrOrStderr(),
-			})
+				LocalUser:    localUser(),
+			}
+			switch auth {
+			case "token":
+				if inCluster {
+					return errors.New("--in-cluster is for team mode; add --auth oidc")
+				}
+				if cfg.Token, err = web.NewToken(); err != nil {
+					return err
+				}
+			case "oidc":
+				team.ClientSecret = os.Getenv("CNPG_ADMIN_OIDC_CLIENT_SECRET")
+				if u, perr := url.Parse(team.ExternalURL); perr == nil && u.Scheme == "http" && !isLocalName(u.Hostname()) {
+					fmt.Fprintf(cmd.ErrOrStderr(), "warning: --external-url is plain http; session cookies travel unencrypted. Put the server behind HTTPS.\n")
+				}
+				cfg.Team = &team
+				cfg.ConnectAs = l.ConnectAs
+				cfg.ListAs = func(as *kube.Impersonation) fleet.Lister { return fleet.KubeListerAs(l, scope, as) }
+			default:
+				return fmt.Errorf("--auth must be token or oidc, not %q", auth)
+			}
+			srv, err := web.New(cfg)
 			if err != nil {
 				return err
 			}
 			ln, err := net.Listen("tcp", addr)
 			if err != nil {
 				return err
+			}
+			if cfg.Team != nil {
+				fmt.Fprintf(cmd.OutOrStdout(), "cnpg-admin web dashboard (team mode) for %d context(s)\nListening on %s; people sign in at %s\nPress Ctrl+C to stop.\n", len(contexts), ln.Addr(), strings.TrimRight(team.ExternalURL, "/"))
+				return serveUntilDone(cmd.Context(), ln, srv)
 			}
 			host, port, _ := net.SplitHostPort(ln.Addr().String())
 			ip := net.ParseIP(host)
@@ -77,27 +126,60 @@ bind another address, anyone who gets the link acts with your credentials.`,
 			if ip != nil && ip.To4() == nil && ip.IsLoopback() {
 				host = "[" + host + "]"
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "cnpg-admin web dashboard for %d context(s)\nOpen: http://%s:%s/?token=%s\nPress Ctrl+C to stop.\n", len(contexts), host, port, token)
-
-			hs := &http.Server{Handler: srv, ReadHeaderTimeout: 10 * time.Second}
-			errc := make(chan error, 1)
-			go func() { errc <- hs.Serve(ln) }()
-			select {
-			case err := <-errc:
-				return err
-			case <-cmd.Context().Done():
-				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-				defer cancel()
-				if err := hs.Shutdown(ctx); err != nil && !errors.Is(err, context.DeadlineExceeded) {
-					return err
-				}
-				return nil
-			}
+			fmt.Fprintf(cmd.OutOrStdout(), "cnpg-admin web dashboard for %d context(s)\nOpen: http://%s:%s/?token=%s\nPress Ctrl+C to stop.\n", len(contexts), host, port, cfg.Token)
+			return serveUntilDone(cmd.Context(), ln, srv)
 		},
 	}
 	cmd.Flags().StringVar(&addr, "addr", "127.0.0.1:8484", "address to listen on")
 	cmd.Flags().StringVarP(&namespace, "namespace", "n", "", "show one namespace (default: every namespace)")
 	cmd.Flags().DurationVar(&timeout, "timeout", 10*time.Second, "how long to wait for each context in the fleet view")
 	cmd.Flags().StringSliceVar(&allowedHosts, "allowed-host", nil, "extra host name(s) the browser may use to reach the server, such as a port-forward name")
+
+	f := cmd.Flags()
+	f.StringVar(&auth, "auth", "token", "how people sign in: token (single user, your kubeconfig) or oidc (team mode, impersonating each person)")
+	f.BoolVar(&inCluster, "in-cluster", false, "team mode: use the pod's service account instead of kubeconfig")
+	f.StringVar(&team.ExternalURL, "external-url", "", "team mode: the https address people open; the OIDC redirect URI is this plus /auth/callback")
+	f.StringVar(&team.Issuer, "oidc-issuer", "", "team mode: OIDC issuer URL")
+	f.StringVar(&team.ClientID, "oidc-client-id", "", "team mode: OIDC client id (secret from CNPG_ADMIN_OIDC_CLIENT_SECRET)")
+	f.StringSliceVar(&team.Scopes, "oidc-scopes", []string{"profile", "email"}, "team mode: scopes to request besides openid (add groups if your provider needs it)")
+	f.StringVar(&team.UsernameClaim, "oidc-username-claim", "email", "team mode: ID token claim used as the Kubernetes user name")
+	f.StringVar(&team.GroupsClaim, "oidc-groups-claim", "groups", "team mode: ID token claim holding groups (- for none)")
+	f.StringVar(&team.UsernamePrefix, "oidc-username-prefix", "", "team mode: prefix added to user names, as the API server's --oidc-username-prefix")
+	f.StringVar(&team.GroupsPrefix, "oidc-groups-prefix", "", "team mode: prefix added to group names, as the API server's --oidc-groups-prefix")
+	f.StringSliceVar(&team.AllowedGroups, "oidc-allowed-groups", nil, "team mode: only admit people in one of these groups (claim values, before the prefix)")
+	f.DurationVar(&team.SessionTTL, "session-ttl", 8*time.Hour, "team mode: how long a sign-in lasts")
 	return cmd
+}
+
+func serveUntilDone(ctx context.Context, ln net.Listener, h http.Handler) error {
+	hs := &http.Server{Handler: h, ReadHeaderTimeout: 10 * time.Second}
+	errc := make(chan error, 1)
+	go func() { errc <- hs.Serve(ln) }()
+	select {
+	case err := <-errc:
+		return err
+	case <-ctx.Done():
+		sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := hs.Shutdown(sctx); err != nil && !errors.Is(err, context.DeadlineExceeded) {
+			return err
+		}
+		return nil
+	}
+}
+
+// localUser names the person running single-user mode, for audit lines.
+func localUser() string {
+	if u, err := user.Current(); err == nil && u.Username != "" {
+		return u.Username
+	}
+	return os.Getenv("USER")
+}
+
+func isLocalName(h string) bool {
+	if h == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(h)
+	return ip != nil && ip.IsLoopback()
 }

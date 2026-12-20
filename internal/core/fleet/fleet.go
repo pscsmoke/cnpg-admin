@@ -25,7 +25,13 @@ type Scope struct {
 
 // ListInContext returns the clusters in one context ("" = current).
 func ListInContext(ctx context.Context, l kube.Loader, kubeContext string, scope Scope, now time.Time) ([]cluster.Summary, error) {
-	clients, err := l.Connect(kubeContext)
+	return ListInContextAs(ctx, l, kubeContext, scope, nil, now)
+}
+
+// ListInContextAs is ListInContext acting as another user (nil = the
+// context's own credentials).
+func ListInContextAs(ctx context.Context, l kube.Loader, kubeContext string, scope Scope, as *kube.Impersonation, now time.Time) ([]cluster.Summary, error) {
+	clients, err := l.ConnectAs(kubeContext, as)
 	if err != nil {
 		return nil, err
 	}
@@ -52,6 +58,14 @@ type Lister func(ctx context.Context, kubeContext string, now time.Time) ([]clus
 func KubeLister(l kube.Loader, scope Scope) Lister {
 	return func(ctx context.Context, kubeContext string, now time.Time) ([]cluster.Summary, error) {
 		return ListInContext(ctx, l, kubeContext, scope, now)
+	}
+}
+
+// KubeListerAs returns a Lister that reads kubeconfig through l and acts as
+// as on every call.
+func KubeListerAs(l kube.Loader, scope Scope, as *kube.Impersonation) Lister {
+	return func(ctx context.Context, kubeContext string, now time.Time) ([]cluster.Summary, error) {
+		return ListInContextAs(ctx, l, kubeContext, scope, as, now)
 	}
 }
 

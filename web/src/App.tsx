@@ -1,4 +1,4 @@
-import { api, ApiError, type Session } from './api'
+import { api, ApiError, loginURL, signOut, type Session } from './api'
 import { ClusterPage } from './ClusterPage'
 import { Fleet } from './Fleet'
 import { useLoad } from './hooks'
@@ -10,11 +10,12 @@ export function App() {
   const session = useLoad(
     () =>
       api<Session>('/api/session').catch((e) => {
-        if (e instanceof ApiError && e.status === 401) return null
+        if (e instanceof ApiError && e.status === 401) return e.code === 'login' ? ('login' as const) : null
         throw e
       }),
     'session',
   )
+  const data = session.data && session.data !== 'login' ? session.data : undefined
 
   return (
     <>
@@ -25,14 +26,39 @@ export function App() {
           </span>
           CNPG Admin
         </a>
-        {session.data && (
+        {data && data.mode === 'team' && (
           <span className="topbar-meta">
-            {session.data.contexts.length} context{session.data.contexts.length === 1 ? '' : 's'} · acting as your kubeconfig
-            user · {session.data.version}
+            {data.contexts.length} context{data.contexts.length === 1 ? '' : 's'} · signed in as{' '}
+            <span title={data.identity?.groups?.length ? `Groups: ${data.identity.groups.join(', ')}` : undefined}>
+              {data.identity?.name || data.identity?.email || data.identity?.user}
+            </span>{' '}
+            · {data.version}{' '}
+            <button type="button" className="btn btn-secondary btn-small" onClick={() => void signOut()}>
+              Sign out
+            </button>
+          </span>
+        )}
+        {data && data.mode !== 'team' && (
+          <span className="topbar-meta">
+            {data.contexts.length} context{data.contexts.length === 1 ? '' : 's'} · acting as your kubeconfig user ·{' '}
+            {data.version}
           </span>
         )}
       </header>
-      {session.data === null ? (
+      {session.data === 'login' ? (
+        <main className="page narrow">
+          <h1>Sign in to CNPG Admin</h1>
+          <p>
+            This shared dashboard acts as you: every change runs with your own Kubernetes permissions and is recorded
+            under your name.
+          </p>
+          <p>
+            <a className="btn btn-primary" href={loginURL()}>
+              Sign in
+            </a>
+          </p>
+        </main>
+      ) : session.data === null ? (
         <main className="page narrow">
           <h1>Open the dashboard link</h1>
           <p>
@@ -44,14 +70,14 @@ export function App() {
         <main className="page narrow">
           <Alert>{session.error}</Alert>
         </main>
-      ) : !session.data ? (
+      ) : !data ? (
         <Empty>
           <Spinner /> Connecting…
         </Empty>
       ) : route.page === 'cluster' ? (
         <ClusterPage key={`${route.context}/${route.namespace}/${route.name}`} {...route} />
       ) : (
-        <Fleet contexts={session.data.contexts} />
+        <Fleet contexts={data.contexts} />
       )}
     </>
   )
