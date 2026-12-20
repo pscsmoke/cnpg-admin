@@ -64,7 +64,7 @@ func TestPlanConfigParameters(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.Confirm != "pg" || len(p.Diff) != 3 {
+	if p.Confirm != "pg" || len(p.Diff) != 3 || p.Action != "cluster.config" || p.Target.Cluster != "pg" {
 		t.Fatalf("confirm %q, diff %+v", p.Confirm, p.Diff)
 	}
 	byField := map[string]change.FieldChange{}

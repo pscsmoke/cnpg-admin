@@ -228,6 +228,7 @@ export interface Session {
   version: string
   contexts: string[]
   planTTL: number
+  auditLog: string
 }
 
 export class ApiError extends Error {
@@ -342,4 +343,194 @@ export interface ClusterConfig {
   primaryUpdateStrategy: string
   primaryUpdateMethod: string
   catalog?: ParameterInfo[]
+}
+
+export interface AuditRecord {
+  id: string
+  time: string
+  interface: 'cli' | 'tui' | 'web'
+  actor: { kubeUser?: string; osUser?: string; host?: string; remote?: string }
+  context: string
+  action: string
+  namespace?: string
+  cluster?: string
+  title: string
+  details?: { label: string; value: string }[]
+  steps?: { verb: string; kind: string; namespace: string; name: string }[]
+  result: 'applied' | 'failed' | 'revealed'
+  error?: string
+  durationMs: number
+  event?: string
+  prev: string
+}
+
+export interface AuditLog {
+  path: string
+  records: AuditRecord[]
+}
+
+export interface AuditVerify {
+  report: { path: string; records: number; problems: string[] }
+  lastHash: string
+}
+
+export interface AuditEvent {
+  time: string
+  context: string
+  namespace: string
+  cluster: string
+  action: string
+  result: string
+  actor: string
+  note: string
+  id: string
+}
+
+export function actorText(a: AuditRecord['actor']): string {
+  if (a.kubeUser) return a.kubeUser
+  if (a.osUser && a.host) return `${a.osUser}@${a.host}`
+  return a.osUser || '–'
+}
+
+export interface QueryAuditSettings {
+  enabled: boolean
+  classes: string[]
+  logParameter: boolean
+  logRelation: boolean
+  logCatalog: boolean
+  parameters: Record<string, string>
+  logStatement?: string
+  image?: string
+}
+
+export interface QueryAuditInfo {
+  settings: QueryAuditSettings
+  classes: string[]
+  defaultClasses: string[]
+}
+
+export interface AuditEntry {
+  time: string
+  pod: string
+  user: string
+  database: string
+  client?: string
+  auditType: string
+  statementId: string
+  substatementId: string
+  class: string
+  command: string
+  objectType?: string
+  objectName?: string
+  statement: string
+  parameter?: string
+}
+
+export interface AuditResult {
+  instances: string[]
+  entries: AuditEntry[]
+  scanned: number
+  errors: string[]
+  at: string
+}
+
+export type MetricLevel = 'ok' | 'warning' | 'critical' | ''
+export type MetricUnit = 'bool' | 'count' | 'percent' | 'per_sec' | 'per_min' | 'seconds' | 'bytes' | 'bytes_per_sec'
+
+export interface MetricDefinition {
+  signal: string
+  title: string
+  help: string
+  unit: MetricUnit
+  below?: boolean
+  warn?: number
+  crit?: number
+  role?: 'primary' | 'replica'
+  rate?: boolean
+  additive?: boolean
+}
+
+export interface MetricFinding {
+  signal?: string
+  pod: string
+  level: MetricLevel
+  value?: number
+  message: string
+}
+
+export interface MetricInstance {
+  pod: string
+  role: string
+  error?: string
+  values: Record<string, number>
+  levels: Record<string, MetricLevel>
+}
+
+export interface MetricSnapshot {
+  namespace: string
+  cluster: string
+  at: string
+  instances: MetricInstance[]
+  values: Record<string, number>
+  level: MetricLevel
+  findings: MetricFinding[]
+}
+
+export interface MetricPoint {
+  at: string
+  values: Record<string, number>
+  instances: Record<string, Record<string, number>>
+}
+
+export interface ClusterMetrics {
+  definitions: MetricDefinition[]
+  snapshot: MetricSnapshot
+  history: MetricPoint[]
+}
+
+export interface FleetMetric {
+  level: MetricLevel
+  values?: Record<string, number>
+  findings?: MetricFinding[]
+  spark?: Record<string, (number | null)[]>
+  error?: string
+  code?: string
+}
+
+export interface FleetMetrics {
+  at: string
+  clusters: Record<string, FleetMetric>
+}
+
+// formatMetric mirrors metrics.Format in internal/core/metrics.
+export function formatMetric(unit: MetricUnit, v: number | undefined | null): string {
+  if (v === undefined || v === null || Number.isNaN(v)) return '–'
+  const trim = (x: number) => (x === 0 ? '0' : x >= 100 ? x.toFixed(0) : x >= 10 ? x.toFixed(1) : x.toFixed(2))
+  const bytes = (x: number) => {
+    const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB']
+    let i = 0
+    while (x >= 1024 && i < units.length - 1) {
+      x /= 1024
+      i++
+    }
+    return i === 0 ? `${x.toFixed(0)} B` : `${x.toFixed(1)} ${units[i]}`
+  }
+  switch (unit) {
+    case 'bool':
+      return v >= 0.5 ? 'yes' : 'no'
+    case 'percent':
+      return `${v.toFixed(0)}%`
+    case 'per_sec':
+      return `${trim(v)}/s`
+    case 'per_min':
+      return `${trim(v)}/min`
+    case 'seconds':
+      return v >= 86400 ? `${(v / 86400).toFixed(1)}d` : v >= 3600 ? `${(v / 3600).toFixed(1)}h` : v >= 60 ? `${(v / 60).toFixed(1)}m` : `${v.toFixed(0)}s`
+    case 'bytes':
+      return bytes(v)
+    case 'bytes_per_sec':
+      return `${bytes(v)}/s`
+  }
+  const a = Math.abs(v)
+  return a >= 1e9 ? `${(v / 1e9).toFixed(2)}B` : a >= 1e6 ? `${(v / 1e6).toFixed(1)}M` : a >= 1e4 ? `${(v / 1e3).toFixed(1)}k` : v.toFixed(0)
 }

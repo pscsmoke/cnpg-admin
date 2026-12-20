@@ -342,6 +342,8 @@ func PlanConfig(ctx context.Context, c client.Reader, req ConfigRequest) (*chang
 		fields = append(fields, d.Field)
 	}
 	p := &change.Plan{
+		Action:  "cluster.config",
+		Target:  change.Target{Namespace: cl.Namespace, Cluster: cl.Name},
 		Title:   fmt.Sprintf("Change the configuration of cluster %s", cl.Name),
 		Confirm: cl.Name,
 		Diff:    diff,

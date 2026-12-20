@@ -51,8 +51,19 @@ type Detail struct {
 	Value string `json:"value"`
 }
 
+// Target is the PostgreSQL cluster a change is about, for the audit log.
+type Target struct {
+	Namespace string `json:"namespace"`
+	Cluster   string `json:"cluster"`
+}
+
 // Plan is a change ready to show, check and apply.
 type Plan struct {
+	// Action names the kind of change for the audit log, such as
+	// "database.drop" or "cluster.switchover".
+	Action string `json:"action"`
+	// Target is the cluster the change is about.
+	Target Target `json:"target"`
 	// Title is a one-line summary, such as "Drop database orders on cluster pg-main".
 	Title   string   `json:"title"`
 	Details []Detail `json:"details"`

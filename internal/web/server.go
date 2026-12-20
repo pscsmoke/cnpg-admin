@@ -20,8 +20,10 @@ import (
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 
+	"github.com/pscsmoke/cnpg-admin/internal/core/audit"
 	"github.com/pscsmoke/cnpg-admin/internal/core/fleet"
 	"github.com/pscsmoke/cnpg-admin/internal/core/kube"
+	"github.com/pscsmoke/cnpg-admin/internal/core/metrics"
 )
 
 // Config wires the server to the core.
@@ -43,10 +45,16 @@ type Config struct {
 	Version      string
 	// Audit receives one line per applied change. Nil means stderr.
 	Audit io.Writer
+	// Recorder writes the audit log (file and Events). Nil records only
+	// the lines on Audit.
+	Recorder *audit.Recorder
 	// Now is the clock; nil means time.Now.
 	Now func() time.Time
 	// Assets overrides the embedded frontend (tests).
 	Assets fs.FS
+	// MetricsSource overrides how instance metrics are read (tests); nil
+	// reads each pod's exporter through the API server's pod proxy.
+	MetricsSource func(*kube.Clients) metrics.Source
 }
 
 // Server is the web interface.
@@ -56,6 +64,7 @@ type Server struct {
 	plans    *planStore
 	audit    *log.Logger
 	handler  http.Handler
+	metrics  collectors
 }
 
 // New builds the server.

@@ -117,6 +117,8 @@ func PlanCreate(ctx context.Context, c client.Reader, req CreateRequest, now tim
 	}
 
 	p := &change.Plan{
+		Action:    "backup.create",
+		Target:    change.Target{Namespace: cl.Namespace, Cluster: cl.Name},
 		Title:     fmt.Sprintf("Back up cluster %s now", cl.Name),
 		Steps:     []change.Step{{Verb: change.Create, Kind: "Backup", Object: b, Why: "request an on-demand backup; the operator takes it"}},
 		Manifests: []any{b},
