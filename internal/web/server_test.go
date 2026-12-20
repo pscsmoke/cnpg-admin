@@ -23,6 +23,7 @@ import (
 
 	"github.com/pscsmoke/cnpg-admin/internal/core/cluster"
 	"github.com/pscsmoke/cnpg-admin/internal/core/kube"
+	"github.com/pscsmoke/cnpg-admin/internal/core/metrics"
 )
 
 const token = "test-token"
@@ -35,6 +36,8 @@ type harness struct {
 	c     client.Client
 	audit *bytes.Buffer
 	now   time.Time
+	// metricsErr, when set, is returned for every metrics read.
+	metricsErr error
 }
 
 func newHarness(t *testing.T, objs ...client.Object) *harness {
@@ -61,6 +64,9 @@ func newHarness(t *testing.T, objs ...client.Object) *harness {
 		Audit:   h.audit,
 		Now:     func() time.Time { return h.now },
 		Assets:  fstest.MapFS{"index.html": {Data: []byte("<html>app</html>")}, "assets/app.js": {Data: []byte("js")}},
+		MetricsSource: func(*kube.Clients) metrics.Source {
+			return testMetrics{h}
+		},
 	})
 	if err != nil {
 		t.Fatal(err)

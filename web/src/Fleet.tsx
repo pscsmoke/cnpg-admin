@@ -1,5 +1,7 @@
 import { useMemo, useState } from 'react'
-import { api, type ClusterSummary, type Fleet as FleetData, type Health } from './api'
+import { api, formatMetric, type ClusterSummary, type Fleet as FleetData, type FleetMetric, type FleetMetrics, type Health } from './api'
+import { Sparkline } from './Charts'
+import { LevelBadge } from './Metrics'
 import { ago, shortImage, when } from './format'
 import { useLoad } from './hooks'
 import { href } from './router'
@@ -10,11 +12,68 @@ const REFRESH_MS = 15000
 const HEALTHY_PHASE = 'Cluster in healthy state'
 const HEALTHS: Health[] = ['Healthy', 'Working', 'Degraded', 'Unknown']
 
-type SortKey = 'context' | 'namespace' | 'name' | 'health' | 'instances' | 'lastBackup' | 'backups' | 'created'
+type SortKey = 'context' | 'namespace' | 'name' | 'health' | 'instances' | 'lastBackup' | 'backups' | 'metrics' | 'created'
 
 const healthRank: Record<string, number> = { Degraded: 0, Unknown: 1, Working: 2, Healthy: 3 }
 const backupRank: Record<string, number> = { critical: 0, warning: 1, ok: 2 }
 const backupIssue = (c: ClusterSummary) => !!c.backupHealth && c.backupHealth.level !== 'ok'
+const metricRank: Record<string, number> = { critical: 0, warning: 1, ok: 2 }
+const LIVE_KEY = 'cnpg-admin.fleetMetrics'
+
+// useFleetMetrics reads the live metrics of every listed cluster, one
+// request per context, while enabled.
+function useFleetMetrics(clusters: ClusterSummary[], enabled: boolean, refreshMs: number) {
+  const byContext = new Map<string, string[]>()
+  for (const c of clusters) {
+    const list = byContext.get(c.context) ?? []
+    list.push(`${c.namespace}/${c.name}`)
+    byContext.set(c.context, list)
+  }
+  const key = enabled ? [...byContext].map(([k, v]) => `${k}:${v.join(',')}`).join(';') : ''
+  return useLoad(
+    async () => {
+      const out: Record<string, FleetMetric> = {}
+      if (!enabled) return out
+      await Promise.all(
+        [...byContext].map(async ([ctx, keys]) => {
+          const q = keys.map((k) => `cluster=${encodeURIComponent(k)}`).join('&')
+          try {
+            const r = await api<FleetMetrics>(`/api/contexts/${encodeURIComponent(ctx)}/metrics?${q}`)
+            for (const [k, v] of Object.entries(r.clusters)) out[`${ctx}/${k}`] = v
+          } catch (e) {
+            for (const k of keys) out[`${ctx}/${k}`] = { level: '', error: String(e) }
+          }
+        }),
+      )
+      return out
+    },
+    key,
+    enabled ? refreshMs : 0,
+  )
+}
+
+function MetricsCell({ m }: { m?: FleetMetric }) {
+  if (!m) return <span className="muted">–</span>
+  if (m.error) {
+    return (
+      <span className="muted" title={m.error}>
+        {m.code === 'forbidden' ? 'no access' : 'unreadable'}
+      </span>
+    )
+  }
+  const v = m.values ?? {}
+  const top = m.findings?.[0]
+  const lag = v.lag_seconds !== undefined ? formatMetric('seconds', v.lag_seconds) : '–'
+  return (
+    <div className="metric-cell">
+      <LevelBadge level={m.level} title={top ? `${top.pod}: ${top.message}` : 'All signals within thresholds'} />
+      <span className="sub" title="Worst replica lag · connections used · transactions per second">
+        lag {lag} · {formatMetric('percent', v.connections_pct)} conns · {formatMetric('per_sec', v.tps)}
+      </span>
+      <Sparkline values={m.spark?.tps ?? []} label="Transactions per second, last hour" />
+    </div>
+  )
+}
 
 export function Fleet({ contexts }: { contexts: string[] }) {
   const [selected, setSelected] = useState<string[]>([])
@@ -22,6 +81,7 @@ export function Fleet({ contexts }: { contexts: string[] }) {
   const [query, setQuery] = useState('')
   const [health, setHealth] = useState<Health | 'backups' | ''>('')
   const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: 'health', desc: false })
+  const [live, setLive] = useState(() => localStorage.getItem(LIVE_KEY) !== 'off')
 
   const qs = selected.map((c) => `context=${encodeURIComponent(c)}`).join('&')
   const fleet = useLoad(() => api<FleetData>(`/api/fleet${qs ? '?' + qs : ''}`), qs, auto ? REFRESH_MS : 0)
@@ -31,6 +91,8 @@ export function Fleet({ contexts }: { contexts: string[] }) {
   const backupIssues = all.filter(backupIssue).length
   const backupCritical = all.filter((c) => c.backupHealth?.level === 'critical').length
   const multi = (fleet.data?.results.length ?? 0) > 1
+  const metrics = useFleetMetrics(all, live, auto ? REFRESH_MS : 0)
+  const metricOf = (c: ClusterSummary) => metrics.data?.[`${c.context}/${c.namespace}/${c.name}`]
 
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -45,6 +107,8 @@ export function Fleet({ contexts }: { contexts: string[] }) {
           return (healthRank[c.health] ?? 9) * 10 + (backupRank[c.backupHealth?.level ?? ''] ?? 3)
         case 'backups':
           return backupRank[c.backupHealth?.level ?? ''] ?? 3
+        case 'metrics':
+          return metricRank[metricOf(c)?.level ?? ''] ?? 3
         case 'instances':
           return c.readyInstances - c.instances
         case 'lastBackup':
@@ -61,7 +125,7 @@ export function Fleet({ contexts }: { contexts: string[] }) {
       const d = x < y ? -1 : x > y ? 1 : `${a.context}/${a.namespace}/${a.name}`.localeCompare(`${b.context}/${b.namespace}/${b.name}`)
       return sort.desc ? -d : d
     })
-  }, [all, query, health, sort])
+  }, [all, query, health, sort, metrics.data])
 
   const toggleContext = (c: string) =>
     setSelected((s) => (s.includes(c) ? s.filter((x) => x !== c) : [...s, c].sort()))
@@ -89,6 +153,17 @@ export function Fleet({ contexts }: { contexts: string[] }) {
         <div className="toolbar">
           <label className="check">
             <input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} /> Auto-refresh
+          </label>
+          <label className="check" title="Read every cluster's metrics exporter through the pod proxy">
+            <input
+              type="checkbox"
+              checked={live}
+              onChange={(e) => {
+                setLive(e.target.checked)
+                localStorage.setItem(LIVE_KEY, e.target.checked ? 'on' : 'off')
+              }}
+            />{' '}
+            Live metrics
           </label>
           <button type="button" className="btn btn-secondary" onClick={fleet.reload} disabled={fleet.loading}>
             {fleet.loading ? <Spinner /> : 'Refresh'}
@@ -194,6 +269,7 @@ export function Fleet({ contexts }: { contexts: string[] }) {
                 <th>Image</th>
                 {th('lastBackup', 'Last backup')}
                 {th('backups', 'Backups')}
+                {live && th('metrics', 'Metrics')}
                 {th('created', 'Age')}
               </tr>
             </thead>
@@ -224,6 +300,11 @@ export function Fleet({ contexts }: { contexts: string[] }) {
                     <td>
                       <BackupBadge health={c.backupHealth} />
                     </td>
+                    {live && (
+                      <td>
+                        <MetricsCell m={metricOf(c)} />
+                      </td>
+                    )}
                     <td>{ago(c.created)}</td>
                   </tr>
                 )

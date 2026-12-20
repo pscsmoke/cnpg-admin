@@ -89,6 +89,9 @@ func (m Model) render() string {
 	if m.ms.active {
 		return fit(m.manageView()+"\n\n"+m.manageFooter(), m.width)
 	}
+	if m.mt.active {
+		return fit(m.metricsView()+"\n"+m.metricsFooter(), m.width)
+	}
 	if m.os.active {
 		return fit(m.operateView()+"\n\n"+m.operateFooter(), m.width)
 	}
@@ -373,6 +376,9 @@ func (m Model) footerLine() string {
 		return dimStyle.Render("enter keep filter · esc clear · ↑/↓ move")
 	}
 	keys := "↑/↓ move · enter details · / filter · p problems · s sort · r refresh · ? help · q quit"
+	if m.cfg.Metrics != nil {
+		keys = strings.Replace(keys, "enter details", "enter details · M metrics", 1)
+	}
 	if m.cfg.Operate != nil {
 		keys = strings.Replace(keys, "enter details", "enter details · O operate · B backups", 1)
 	}
@@ -403,6 +409,7 @@ func (m Model) helpView() string {
 		{"D", "databases and roles of the selected cluster: create, drop"},
 		{"O", "operate the selected cluster: back up now, switch over, scale, logs, credentials"},
 		{"B", "backups of the selected cluster: health, schedules (create, edit, suspend, delete)"},
+		{"M", "live metrics of the selected cluster: lag, connections, TPS, WAL archiving, slots"},
 		{"r", "refresh now"},
 		{"q", "quit"},
 	}

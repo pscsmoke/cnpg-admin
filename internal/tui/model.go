@@ -32,6 +32,8 @@ type Config struct {
 	Manage *ManageConfig
 	// Operate turns on the operations screen (key O). Nil hides it.
 	Operate *OperateConfig
+	// Metrics turns on the live metrics screen (key M). Nil hides it.
+	Metrics *MetricsConfig
 	// Create turns on the new cluster screen (key N). Nil hides it.
 	Create *CreateConfig
 }
@@ -76,10 +78,11 @@ type Model struct {
 	filter    textinput.Model
 	filtering bool
 
-	rs restoreForm  // the restore screen, when active
-	ms manageScreen // the databases and roles screen, when active
-	os opsScreen    // the operations screen, when active
-	cs createForm   // the new cluster screen, when active
+	rs restoreForm   // the restore screen, when active
+	ms manageScreen  // the databases and roles screen, when active
+	os opsScreen     // the operations screen, when active
+	mt metricsScreen // the metrics screen, when active
+	cs createForm    // the new cluster screen, when active
 
 	width, height int
 }
@@ -155,6 +158,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 
+	case metricsMsg, metricsTickMsg:
+		if m.mt.active {
+			return m.updateMetrics(msg)
+		}
+		return m, nil
+
 	case createOptionsMsg, createPlanMsg, createAppliedMsg:
 		if m.cs.active {
 			return m.updateCreate(msg)
@@ -164,6 +173,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.KeyPressMsg:
 		if m.cs.active {
 			return m.updateCreate(msg)
+		}
+		if m.mt.active {
+			return m.updateMetrics(msg)
 		}
 		if m.os.active {
 			return m.updateOperate(msg)
@@ -257,6 +269,8 @@ func (m Model) updateKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.openOperate()
 	case "B":
 		return m.openBackups()
+	case "M":
+		return m.openMetrics()
 	case "N":
 		return m.openCreate()
 	case "enter", "d":
