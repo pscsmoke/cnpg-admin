@@ -49,6 +49,9 @@ func CheckCluster(cl *cnpgv1.Cluster, op *Operator, now time.Time) *Report {
 	if len(r.Certificates) == 0 {
 		r.CertLevel = Unknown
 	}
+	if r.Level == OK && r.Postgres.Level == Unknown {
+		r.Level = Unknown // nothing wrong found, but the main thing is not known
+	}
 	if t := cl.Status.TargetPGDataImageInfo; t != nil && t.MajorVersion != r.Major && t.MajorVersion > 0 {
 		r.Findings = append(r.Findings, Finding{OK, "a major version upgrade is in progress"})
 	}
