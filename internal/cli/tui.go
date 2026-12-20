@@ -9,7 +9,10 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/spf13/cobra"
 
+	"github.com/pscsmoke/cnpg-admin/internal/core/backup"
 	"github.com/pscsmoke/cnpg-admin/internal/core/fleet"
+	"github.com/pscsmoke/cnpg-admin/internal/core/kube"
+	"github.com/pscsmoke/cnpg-admin/internal/core/restore"
 	"github.com/pscsmoke/cnpg-admin/internal/tui"
 )
 
@@ -37,6 +40,7 @@ that cannot be reached is listed below the table and never hides the others.`,
 			list := fleet.KubeLister(g.loader(), fleet.Scope{Namespace: namespace, AllNamespaces: namespace == ""})
 			m := tui.New(cmd.Context(), tui.Config{
 				Refresh: refresh,
+				Restore: restoreHooks(g.loader()),
 				Fetch: func(ctx context.Context, now time.Time) fleet.Snapshot {
 					return fleet.Fetch(ctx, contexts, list, fleet.Options{Timeout: timeout}, now)
 				},
@@ -71,4 +75,38 @@ func fleetContexts(g *globalOptions) ([]string, error) {
 		return nil, fmt.Errorf("no contexts in kubeconfig")
 	}
 	return out, nil
+}
+
+// restoreHooks connects the TUI's restore screen to the core.
+func restoreHooks(l kube.Loader) *tui.RestoreConfig {
+	return &tui.RestoreConfig{
+		Backups: func(ctx context.Context, kc, ns, name string) ([]backup.Summary, error) {
+			c, err := l.Connect(kc)
+			if err != nil {
+				return nil, err
+			}
+			return backup.List(ctx, c.Client, backup.ListOptions{Namespace: ns, Cluster: name})
+		},
+		Plan: func(ctx context.Context, kc string, req restore.Request) (*restore.Plan, error) {
+			c, err := l.Connect(kc)
+			if err != nil {
+				return nil, err
+			}
+			p, err := restore.Build(ctx, c.Client, req, time.Now())
+			if err != nil {
+				return nil, err
+			}
+			if err := restore.Create(ctx, c.Client, p, true); err != nil {
+				return nil, fmt.Errorf("the API server rejected the plan: %w", err)
+			}
+			return p, nil
+		},
+		Create: func(ctx context.Context, kc string, p *restore.Plan) error {
+			c, err := l.Connect(kc)
+			if err != nil {
+				return err
+			}
+			return restore.Create(ctx, c.Client, p, false)
+		},
+	}
 }
