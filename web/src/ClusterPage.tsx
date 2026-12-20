@@ -8,6 +8,8 @@ import {
   type Database,
   type Plan,
   type Role,
+  type Schedule,
+  headline,
 } from './api'
 import {
   BackupForm,
@@ -20,12 +22,13 @@ import {
   ScaleForm,
   SwitchoverForm,
 } from './Operations'
+import { BackupHealthCard, ScheduleForm, SchedulesCard } from './Schedules'
 import { DatabaseCreateForm, DatabaseDropForm, RestoreForm, RoleCreateForm, RoleDropForm } from './Forms'
 import { ago, when } from './format'
 import { useLoad } from './hooks'
 import { PlanDialog } from './PlanDialog'
 import { href } from './router'
-import { ActionButton, Alert, Empty, HealthBadge, Modal, Spinner, Status } from './ui'
+import { ActionButton, Alert, BackupBadge, Empty, HealthBadge, Modal, Spinner, Status } from './ui'
 
 const REFRESH_MS = 15000
 
@@ -51,6 +54,8 @@ type Dialog =
   | { kind: 'fence'; target?: string }
   | { kind: 'restart'; target?: string }
   | { kind: 'replica' }
+  | { kind: 'scheduleCreate' }
+  | { kind: 'scheduleEdit'; schedule: Schedule }
 
 export function ClusterPage({ context, namespace, name, tab }: { context: string; namespace: string; name: string; tab: string }) {
   const base = clusterPath(context, namespace, name)
@@ -153,9 +158,21 @@ export function ClusterPage({ context, namespace, name, tab }: { context: string
           onRestart={(target) => setDialog({ kind: 'restart', target })}
           onFence={(target) => setDialog({ kind: 'fence', target })}
           onCredentials={() => setDialog({ kind: 'credentials' })}
+          onBackups={() => go('backups')}
         />
       )}
       {d && tab === 'logs' && <Logs base={base} cluster={d} access={a} />}
+      {d && tab === 'backups' && d.backupHealth && <BackupHealthCard h={d.backupHealth} />}
+      {d && tab === 'backups' && d.backupHealth && (
+        <SchedulesCard
+          base={base}
+          h={d.backupHealth}
+          access={a}
+          onCreate={() => setDialog({ kind: 'scheduleCreate' })}
+          onEdit={(schedule) => setDialog({ kind: 'scheduleEdit', schedule })}
+          onPlanned={planned}
+        />
+      )}
       {d && tab === 'backups' && (
         <Backups
           base={base}
@@ -222,6 +239,16 @@ export function ClusterPage({ context, namespace, name, tab }: { context: string
           <BackupForm base={base} onPlanned={planned} />
         </Modal>
       )}
+      {dialog?.kind === 'scheduleCreate' && d?.backupHealth && (
+        <Modal title={`Schedule backups of ${name}`} onClose={() => setDialog(undefined)} wide>
+          <ScheduleForm base={base} cluster={name} h={d.backupHealth} onPlanned={planned} />
+        </Modal>
+      )}
+      {dialog?.kind === 'scheduleEdit' && d?.backupHealth && (
+        <Modal title={`Edit schedule ${dialog.schedule.name}`} onClose={() => setDialog(undefined)} wide>
+          <ScheduleForm base={base} cluster={name} h={d.backupHealth} edit={dialog.schedule} onPlanned={planned} />
+        </Modal>
+      )}
       {dialog?.kind === 'switchover' && d && (
         <Modal title={`Switch over ${name}`} onClose={() => setDialog(undefined)}>
           <SwitchoverForm base={base} cluster={d} initial={dialog.target} onPlanned={planned} />
@@ -278,6 +305,7 @@ function Overview({
   onRestart,
   onFence,
   onCredentials,
+  onBackups,
 }: {
   d: ClusterDetail
   access?: Access
@@ -285,7 +313,9 @@ function Overview({
   onRestart: (target: string) => void
   onFence: (target: string) => void
   onCredentials: () => void
+  onBackups: () => void
 }) {
+  const bh = d.backupHealth
   const fqdn = (svc: string) => `${svc}.${d.namespace}.svc`
   return (
     <>
@@ -296,6 +326,7 @@ function Overview({
         <Stat label="Timeline" value={d.timeline ? String(d.timeline) : '–'} />
         <Stat label="Storage" value={[d.storageSize, d.storageClass].filter(Boolean).join(' · ') || '–'} />
         <Stat label="Last backup" value={d.lastBackup ? `${ago(d.lastBackup)} ago` : 'never'} title={when(d.lastBackup)} warn={!d.lastBackup} />
+        <Stat label="Backup health" value={bh ? bh.level : '–'} title={bh ? headline(bh) : undefined} warn={!!bh && bh.level !== 'ok'} />
         <Stat label="Restorable from" value={d.firstRecoverability ? when(d.firstRecoverability) : '–'} />
         <Stat label="Age" value={ago(d.created)} title={when(d.created)} />
       </div>
@@ -326,7 +357,15 @@ function Overview({
               : `Primary cluster of a distributed topology${d.topology.demotionToken ? ' (a demotion token is present)' : ''}.`}
         </Alert>
       )}
-      {d.lastFailedBackup && (!d.lastBackup || Date.parse(d.lastFailedBackup) > Date.parse(d.lastBackup)) && (
+      {bh && bh.level !== 'ok' && (
+        <Alert kind={bh.level === 'critical' ? 'error' : 'warn'}>
+          <BackupBadge health={bh} /> {headline(bh)}{' '}
+          <button type="button" className="link" onClick={onBackups}>
+            Backup details
+          </button>
+        </Alert>
+      )}
+      {!bh && d.lastFailedBackup && (!d.lastBackup || Date.parse(d.lastFailedBackup) > Date.parse(d.lastBackup)) && (
         <Alert kind="warn">The last backup failed at {when(d.lastFailedBackup)}.</Alert>
       )}
 

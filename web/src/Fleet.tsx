@@ -3,22 +3,24 @@ import { api, type ClusterSummary, type Fleet as FleetData, type Health } from '
 import { ago, shortImage, when } from './format'
 import { useLoad } from './hooks'
 import { href } from './router'
-import { Alert, Empty, HealthBadge, Spinner } from './ui'
+import { Alert, BackupBadge, Empty, HealthBadge, Spinner } from './ui'
 
 const REFRESH_MS = 15000
 // CNPG's phase text for a healthy cluster; not worth repeating under Degraded.
 const HEALTHY_PHASE = 'Cluster in healthy state'
 const HEALTHS: Health[] = ['Healthy', 'Working', 'Degraded', 'Unknown']
 
-type SortKey = 'context' | 'namespace' | 'name' | 'health' | 'instances' | 'lastBackup' | 'created'
+type SortKey = 'context' | 'namespace' | 'name' | 'health' | 'instances' | 'lastBackup' | 'backups' | 'created'
 
 const healthRank: Record<string, number> = { Degraded: 0, Unknown: 1, Working: 2, Healthy: 3 }
+const backupRank: Record<string, number> = { critical: 0, warning: 1, ok: 2 }
+const backupIssue = (c: ClusterSummary) => !!c.backupHealth && c.backupHealth.level !== 'ok'
 
 export function Fleet({ contexts }: { contexts: string[] }) {
   const [selected, setSelected] = useState<string[]>([])
   const [auto, setAuto] = useState(true)
   const [query, setQuery] = useState('')
-  const [health, setHealth] = useState<Health | ''>('')
+  const [health, setHealth] = useState<Health | 'backups' | ''>('')
   const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: 'health', desc: false })
 
   const qs = selected.map((c) => `context=${encodeURIComponent(c)}`).join('&')
@@ -26,19 +28,23 @@ export function Fleet({ contexts }: { contexts: string[] }) {
 
   const all = useMemo(() => fleet.data?.results.flatMap((r) => r.clusters) ?? [], [fleet.data])
   const failed = fleet.data?.results.filter((r) => r.error) ?? []
+  const backupIssues = all.filter(backupIssue).length
+  const backupCritical = all.filter((c) => c.backupHealth?.level === 'critical').length
   const multi = (fleet.data?.results.length ?? 0) > 1
 
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase()
     const out = all.filter(
       (c) =>
-        (!health || c.health === health) &&
+        (!health || c.health === health || (health === 'backups' && backupIssue(c))) &&
         (!q || [c.context, c.namespace, c.name, c.primary, c.image, c.phase].some((v) => v.toLowerCase().includes(q))),
     )
     const val = (c: ClusterSummary): string | number => {
       switch (sort.key) {
         case 'health':
-          return healthRank[c.health] ?? 9
+          return (healthRank[c.health] ?? 9) * 10 + (backupRank[c.backupHealth?.level ?? ''] ?? 3)
+        case 'backups':
+          return backupRank[c.backupHealth?.level ?? ''] ?? 3
         case 'instances':
           return c.readyInstances - c.instances
         case 'lastBackup':
@@ -125,6 +131,17 @@ export function Fleet({ contexts }: { contexts: string[] }) {
             <span className="tile-l">{h}</span>
           </button>
         ))}
+        {backupIssues > 0 && (
+          <button
+            type="button"
+            className={`tile tile-backup ${health === 'backups' ? 'tile-on' : ''}`}
+            onClick={() => setHealth(health === 'backups' ? '' : 'backups')}
+            title="Clusters whose backups are stale, failing or not scheduled"
+          >
+            <span className="tile-n">{backupIssues}</span>
+            <span className="tile-l">Backup warnings{backupCritical > 0 ? ` (${backupCritical} critical)` : ''}</span>
+          </button>
+        )}
       </div>
 
       {fleet.error && <Alert>Could not refresh: {fleet.error}</Alert>}
@@ -173,6 +190,7 @@ export function Fleet({ contexts }: { contexts: string[] }) {
                 <th>Primary</th>
                 <th>Image</th>
                 {th('lastBackup', 'Last backup')}
+                {th('backups', 'Backups')}
                 {th('created', 'Age')}
               </tr>
             </thead>
@@ -200,6 +218,9 @@ export function Fleet({ contexts }: { contexts: string[] }) {
                       {shortImage(c.image)}
                     </td>
                     <td title={when(c.lastBackup)}>{c.lastBackup ? ago(c.lastBackup) + ' ago' : <span className="muted">never</span>}</td>
+                    <td>
+                      <BackupBadge health={c.backupHealth} />
+                    </td>
                     <td>{ago(c.created)}</td>
                   </tr>
                 )

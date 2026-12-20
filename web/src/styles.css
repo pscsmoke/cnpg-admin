@@ -103,6 +103,9 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
 .health-degraded { background: var(--bad-bg); color: var(--bad); }
 .health-working { background: var(--info-bg); color: var(--work); }
 .health-unknown { background: var(--surface-2); color: var(--muted); }
+.backup-ok { background: var(--ok-bg); color: var(--ok); }
+.backup-warning { background: var(--warn-bg); color: var(--warn); }
+.backup-critical { background: var(--bad-bg); color: var(--bad); }
 .pill { font-size: 12px; padding: 1px 7px; border-radius: 4px; background: var(--surface-2); color: var(--muted); }
 .pill-ok { background: var(--ok-bg); color: var(--ok); }
 .pill-bad { background: var(--bad-bg); color: var(--bad); }
@@ -127,6 +130,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
 .tile-working { border-top-color: var(--work); }
 .tile-degraded { border-top-color: var(--bad); }
 .tile-unknown { border-top-color: var(--muted); }
+.tile-backup { border-top-color: var(--warn); }
 
 .filter input { width: 100%; max-width: 480px; margin-bottom: 12px; }
 
@@ -230,3 +234,10 @@ details.more[open] { display: flex; flex-direction: column; gap: 12px; }
 .log-warn { color: var(--warn); }
 .cred-row { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
 .cred-row span { word-break: break-all; }
+
+.findings { margin: 0; padding: 0; list-style: none; }
+.findings li { padding: 4px 0; display: flex; gap: 8px; align-items: baseline; }
+.findings .finding-ok { color: var(--muted); }
+.presets { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.link { background: none; border: 0; padding: 0; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
+.findings .badge { white-space: nowrap; flex: none; }

@@ -14,6 +14,65 @@ export interface ClusterSummary {
   image: string
   lastBackup?: string
   created: string
+  backupHealth?: BackupHealth
+}
+
+export type BackupLevel = 'ok' | 'warning' | 'critical'
+
+export interface BackupMethod {
+  method: string
+  plugin?: string
+}
+
+export interface Schedule {
+  namespace: string
+  name: string
+  cluster: string
+  schedule: string
+  method: string
+  plugin?: string
+  target?: string
+  online?: boolean
+  immediate: boolean
+  suspended: boolean
+  backupOwnerReference: string
+  lastSchedule?: string
+  nextSchedule?: string
+  error?: string
+  intervalSeconds: number
+}
+
+export interface BackupHealth {
+  level: BackupLevel
+  methods: BackupMethod[]
+  lastSuccessful?: string
+  lastSuccessfulName?: string
+  lastFailed?: string
+  lastFailedName?: string
+  lastFailedError?: string
+  running?: string
+  firstRecoverability?: string
+  wal: { state: 'ok' | 'failing' | 'starting' | 'off'; message?: string; since?: string }
+  retention?: string
+  objectStore?: { name: string; serverName: string; retention?: string; error?: string }
+  schedules: Schedule[]
+  activeSchedules: number
+  nextRun?: string
+  maxAgeSeconds: number
+  issues: { level: BackupLevel; text: string }[]
+}
+
+export function methodText(m: { method: string; plugin?: string }): string {
+  return m.plugin ? `${m.method} (${m.plugin})` : m.method
+}
+
+// headline is the most important finding, as in the Go Health.Headline.
+export function headline(h: BackupHealth): string {
+  for (const l of ['critical', 'warning'] as const) {
+    const i = h.issues.find((x) => x.level === l)
+    if (i) return i.text
+  }
+  return 'Backups look healthy'
 }
 
 export interface FleetResult {
@@ -87,6 +146,7 @@ export interface ClusterDetail extends ClusterSummary {
   fencedError?: string
   events: KubeEvent[]
   eventsError?: string
+  backupHealth?: BackupHealth
 }
 
 export interface Backup {
