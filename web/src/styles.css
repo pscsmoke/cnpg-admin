@@ -255,3 +255,6 @@ details.more[open] { display: flex; flex-direction: column; gap: 12px; }
 .class-picks { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 4px 0 8px; }
 .chain-ok { color: var(--ok); font-weight: 600; }
 .chain-bad { color: var(--bad); font-weight: 600; }
+.card-head > div:first-child { flex: 1 1 auto; min-width: 0; }
+.card-head > .field { flex: 0 0 auto; }
+.table td.wrap { white-space: normal; min-width: 280px; }

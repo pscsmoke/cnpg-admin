@@ -43,7 +43,7 @@ func emitEvent(ctx context.Context, clients *kube.Clients, rec Record) error {
 	if rec.Result == Failed {
 		typ = corev1.EventTypeWarning
 	}
-	note := fmt.Sprintf("%s by %s via cnpg-admin %s: %s", rec.Result, rec.Actor, rec.Interface, rec.Title)
+	note := fmt.Sprintf("%s: %s by %s via cnpg-admin %s", rec.Title, rec.Result, rec.Actor, rec.Interface)
 	if rec.Error != "" {
 		note += ": " + rec.Error
 	}
@@ -52,8 +52,8 @@ func emitEvent(ctx context.Context, clients *kube.Clients, rec Record) error {
 	}
 	ev := &eventsv1.Event{
 		ObjectMeta: metav1.ObjectMeta{
-			GenerateName: rec.Cluster + ".cnpg-admin-",
-			Namespace:    rec.Namespace,
+			Name:      eventName(rec),
+			Namespace: rec.Namespace,
 			Labels: map[string]string{
 				ManagedBy:   Controller,
 				actionLabel: labelValue(rec.Action),
@@ -72,6 +72,15 @@ func emitEvent(ctx context.Context, clients *kube.Clients, rec Record) error {
 	}
 	_, err := clients.Kubernetes.EventsV1().Events(rec.Namespace).Create(ctx, ev, metav1.CreateOptions{})
 	return err
+}
+
+// eventName is unique per record, so a retried write cannot duplicate it.
+func eventName(rec Record) string {
+	n := rec.Cluster
+	if len(n) > 200 {
+		n = n[:200]
+	}
+	return n + ".cnpg-admin-" + rec.ID
 }
 
 // labelValue keeps an action within label value rules.
