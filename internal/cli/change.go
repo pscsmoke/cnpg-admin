@@ -93,6 +93,9 @@ func runChange(cmd *cobra.Command, g *globalOptions, namespace string, fl change
 		if plan.Destructive && strings.HasPrefix(plan.Title, "Drop") {
 			verb = "drop it"
 		}
+		if plan.Destructive && strings.HasPrefix(plan.Title, "Delete") {
+			verb = "delete it"
+		}
 		fmt.Fprintf(errOut, "Type %q to %s: ", plan.Confirm, verb)
 		line, _ := bufio.NewReader(cmd.InOrStdin()).ReadString('\n')
 		if strings.TrimSpace(line) != plan.Confirm {

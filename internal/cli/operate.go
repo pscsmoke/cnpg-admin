@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"sort"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -139,9 +141,10 @@ The API server checks the change first (dry run).`,
 
 func newLogsCommand(g *globalOptions) *cobra.Command {
 	var (
-		req       podlog.Request
-		namespace string
-		raw       bool
+		req          podlog.Request
+		namespace    string
+		raw          bool
+		allInstances bool
 	)
 	cmd := &cobra.Command{
 		Use:   "logs CLUSTER",
@@ -149,10 +152,15 @@ func newLogsCommand(g *globalOptions) *cobra.Command {
 		Long: `Print one instance's log. CNPG writes JSON; by default each line is shown
 as time, level, logger and message, with PostgreSQL's own records as
 severity, user@database and message. --raw prints the JSON as written.
-Needs "get" on pods/log in the namespace.`,
+
+--all-instances (-a) reads every instance at once: each line starts with its
+pod, and without -f the lines are merged in time order (--tail is per
+instance). Needs "get" on pods/log in the namespace.`,
 		Example: `  cnpg-admin cluster logs pg-main -n db
   cnpg-admin cluster logs pg-main --instance pg-main-2 --tail 50 -f
-  cnpg-admin cluster logs pg-main --since 1h --raw | jq .`,
+  cnpg-admin cluster logs pg-main --since 1h --raw | jq .
+  cnpg-admin cluster logs pg-main -a --since 10m
+  cnpg-admin cluster logs pg-main -a -f`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			kc, err := singleContext(g, cmd.CommandPath())
@@ -164,6 +172,12 @@ Needs "get" on pods/log in the namespace.`,
 				return err
 			}
 			req.Namespace, req.Cluster = ns, args[0]
+			if allInstances {
+				if req.Instance != "" {
+					return fmt.Errorf("pass --instance or --all-instances, not both")
+				}
+				return allLogs(cmd, clients, req, raw)
+			}
 			rc, pod, err := podlog.Open(cmd.Context(), clients.Kubernetes, clients.Client, req)
 			if err != nil {
 				return err
@@ -186,6 +200,7 @@ Needs "get" on pods/log in the namespace.`,
 	f.BoolVarP(&req.Follow, "follow", "f", false, "keep printing new lines")
 	f.BoolVarP(&req.Previous, "previous", "p", false, "the log of the container's previous run, after a restart")
 	f.BoolVar(&raw, "raw", false, "print the JSON lines as written")
+	f.BoolVarP(&allInstances, "all-instances", "a", false, "every instance, merged by time (each line starts with its pod)")
 	return cmd
 }
 
@@ -270,4 +285,46 @@ The password is masked unless you pass --reveal. Reading the Secret needs
 	f.BoolVar(&superuser, "superuser", false, "the postgres superuser's credentials (same as --user superuser)")
 	f.BoolVar(&reveal, "reveal", false, "show the password instead of masking it")
 	return cmd
+}
+
+// allLogs prints every instance's log: merged by time, or as lines arrive
+// with -f.
+func allLogs(cmd *cobra.Command, clients *kube.Clients, req podlog.Request, raw bool) error {
+	out := cmd.OutOrStdout()
+	print := func(l podlog.Line) {
+		text := l.String()
+		if raw {
+			text = l.Raw
+		}
+		fmt.Fprintf(out, "%s | %s\n", l.Pod, text)
+	}
+	ctx := cmd.Context()
+	if !req.Follow {
+		res, err := podlog.ReadAll(ctx, clients.Kubernetes, clients.Client, req, time.Now())
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(cmd.ErrOrStderr(), "Logs of %s/%s, instances %s, context %s\n", req.Namespace, req.Cluster, strings.Join(res.Instances, ", "), clients.Context)
+		failed := make([]string, 0, len(res.Errors))
+		for pod := range res.Errors {
+			failed = append(failed, pod)
+		}
+		sort.Strings(failed)
+		for _, pod := range failed {
+			fmt.Fprintf(cmd.ErrOrStderr(), "warning: %s: %s\n", pod, res.Errors[pod])
+		}
+		for _, l := range res.Lines {
+			print(l)
+		}
+		return nil
+	}
+	pods, err := podlog.Instances(ctx, clients.Client, req.Namespace, req.Cluster)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(cmd.ErrOrStderr(), "Following %s/%s, instances %s, context %s\n", req.Namespace, req.Cluster, strings.Join(pods, ", "), clients.Context)
+	podlog.Follow(ctx, clients.Kubernetes, clients.Client, req, pods, print, func(pod string, err error) {
+		fmt.Fprintf(cmd.ErrOrStderr(), "warning: %s: %v\n", pod, err)
+	})
+	return nil
 }
