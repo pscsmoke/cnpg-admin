@@ -90,7 +90,7 @@ func runChange(cmd *cobra.Command, g *globalOptions, namespace string, fl change
 	}
 	if plan.Confirm != "" && !fl.yes {
 		verb := "go ahead"
-		if plan.Destructive {
+		if plan.Destructive && strings.HasPrefix(plan.Title, "Drop") {
 			verb = "drop it"
 		}
 		fmt.Fprintf(errOut, "Type %q to %s: ", plan.Confirm, verb)
@@ -107,7 +107,12 @@ func runChange(cmd *cobra.Command, g *globalOptions, namespace string, fl change
 }
 
 func followUp(cmd *cobra.Command, ns string) string {
-	return fmt.Sprintf("cnpg-admin %s list -n %s", cmd.Parent().Name(), ns)
+	// The top-level group (cluster, backup, database, role) has the list.
+	group := cmd.Parent()
+	for group.HasParent() && group.Parent().HasParent() {
+		group = group.Parent()
+	}
+	return fmt.Sprintf("cnpg-admin %s list -n %s", group.Name(), ns)
 }
 
 func writeChange(w io.Writer, kubeContext string, p *change.Plan, dryRun bool) {

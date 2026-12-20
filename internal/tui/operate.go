@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -20,7 +21,8 @@ import (
 )
 
 // OperateConfig turns on the operations screen (key O): back up now,
-// switchover, scale, instance logs and credentials. The functions reach the
+// switchover, scale, hibernation, fencing, restarts, replica cluster
+// promotion, instance logs and credentials. The functions reach the
 // core; the screen collects input and shows plans, as the other screens do.
 type OperateConfig struct {
 	// Detail reads one cluster with its instances.
@@ -43,6 +45,7 @@ type opsStage int
 const (
 	oMain opsStage = iota
 	oScale
+	oReplica
 	oPlanning
 	oReview
 	oApplying
@@ -86,10 +89,14 @@ type opsScreen struct {
 	cursor  int // over detail.Instances
 
 	instances textinput.Model // scale target
-	confirm   textinput.Model
-	plan      *change.Plan
-	err       error
-	flash     string
+	// replica cluster promotion (token) or demotion (target cluster)
+	replicaIn    textinput.Model
+	demote       bool
+	withoutToken bool
+	confirm      textinput.Model
+	plan         *change.Plan
+	err          error
+	flash        string
 
 	// logs
 	gen      int // drops answers for a log or secret no longer shown
@@ -213,6 +220,8 @@ func (m Model) operateKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.opsReviewKeys(msg)
 	case oScale:
 		return m.scaleKeys(msg)
+	case oReplica:
+		return m.replicaKeys(msg)
 	case oLogs:
 		return m.logsKeys(msg)
 	case oCreds:
@@ -258,6 +267,61 @@ func (m Model) operateKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		o.instances.SetValue(strconv.Itoa(o.src.Instances))
 		o.instances.CursorEnd()
 		return m, o.instances.Focus()
+	case "h":
+		if o.detail == nil {
+			return m, nil
+		}
+		s, on := o.src, o.detail.Hibernation != "on"
+		return m.opsPlan(func(ctx context.Context, c client.Reader) (*change.Plan, error) {
+			return cluster.PlanHibernate(ctx, c, cluster.HibernateRequest{Namespace: s.Namespace, Cluster: s.Name, On: on})
+		})
+	case "f", "F":
+		if o.detail == nil {
+			return m, nil
+		}
+		target, on := o.selectedInstance(), true
+		if k == "F" {
+			target = cluster.FenceAll
+			on = !slices.Contains(o.detail.Fenced, cluster.FenceAll)
+		} else if o.cursor < len(o.detail.Instances) {
+			on = !o.detail.Instances[o.cursor].Fenced
+		}
+		if target == "" {
+			return m, nil
+		}
+		s := o.src
+		return m.opsPlan(func(ctx context.Context, c client.Reader) (*change.Plan, error) {
+			return cluster.PlanFence(ctx, c, cluster.FenceRequest{Namespace: s.Namespace, Cluster: s.Name, Instance: target, On: on})
+		})
+	case "x", "X":
+		target := ""
+		if k == "x" {
+			if target = o.selectedInstance(); target == "" {
+				return m, nil
+			}
+		}
+		s := o.src
+		now := m.cfg.Now()
+		return m.opsPlan(func(ctx context.Context, c client.Reader) (*change.Plan, error) {
+			return cluster.PlanRestart(ctx, c, cluster.RestartRequest{Namespace: s.Namespace, Cluster: s.Name, Instance: target}, now)
+		})
+	case "p":
+		if o.detail == nil {
+			return m, nil
+		}
+		t := o.detail.Topology
+		if !t.Replica && !t.Distributed {
+			o.flash, o.err = "", fmt.Errorf("%s is not part of a replica cluster setup, so there is nothing to promote or demote", o.src.Name)
+			return m, nil
+		}
+		o.flash, o.err = "", nil
+		o.stage, o.demote, o.withoutToken = oReplica, !t.Replica, false
+		if o.demote {
+			o.replicaIn = newInput(253, "cluster to make the primary")
+		} else {
+			o.replicaIn = newInput(4096, "empty: read it from "+t.Primary+" in this namespace")
+		}
+		return m, o.replicaIn.Focus()
 	case "l", "enter":
 		if m.cfg.Operate.Logs == nil {
 			return m, nil
@@ -317,6 +381,37 @@ func (m Model) scaleKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 	var cmd tea.Cmd
 	o.instances, cmd = o.instances.Update(msg)
+	return m, cmd
+}
+
+func (m Model) replicaKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	o := &m.os
+	switch msg.String() {
+	case "esc":
+		o.stage, o.err = oMain, nil
+		return m, nil
+	case "tab":
+		if !o.demote {
+			o.withoutToken = !o.withoutToken
+		}
+		return m, nil
+	case "enter":
+		s, v := o.src, strings.TrimSpace(o.replicaIn.Value())
+		if o.demote {
+			return m.opsPlan(func(ctx context.Context, c client.Reader) (*change.Plan, error) {
+				return cluster.PlanDemote(ctx, c, cluster.DemoteRequest{Namespace: s.Namespace, Cluster: s.Name, To: v})
+			})
+		}
+		req := cluster.PromoteRequest{Namespace: s.Namespace, Cluster: s.Name, Token: v, WithoutToken: o.withoutToken}
+		if o.withoutToken {
+			req.Token = ""
+		}
+		return m.opsPlan(func(ctx context.Context, c client.Reader) (*change.Plan, error) {
+			return cluster.PlanPromote(ctx, c, req)
+		})
+	}
+	var cmd tea.Cmd
+	o.replicaIn, cmd = o.replicaIn.Update(msg)
 	return m, cmd
 }
 
@@ -528,6 +623,25 @@ func (m Model) operateView() string {
 		b.WriteString(row("Switching to", d.TargetPrimary))
 	}
 	b.WriteString(row("Backups", d.Backup))
+	switch {
+	case d.Hibernated:
+		b.WriteString(row("Hibernation", errStyle.Render("hibernated")+dimStyle.Render(" · h to wake up")))
+	case d.Hibernation == "on":
+		b.WriteString(row("Hibernation", errStyle.Render("hibernating…")))
+	}
+	if len(d.Fenced) > 0 {
+		f := strings.Join(d.Fenced, ", ")
+		if slices.Contains(d.Fenced, cluster.FenceAll) {
+			f = "every instance"
+		}
+		b.WriteString(row("Fenced", errStyle.Render(f)))
+	}
+	if d.FencedError != "" {
+		b.WriteString(row("Fenced", errStyle.Render(d.FencedError)))
+	}
+	if t := d.Topology; t.Replica || t.Distributed {
+		b.WriteString(row("Replica setup", replicaWords(t)))
+	}
 	b.WriteString("\n" + headStyle.Render("Instances") + "\n")
 	if len(d.Instances) == 0 {
 		b.WriteString(dimStyle.Render("  none reported yet") + "\n")
@@ -538,7 +652,11 @@ func (m Model) operateView() string {
 		if in.Timeline > 0 {
 			tl = "TL " + strconv.Itoa(in.Timeline)
 		}
-		cells := []string{in.Name, in.Role, in.Status, tl, orDash(in.IP)}
+		status := in.Status
+		if in.Fenced {
+			status = "fenced"
+		}
+		cells := []string{in.Name, in.Role, status, tl, orDash(in.IP)}
 		out := make([]string, len(cells))
 		for j, c := range cells {
 			c = ansi.Truncate(c, w[j], "…")
@@ -551,10 +669,40 @@ func (m Model) operateView() string {
 			b.WriteString("  " + l + "\n")
 		}
 	}
+	if o.stage == oReplica {
+		b.WriteString("\n")
+		switch {
+		case o.demote:
+			b.WriteString(headStyle.Render("Demote to a replica of ") + o.replicaIn.View() + dimStyle.Render("  enter to check"))
+		case o.withoutToken:
+			b.WriteString(headStyle.Render("Promote without a token ") + errStyle.Render("(failover: the former primary cluster must be rebuilt)") + dimStyle.Render("  enter to check · tab to use a token"))
+		default:
+			b.WriteString(headStyle.Render("Promotion token ") + o.replicaIn.View() + dimStyle.Render("  enter to check · tab to promote without a token"))
+		}
+	}
 	if o.stage == oScale {
 		b.WriteString("\n" + headStyle.Render("Scale to ") + o.instances.View() + dimStyle.Render(fmt.Sprintf("  instances (now %d) · +/- or type, enter to check", s.Instances)))
 	}
 	return strings.TrimRight(b.String(), "\n")
+}
+
+func replicaWords(t cluster.Topology) string {
+	switch {
+	case !t.Distributed:
+		return "standalone replica cluster of " + orDash(t.Source) + dimStyle.Render(" · p to promote")
+	case t.Replica:
+		s := "replica cluster; primary cluster is " + t.Primary
+		if t.Source != "" && t.Source != t.Primary {
+			s += ", replicating from " + t.Source
+		}
+		return s + dimStyle.Render(" · p to promote")
+	default:
+		s := "primary cluster of a distributed topology"
+		if t.DemotionToken != "" {
+			s += " (demotion token present)"
+		}
+		return s + dimStyle.Render(" · p to demote")
+	}
 }
 
 func (m Model) opsChangeView() string {
@@ -662,9 +810,12 @@ func (m Model) operateFooter() string {
 	var keys string
 	switch m.os.stage {
 	case oMain:
-		keys = "↑/↓ instance · b back up now · w switch over to instance · i scale · l logs · c credentials · r reload · esc back"
+		return dimStyle.Render(ansi.Truncate("↑/↓ instance · b back up now · w switch over · i scale · l logs · c credentials · r reload · esc back", m.width, "…")) + "\n" +
+			dimStyle.Render(ansi.Truncate("x restart instance · X restart cluster · f fence/unfence instance · F fence/unfence all · h hibernate/wake · p promote/demote cluster", m.width, "…"))
 	case oScale:
 		keys = "+/- or type · enter check · esc cancel"
+	case oReplica:
+		keys = "type or paste · enter check · tab token/no token · esc cancel"
 	case oReview:
 		if m.os.plan != nil && m.os.plan.Confirm != "" {
 			keys = "type the name, enter to apply · esc cancel"

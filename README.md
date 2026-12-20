@@ -148,6 +148,38 @@ In the TUI, select a cluster and press `O`: `b` back up now, `w` switch over
 to the instance under the cursor, `i` scale, `l` logs (`tab` next instance,
 `f` follow), `c` credentials (`v` show password, `s` superuser).
 
+### Hibernation, fencing, restarts and replica clusters
+
+```sh
+cnpg-admin cluster hibernate orders -n db                  # stop every pod, keep the volumes
+cnpg-admin cluster wake orders -n db
+cnpg-admin cluster fence orders orders-3 -n db             # stop PostgreSQL, keep the pod (or --all)
+cnpg-admin cluster unfence orders orders-3 -n db
+cnpg-admin cluster restart orders -n db                    # rolling restart
+cnpg-admin cluster restart orders orders-2 -n db           # one instance
+cnpg-admin cluster replica demote orders-east --to orders-west -n db
+cnpg-admin cluster replica promote orders-west -n db       # uses orders-east's demotion token
+cnpg-admin cluster replica promote orders-dr --without-token -n db   # disaster recovery
+```
+
+These make the same changes as `kubectl cnpg hibernate`, `fencing`, `restart`
+and the replica cluster procedure: the `cnpg.io/hibernation` and
+`cnpg.io/fencedInstances` annotations, `kubectl.kubernetes.io/restartedAt` for
+a rolling restart, the in-place restart phase for the primary, a pod delete
+for a replica (only that pod, not one recreated since), and
+`spec.replica.primary` plus `promotionToken` for a promotion. The promotion
+reads the former primary cluster's `status.demotionToken` itself when it is in
+the same namespace; otherwise pass `--token` or `--token-file`. Without a
+token it is a failover and the plan says so. A standalone replica cluster
+(`spec.replica.enabled`) is promoted by turning `enabled` off, which detaches
+it for good. Everything but waking up and unfencing asks you to type the
+cluster or instance name.
+
+In the TUI ops screen: `x`/`X` restart instance/cluster, `f`/`F` fence or
+unfence the instance/all, `h` hibernate or wake, `p` promote or demote the
+cluster. In the web dashboard: Restart…, Fence…, Hibernate… and Promote/Demote
+cluster… on the cluster page, and per-instance Restart… and Fence… buttons.
+
 ### Fleet view (TUI)
 
 ```sh

@@ -78,7 +78,9 @@ p { margin: 0 0 10px; }
 .page { max-width: 1320px; margin: 0 auto; padding: 20px 24px 60px; }
 .page.narrow { max-width: 640px; }
 .page-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 16px; }
-.toolbar { display: flex; gap: 10px; align-items: center; }
+.toolbar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+.row-actions { white-space: nowrap; }
+.row-actions .btn + .btn { margin-left: 6px; }
 .crumbs { font-size: 12.5px; margin-bottom: 8px; display: flex; gap: 6px; color: var(--muted); }
 
 .btn {

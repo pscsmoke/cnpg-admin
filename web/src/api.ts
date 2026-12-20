@@ -35,6 +35,17 @@ export interface Instance {
   status: string
   timeline?: number
   ip?: string
+  fenced?: boolean
+}
+
+export interface Topology {
+  replica: boolean
+  distributed: boolean
+  self?: string
+  primary?: string
+  source?: string
+  demotionToken?: string
+  externalClusters?: string[]
 }
 
 export interface Condition {
@@ -69,6 +80,11 @@ export interface ClusterDetail extends ClusterSummary {
   services: { rw: string; ro: string; r: string }
   appSecret?: string
   replicaCluster: boolean
+  topology: Topology
+  hibernation?: string
+  hibernated: boolean
+  fenced: string[]
+  fencedError?: string
   events: KubeEvent[]
   eventsError?: string
 }

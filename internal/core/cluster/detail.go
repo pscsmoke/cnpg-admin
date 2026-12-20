@@ -20,6 +20,8 @@ type Instance struct {
 	Status   string `json:"status"` // healthy, replicating, failed or unknown
 	Timeline int    `json:"timeline,omitempty"`
 	IP       string `json:"ip,omitempty"`
+	// Fenced is true when PostgreSQL in it is stopped by fencing.
+	Fenced bool `json:"fenced,omitempty"`
 }
 
 // Condition is a status condition on the Cluster.
@@ -61,7 +63,17 @@ type Detail struct {
 	Services  Services `json:"services"`
 	AppSecret string   `json:"appSecret,omitempty"`
 	Replica   bool     `json:"replicaCluster"`
-	Events    []Event  `json:"events"`
+	// Topology is how the cluster takes part in replica clusters.
+	Topology Topology `json:"topology"`
+	// Hibernation is the cnpg.io/hibernation annotation ("on", "off" or
+	// empty); Hibernated is true once the operator reports it hibernated.
+	Hibernation string `json:"hibernation,omitempty"`
+	Hibernated  bool   `json:"hibernated"`
+	// Fenced lists the fenced instances, "*" for all.
+	Fenced []string `json:"fenced"`
+	// FencedError is set when the fencing annotation cannot be read.
+	FencedError string  `json:"fencedError,omitempty"`
+	Events      []Event `json:"events"`
 	// EventsError is set when events could not be read; the rest still shows.
 	EventsError string `json:"eventsError,omitempty"`
 }
@@ -104,9 +116,11 @@ func Describe(cl *cnpgv1.Cluster, kubeContext string, now time.Time) *Detail {
 			ReadOnly:  cl.Name + "-ro",
 			Read:      cl.Name + "-r",
 		},
-		Replica:    s.ReplicaCluster != nil && s.ReplicaCluster.Enabled != nil && *s.ReplicaCluster.Enabled,
-		Conditions: []Condition{},
-		Events:     []Event{},
+		Topology:    TopologyOf(cl),
+		Hibernation: cl.Annotations[HibernationAnnotation],
+		Fenced:      []string{},
+		Conditions:  []Condition{},
+		Events:      []Event{},
 	}
 	if st.WriteService != "" {
 		d.Services.ReadWrite = st.WriteService
@@ -131,7 +145,21 @@ func Describe(cl *cnpgv1.Cluster, kubeContext string, now time.Time) *Detail {
 	for _, c := range st.Conditions {
 		d.Conditions = append(d.Conditions, Condition{Type: c.Type, Status: string(c.Status), Reason: c.Reason, Message: c.Message, Changed: c.LastTransitionTime.Time})
 	}
+	d.Replica = d.Topology.Replica
+	for _, c := range st.Conditions {
+		if c.Type == HibernationCondition && c.Status == "True" {
+			d.Hibernated = true
+		}
+	}
+	if f, err := Fenced(cl); err != nil {
+		d.FencedError = err.Error()
+	} else if f != nil {
+		d.Fenced = f
+	}
 	d.Instances = instances(cl)
+	for i := range d.Instances {
+		d.Instances[i].Fenced = IsFenced(d.Fenced, d.Instances[i].Name)
+	}
 	return d
 }
 

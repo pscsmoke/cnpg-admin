@@ -9,7 +9,17 @@ import {
   type Plan,
   type Role,
 } from './api'
-import { BackupForm, CredentialsPanel, Logs, ScaleForm, SwitchoverForm } from './Operations'
+import {
+  BackupForm,
+  CredentialsPanel,
+  FenceForm,
+  HibernateForm,
+  Logs,
+  ReplicaClusterForm,
+  RestartForm,
+  ScaleForm,
+  SwitchoverForm,
+} from './Operations'
 import { DatabaseCreateForm, DatabaseDropForm, RestoreForm, RoleCreateForm, RoleDropForm } from './Forms'
 import { ago, when } from './format'
 import { useLoad } from './hooks'
@@ -37,6 +47,10 @@ type Dialog =
   | { kind: 'switchover'; target?: string }
   | { kind: 'scale' }
   | { kind: 'credentials' }
+  | { kind: 'hibernate' }
+  | { kind: 'fence'; target?: string }
+  | { kind: 'restart'; target?: string }
+  | { kind: 'replica' }
 
 export function ClusterPage({ context, namespace, name, tab }: { context: string; namespace: string; name: string; tab: string }) {
   const base = clusterPath(context, namespace, name)
@@ -76,6 +90,7 @@ export function ClusterPage({ context, namespace, name, tab }: { context: string
                 : d.phase || 'No status yet'}
               {d.phaseReason ? ` · ${d.phaseReason}` : ''}
               {d.replicaCluster ? ' · replica cluster' : ''}
+              {d.hibernation === 'on' ? (d.hibernated ? ' · hibernated' : ' · hibernating') : ''}
             </p>
           )}
         </div>
@@ -91,6 +106,20 @@ export function ClusterPage({ context, namespace, name, tab }: { context: string
               <ActionButton access={a?.scale} onClick={() => setDialog({ kind: 'scale' })}>
                 Scale…
               </ActionButton>
+              <ActionButton access={a?.lifecycle} onClick={() => setDialog({ kind: 'restart' })}>
+                Restart…
+              </ActionButton>
+              <ActionButton access={a?.lifecycle} onClick={() => setDialog({ kind: 'fence' })}>
+                Fence…
+              </ActionButton>
+              <ActionButton access={a?.lifecycle} danger={d.hibernation !== 'on'} onClick={() => setDialog({ kind: 'hibernate' })}>
+                {d.hibernation === 'on' ? 'Wake up…' : 'Hibernate…'}
+              </ActionButton>
+              {(d.topology.replica || d.topology.distributed) && (
+                <ActionButton access={a?.lifecycle} onClick={() => setDialog({ kind: 'replica' })}>
+                  {d.topology.replica ? 'Promote cluster…' : 'Demote cluster…'}
+                </ActionButton>
+              )}
             </>
           )}
           <button type="button" className="btn btn-secondary" onClick={detail.reload} disabled={detail.loading}>
@@ -121,6 +150,8 @@ export function ClusterPage({ context, namespace, name, tab }: { context: string
           d={d}
           access={a}
           onSwitchover={(target) => setDialog({ kind: 'switchover', target })}
+          onRestart={(target) => setDialog({ kind: 'restart', target })}
+          onFence={(target) => setDialog({ kind: 'fence', target })}
           onCredentials={() => setDialog({ kind: 'credentials' })}
         />
       )}
@@ -201,6 +232,26 @@ export function ClusterPage({ context, namespace, name, tab }: { context: string
           <ScaleForm base={base} cluster={d} onPlanned={planned} />
         </Modal>
       )}
+      {dialog?.kind === 'hibernate' && d && (
+        <Modal title={d.hibernation === 'on' ? `Wake up ${name}` : `Hibernate ${name}`} onClose={() => setDialog(undefined)}>
+          <HibernateForm base={base} cluster={d} onPlanned={planned} />
+        </Modal>
+      )}
+      {dialog?.kind === 'fence' && d && (
+        <Modal title={`Fence or unfence instances of ${name}`} onClose={() => setDialog(undefined)}>
+          <FenceForm base={base} cluster={d} access={a} initial={dialog.target} onPlanned={planned} />
+        </Modal>
+      )}
+      {dialog?.kind === 'restart' && d && (
+        <Modal title={`Restart ${name}`} onClose={() => setDialog(undefined)}>
+          <RestartForm base={base} cluster={d} access={a} initial={dialog.target} onPlanned={planned} />
+        </Modal>
+      )}
+      {dialog?.kind === 'replica' && d && (
+        <Modal title={d.topology.replica ? `Promote replica cluster ${name}` : `Demote cluster ${name}`} onClose={() => setDialog(undefined)}>
+          <ReplicaClusterForm base={base} cluster={d} onPlanned={planned} />
+        </Modal>
+      )}
       {dialog?.kind === 'credentials' && d && (
         <Modal title={`Connect to ${name}`} onClose={() => setDialog(undefined)} wide>
           <CredentialsPanel base={base} cluster={d} access={a} />
@@ -224,11 +275,15 @@ function Overview({
   d,
   access,
   onSwitchover,
+  onRestart,
+  onFence,
   onCredentials,
 }: {
   d: ClusterDetail
   access?: Access
   onSwitchover: (target: string) => void
+  onRestart: (target: string) => void
+  onFence: (target: string) => void
   onCredentials: () => void
 }) {
   const fqdn = (svc: string) => `${svc}.${d.namespace}.svc`
@@ -248,6 +303,27 @@ function Overview({
       {d.targetPrimary && d.targetPrimary !== d.primary && (
         <Alert kind="info">
           Switching primary to <code>{d.targetPrimary}</code>.
+        </Alert>
+      )}
+      {d.hibernation === 'on' && (
+        <Alert kind="warn">
+          {d.hibernated ? 'Hibernated: ' : 'Hibernating: '}no pods run and the database is down. The volumes are kept; use Wake up… to bring it
+          back.
+        </Alert>
+      )}
+      {d.fenced.length > 0 && (
+        <Alert kind="warn">
+          Fenced: {d.fenced.includes('*') ? 'every instance' : d.fenced.join(', ')}. PostgreSQL is stopped there until you unfence it.
+        </Alert>
+      )}
+      {d.fencedError && <Alert>{d.fencedError}</Alert>}
+      {(d.topology.replica || d.topology.distributed) && (
+        <Alert kind="info">
+          {!d.topology.distributed
+            ? `Standalone replica cluster, replicating from ${d.topology.source}.`
+            : d.topology.replica
+              ? `Replica cluster in a distributed topology; the primary cluster is ${d.topology.primary}.`
+              : `Primary cluster of a distributed topology${d.topology.demotionToken ? ' (a demotion token is present)' : ''}.`}
         </Alert>
       )}
       {d.lastFailedBackup && (!d.lastBackup || Date.parse(d.lastFailedBackup) > Date.parse(d.lastBackup)) && (
@@ -277,16 +353,22 @@ function Overview({
                     <td className="mono">{i.name}</td>
                     <td>{i.role === 'primary' ? <strong>primary</strong> : i.role}</td>
                     <td>
-                      <Status value={i.status} />
+                      <Status value={i.fenced ? 'fenced' : i.status} />
                     </td>
                     <td>{i.timeline ?? '–'}</td>
                     <td className="mono">{i.ip || '–'}</td>
-                    <td className="right">
-                      {i.role !== 'primary' && i.status === 'healthy' && (
+                    <td className="right row-actions">
+                      {i.role !== 'primary' && i.status === 'healthy' && !i.fenced && (
                         <ActionButton small access={access?.switchover} onClick={() => onSwitchover(i.name)}>
                           Promote…
                         </ActionButton>
                       )}
+                      <ActionButton small access={i.role === 'primary' ? access?.restartPrimary : access?.restartPod} onClick={() => onRestart(i.name)}>
+                        Restart…
+                      </ActionButton>
+                      <ActionButton small access={access?.lifecycle} onClick={() => onFence(i.name)}>
+                        {i.fenced ? 'Unfence…' : 'Fence…'}
+                      </ActionButton>
                     </td>
                   </tr>
                 ))}

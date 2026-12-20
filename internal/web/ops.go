@@ -54,6 +54,53 @@ func (s *Server) planScale(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// lifecyclePlan decodes a request body into T, fills in the cluster from
+// the path and plans the change.
+func lifecyclePlan[T any](s *Server, w http.ResponseWriter, r *http.Request, kind string, set func(*T, string, string), build func(context.Context, client.Reader, T) (*change.Plan, error)) {
+	var req T
+	if err := decode(w, r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, apiError{Error: err.Error()})
+		return
+	}
+	set(&req, r.PathValue("ns"), r.PathValue("name"))
+	s.planChange(w, r, kind, func(ctx context.Context, c client.Reader) (*change.Plan, error) {
+		return build(ctx, c, req)
+	})
+}
+
+func (s *Server) planHibernate(w http.ResponseWriter, r *http.Request) {
+	lifecyclePlan(s, w, r, "cluster.hibernate",
+		func(q *cluster.HibernateRequest, ns, name string) { q.Namespace, q.Cluster = ns, name },
+		cluster.PlanHibernate)
+}
+
+func (s *Server) planFence(w http.ResponseWriter, r *http.Request) {
+	lifecyclePlan(s, w, r, "cluster.fence",
+		func(q *cluster.FenceRequest, ns, name string) { q.Namespace, q.Cluster = ns, name },
+		cluster.PlanFence)
+}
+
+func (s *Server) planRestart(w http.ResponseWriter, r *http.Request) {
+	now := s.cfg.Now()
+	lifecyclePlan(s, w, r, "cluster.restart",
+		func(q *cluster.RestartRequest, ns, name string) { q.Namespace, q.Cluster = ns, name },
+		func(ctx context.Context, c client.Reader, q cluster.RestartRequest) (*change.Plan, error) {
+			return cluster.PlanRestart(ctx, c, q, now)
+		})
+}
+
+func (s *Server) planPromote(w http.ResponseWriter, r *http.Request) {
+	lifecyclePlan(s, w, r, "cluster.replica.promote",
+		func(q *cluster.PromoteRequest, ns, name string) { q.Namespace, q.Cluster = ns, name },
+		cluster.PlanPromote)
+}
+
+func (s *Server) planDemote(w http.ResponseWriter, r *http.Request) {
+	lifecyclePlan(s, w, r, "cluster.replica.demote",
+		func(q *cluster.DemoteRequest, ns, name string) { q.Namespace, q.Cluster = ns, name },
+		cluster.PlanDemote)
+}
+
 // logs returns the tail of one instance's log. The browser polls it.
 func (s *Server) logs(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
