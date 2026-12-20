@@ -69,7 +69,7 @@ func TestAssess(t *testing.T) {
 		Schedules: []Schedule{daily},
 		Store:     &ObjectStoreStatus{Ref: ObjectStoreRef{Name: "store"}, LastSuccessful: ago(48 * time.Hour)},
 	}, now, HealthOptions{})
-	if h.Level != Warning || !h.LastSuccessful.Equal(*ago(48*time.Hour)) || h.LastFailedName != "pg-3" {
+	if h.Level != Warning || !h.LastSuccessful.Equal(*ago(48 * time.Hour)) || h.LastFailedName != "pg-3" {
 		t.Fatalf("stale = %+v\n%s", h, texts(h))
 	}
 	if s := texts(h); !strings.Contains(s, "warning: Last successful backup was 2d ago (expected within 36h)") || !strings.Contains(s, "access denied") || !strings.Contains(s, "No retention policy") {

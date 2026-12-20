@@ -9,6 +9,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/pscsmoke/cnpg-admin/internal/core/backup"
 	"github.com/pscsmoke/cnpg-admin/internal/core/cluster"
 	"github.com/pscsmoke/cnpg-admin/internal/core/output"
 )
@@ -28,13 +29,39 @@ var (
 		cluster.Working:  lipgloss.NewStyle().Foreground(lipgloss.Color("214")),
 		cluster.Unknown:  lipgloss.NewStyle().Foreground(lipgloss.Color("244")),
 	}
+	backupStyles = map[backup.Level]lipgloss.Style{
+		backup.OK:       lipgloss.NewStyle().Foreground(lipgloss.Color("42")),
+		backup.Warning:  lipgloss.NewStyle().Foreground(lipgloss.Color("214")),
+		backup.Critical: lipgloss.NewStyle().Foreground(lipgloss.Color("203")).Bold(true),
+	}
+	backupGlyphs = map[backup.Level]string{backup.OK: "✓", backup.Warning: "!", backup.Critical: "✖"}
 )
+
+// backupText is the BACKUPS cell before styling.
+func backupText(h *backup.Health) string {
+	if h == nil {
+		return "-"
+	}
+	return backupGlyphs[h.Level] + " " + string(h.Level)
+}
+
+func backupCell(h *backup.Health) string {
+	if h == nil {
+		return "-"
+	}
+	return backupStyles[h.Level].Render(backupText(h))
+}
+
+// backupProblem is true when a cluster's backups need a look.
+func backupProblem(s cluster.Summary) bool {
+	return s.BackupHealth != nil && s.BackupHealth.Level != backup.OK
+}
 
 const (
 	headerLines = 3 // title, status, blank
 	footerLines = 2 // blank, keys
 	maxErrLines = 4
-	detailLines = 11
+	detailLines = 12
 )
 
 func healthCell(h cluster.Health) string {
@@ -102,6 +129,17 @@ func (m Model) titleLine() string {
 			parts = append(parts, healthStyles[h].Render(fmt.Sprintf("%d %s", n, strings.ToLower(string(h)))))
 		}
 	}
+	bad := map[backup.Level]int{}
+	for _, c := range m.snap.Clusters() {
+		if backupProblem(c) {
+			bad[c.BackupHealth.Level]++
+		}
+	}
+	for _, l := range []backup.Level{backup.Critical, backup.Warning} {
+		if n := bad[l]; n > 0 {
+			parts = append(parts, backupStyles[l].Render(fmt.Sprintf("%s %d backup %s", backupGlyphs[l], n, map[bool]string{true: string(l), false: string(l) + "s"}[n == 1 || l == backup.Critical])))
+		}
+	}
 	return title + "  " + strings.Join(parts, dimStyle.Render(" · "))
 }
 
@@ -146,16 +184,19 @@ func (m Model) statusLine() string {
 	return line
 }
 
-var columns = []string{"CONTEXT", "NAMESPACE", "NAME", "HEALTH", "READY", "PRIMARY", "LAST BACKUP", "AGE"}
+var columns = []string{"CONTEXT", "NAMESPACE", "NAME", "HEALTH", "READY", "PRIMARY", "LAST BACKUP", "BACKUPS", "AGE"}
 
 // colCaps bound the wide, free-text columns so the table fits.
-var colCaps = []int{24, 20, 32, 12, 7, 34, 13, 6}
+var colCaps = []int{24, 20, 32, 12, 7, 34, 13, 10, 6}
+
+// backupCol is the index of the BACKUPS column.
+const backupCol = 7
 
 func (m Model) cells(s cluster.Summary) []string {
 	now := m.cfg.Now()
-	backup := "never"
+	last := "never"
 	if s.LastBackup != nil {
-		backup = output.HumanDuration(now.Sub(*s.LastBackup)) + " ago"
+		last = output.HumanDuration(now.Sub(*s.LastBackup)) + " ago"
 	}
 	primary := s.Primary
 	if primary == "" {
@@ -164,14 +205,22 @@ func (m Model) cells(s cluster.Summary) []string {
 	return []string{
 		s.Context, s.Namespace, s.Name, string(s.Health),
 		strconv.Itoa(s.ReadyInstances) + "/" + strconv.Itoa(s.Instances),
-		primary, backup, output.HumanDuration(now.Sub(s.Created)),
+		primary, last, backupText(s.BackupHealth), output.HumanDuration(now.Sub(s.Created)),
 	}
 }
 
 // compact is true when details are open on a terminal too short to also
 // show at least three table rows.
 func (m Model) compact() bool {
-	return m.detail && m.height < headerLines+footerLines+2+detailLines+3
+	return m.detail && m.height < headerLines+footerLines+2+detailLines+3+m.errLines()
+}
+
+// errLines is how many lines the unreachable-contexts block takes.
+func (m Model) errLines() int {
+	if n := len(m.snap.Failed()); n > 0 {
+		return min(n, maxErrLines) + 2
+	}
+	return 0
 }
 
 // tableHeight is how many cluster rows fit on screen.
@@ -180,9 +229,7 @@ func (m Model) tableHeight() int {
 	if m.detail {
 		used += detailLines
 	}
-	if n := len(m.snap.Failed()); n > 0 {
-		used += min(n, maxErrLines) + 2
-	}
+	used += m.errLines()
 	return max(3, m.height-used)
 }
 
@@ -220,7 +267,7 @@ func (m Model) tableView() string {
 	}
 	// line pads each cell, then styles it; a selected row gets a background
 	// on every cell so the health colour does not end the highlight.
-	line := func(cells []string, health *cluster.Health, selected bool) string {
+	line := func(cells []string, health *cluster.Health, bh *backup.Health, selected bool) string {
 		bg := lipgloss.NewStyle()
 		if selected {
 			bg = cursorStyle
@@ -233,6 +280,10 @@ func (m Model) tableView() string {
 				out[i] = healthStyles[*health].Inherit(bg).Render(c)
 				continue
 			}
+			if i == backupCol && bh != nil {
+				out[i] = backupStyles[bh.Level].Inherit(bg).Render(c)
+				continue
+			}
 			out[i] = bg.Render(c)
 		}
 		lead := "  "
@@ -243,11 +294,11 @@ func (m Model) tableView() string {
 	}
 
 	var b strings.Builder
-	b.WriteString(headStyle.Render(ansi.Strip(line(columns, nil, false))))
+	b.WriteString(headStyle.Render(ansi.Strip(line(columns, nil, nil, false))))
 	end := min(len(m.rows), m.offset+m.tableHeight())
 	for r := m.offset; r < end; r++ {
 		h := m.rows[r].Health
-		b.WriteString("\n" + line(all[r], &h, r == m.cursor))
+		b.WriteString("\n" + line(all[r], &h, m.rows[r].BackupHealth, r == m.cursor))
 	}
 	if hidden := len(m.rows) - (end - m.offset); hidden > 0 {
 		b.WriteString("\n" + dimStyle.Render(fmt.Sprintf("  row %d of %d", m.cursor+1, len(m.rows))))
@@ -261,9 +312,9 @@ func (m Model) detailView() string {
 		return ""
 	}
 	now := m.cfg.Now()
-	backup := "never"
+	last := "never"
 	if s.LastBackup != nil {
-		backup = s.LastBackup.Local().Format("2006-01-02 15:04 MST") + " (" + output.HumanDuration(now.Sub(*s.LastBackup)) + " ago)"
+		last = s.LastBackup.Local().Format("2006-01-02 15:04 MST") + " (" + output.HumanDuration(now.Sub(*s.LastBackup)) + " ago)"
 	}
 	row := func(k, v string) string { return labelStyle.Render(k) + v }
 	body := strings.Join([]string{
@@ -274,10 +325,21 @@ func (m Model) detailView() string {
 		row("Instances", fmt.Sprintf("%d ready of %d", s.ReadyInstances, s.Instances)),
 		row("Primary", orDash(s.Primary)),
 		row("Image", orDash(s.Image)),
-		row("Last backup", backup),
+		row("Last backup", last),
+		row("Backups", backupSummary(s.BackupHealth)),
 		row("Created", s.Created.Local().Format("2006-01-02 15:04 MST")+" ("+output.HumanDuration(now.Sub(s.Created))+" ago)"),
 	}, "\n")
 	return boxStyle.Width(min(m.width, 100)).Render(body)
+}
+
+func backupSummary(h *backup.Health) string {
+	if h == nil {
+		return "-"
+	}
+	if h.Level == backup.OK {
+		return backupCell(h)
+	}
+	return backupCell(h) + "  " + h.Headline() + dimStyle.Render(" · B for details")
 }
 
 func orDash(s string) string {
@@ -309,7 +371,7 @@ func (m Model) footerLine() string {
 	}
 	keys := "↑/↓ move · enter details · / filter · p problems · s sort · r refresh · ? help · q quit"
 	if m.cfg.Operate != nil {
-		keys = strings.Replace(keys, "enter details", "enter details · O operate", 1)
+		keys = strings.Replace(keys, "enter details", "enter details · O operate · B backups", 1)
 	}
 	if m.cfg.Manage != nil {
 		keys = strings.Replace(keys, "enter details", "enter details · D dbs & roles", 1)
@@ -328,11 +390,12 @@ func (m Model) helpView() string {
 		{"enter  d", "show or hide cluster details"},
 		{"/", "filter by context, namespace, name or health"},
 		{"esc", "close details, clear filter"},
-		{"p", "show only clusters that are not Healthy"},
+		{"p", "show only clusters that are not Healthy or have backup warnings"},
 		{"s", "sort by health, context, name or age"},
 		{"R", "restore the selected cluster into a new one (point in time optional)"},
 		{"D", "databases and roles of the selected cluster: create, drop"},
 		{"O", "operate the selected cluster: back up now, switch over, scale, logs, credentials"},
+		{"B", "backups of the selected cluster: health, schedules (create, edit, suspend, delete)"},
 		{"r", "refresh now"},
 		{"q", "quit"},
 	}
@@ -349,6 +412,14 @@ func (m Model) helpView() string {
 		{string(cluster.Unknown), "operator has not reported status yet"},
 	} {
 		b.WriteString("  " + lipgloss.NewStyle().Width(12).Render(healthCell(cluster.Health(h[0]))) + h[1] + "\n")
+	}
+	b.WriteString("\n" + headStyle.Render("Backups") + "\n")
+	for _, l := range [][2]string{
+		{string(backup.OK), "recent backup, WAL archiving works, a schedule runs"},
+		{string(backup.Warning), "backup older than expected, latest failed, no schedule or no WAL archive"},
+		{string(backup.Critical), "WAL archiving failing, no successful backup, or far too old"},
+	} {
+		b.WriteString("  " + lipgloss.NewStyle().Width(12).Render(backupCell(&backup.Health{Level: backup.Level(l[0])})) + l[1] + "\n")
 	}
 	b.WriteString("\n" + dimStyle.Render("Press any key to go back."))
 	return b.String()

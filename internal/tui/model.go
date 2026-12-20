@@ -12,6 +12,7 @@ import (
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/pscsmoke/cnpg-admin/internal/core/backup"
 	"github.com/pscsmoke/cnpg-admin/internal/core/cluster"
 	"github.com/pscsmoke/cnpg-admin/internal/core/fleet"
 )
@@ -66,7 +67,7 @@ type Model struct {
 	cursor   int
 	offset   int
 	sort     sortKey
-	problems bool // show only clusters that are not Healthy
+	problems bool // show only clusters that are not Healthy or have backup issues
 	detail   bool
 	help     bool
 
@@ -242,6 +243,8 @@ func (m Model) updateKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.openManage()
 	case "O":
 		return m.openOperate()
+	case "B":
+		return m.openBackups()
 	case "enter", "d":
 		if len(m.rows) > 0 {
 			m.detail = !m.detail
@@ -308,7 +311,7 @@ func (m *Model) rebuild() {
 	terms := strings.Fields(strings.ToLower(m.filter.Value()))
 	m.rows = m.rows[:0]
 	for _, c := range m.snap.Clusters() {
-		if m.problems && c.Health == cluster.Healthy {
+		if m.problems && c.Health == cluster.Healthy && !backupProblem(c) {
 			continue
 		}
 		if !matches(c, terms) {
@@ -332,6 +335,14 @@ func matches(c cluster.Summary, terms []string) bool {
 	return true
 }
 
+// backupRank puts critical backups first, then warnings.
+func backupRank(s cluster.Summary) int {
+	if s.BackupHealth == nil {
+		return 3
+	}
+	return map[backup.Level]int{backup.Critical: 0, backup.Warning: 1, backup.OK: 2}[s.BackupHealth.Level]
+}
+
 var healthRank = map[cluster.Health]int{cluster.Degraded: 0, cluster.Working: 1, cluster.Unknown: 2, cluster.Healthy: 3}
 
 func (m Model) less() func(a, b cluster.Summary) bool {
@@ -340,6 +351,9 @@ func (m Model) less() func(a, b cluster.Summary) bool {
 	case sortHealth:
 		return func(a, b cluster.Summary) bool {
 			if ra, rb := healthRank[a.Health], healthRank[b.Health]; ra != rb {
+				return ra < rb
+			}
+			if ra, rb := backupRank(a), backupRank(b); ra != rb {
 				return ra < rb
 			}
 			return byLoc(a, b)

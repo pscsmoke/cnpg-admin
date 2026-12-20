@@ -419,11 +419,11 @@ func PlanEditSchedule(ctx context.Context, c client.Reader, req ScheduleEdit, no
 	}
 	if req.Immediate != nil {
 		after.Spec.Immediate = ptr.To(*req.Immediate)
-		add("Immediate", boolWords(sb.Spec.Immediate), boolWords(req.Immediate))
+		add("Immediate", boolWords(ptr.To(ptr.Deref(sb.Spec.Immediate, false))), boolWords(req.Immediate))
 	}
 	if req.Suspend != nil {
 		after.Spec.Suspend = ptr.To(*req.Suspend)
-		add("Suspended", boolWords(sb.Spec.Suspend), boolWords(req.Suspend))
+		add("Suspended", boolWords(ptr.To(ptr.Deref(sb.Spec.Suspend, false))), boolWords(req.Suspend))
 	}
 	if req.Owner != nil {
 		if err := checkOwner(*req.Owner); err != nil {
