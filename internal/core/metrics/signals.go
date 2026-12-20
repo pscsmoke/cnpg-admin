@@ -23,6 +23,7 @@ const (
 	DeadlocksPerMin   Signal = "deadlocks_per_min"
 	TempBytesPerSec   Signal = "temp_bytes_per_sec"
 	CheckpointsReqPct Signal = "checkpoints_req_pct"
+	DiskUsedPct       Signal = "disk_used_pct"
 )
 
 // Unit says how to show a value.
@@ -136,6 +137,8 @@ var Definitions = []Definition{
 		Help: "The last archive attempt failed (pg_stat_archiver): point-in-time recovery is at risk."},
 	{Signal: WALReady, Title: "WAL waiting to archive", Unit: UnitCount, Warn: f(10), Crit: f(100), Role: "primary",
 		Help: "WAL segments marked ready but not yet archived."},
+	{Signal: DiskUsedPct, Title: "Volume used", Unit: UnitPercent, Warn: f(80), Crit: f(90),
+		Help: "Fullest of the instance's volumes (PGDATA, WAL, tablespaces) from kubelet volume stats; needs a Prometheus-compatible backend."},
 	{Signal: WALBytes, Title: "WAL on disk", Unit: UnitBytes,
 		Help: "Size of pg_wal (cnpg_collector_pg_wal size)."},
 	{Signal: DatabaseBytes, Title: "Database size", Unit: UnitBytes,
@@ -204,6 +207,12 @@ const (
 	mCkptTimed     = "cnpg_pg_stat_checkpointer_checkpoints_timed"
 	mBgCkptReq     = "cnpg_pg_stat_bgwriter_checkpoints_req"
 	mBgCkptTimed   = "cnpg_pg_stat_bgwriter_checkpoints_timed"
+
+	// VolumeUsed and VolumeCapacity carry kubelet volume stats for the
+	// instance's PVCs, labelled "pvc". The exporter has none; a query
+	// backend fills them in from kubelet_volume_stats_*.
+	VolumeUsed     = "cnpg_admin_volume_used_bytes"
+	VolumeCapacity = "cnpg_admin_volume_capacity_bytes"
 )
 
 // MetricNames lists every raw metric a Source must provide, for query
@@ -269,10 +278,28 @@ func gauges(r Raw, role string) map[Signal]float64 {
 	set(MaxTxSeconds, v, ok)
 	v, ok = r.Max(mXIDAge, nil)
 	set(XIDAge, v, ok)
+	if pct, ok := volumePct(r); ok {
+		set(DiskUsedPct, pct, true)
+	}
 	if len(r[mSlotLag]) > 0 {
 		set(SlotRetainedBytes, inactiveSlotBytes(r), true)
 	}
 	return out
+}
+
+// volumePct is the fullest volume's used share.
+func volumePct(r Raw) (float64, bool) {
+	capacity := map[string]float64{}
+	for _, s := range r[VolumeCapacity] {
+		capacity[s.Labels["pvc"]] = s.Value
+	}
+	worst, found := 0.0, false
+	for _, s := range r[VolumeUsed] {
+		if c := capacity[s.Labels["pvc"]]; c > 0 {
+			worst, found = math.Max(worst, 100*s.Value/c), true
+		}
+	}
+	return worst, found
 }
 
 // inactiveSlotBytes is the most WAL any inactive slot retains. A slot

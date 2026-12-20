@@ -52,14 +52,15 @@ bind another address, anyone who gets the link acts with your credentials.`,
 			}
 			l := g.loader()
 			srv, err := web.New(web.Config{
-				Contexts:     contexts,
-				List:         fleet.KubeLister(l, fleet.Scope{Namespace: namespace, AllNamespaces: namespace == ""}),
-				Connect:      l.Connect,
-				Timeout:      timeout,
-				Token:        token,
-				AllowedHosts: allowedHosts,
-				Version:      Version,
-				Audit:        cmd.ErrOrStderr(),
+				Contexts:      contexts,
+				List:          fleet.KubeLister(l, fleet.Scope{Namespace: namespace, AllNamespaces: namespace == ""}),
+				Connect:       l.Connect,
+				Timeout:       timeout,
+				Token:         token,
+				AllowedHosts:  allowedHosts,
+				Version:       Version,
+				Audit:         cmd.ErrOrStderr(),
+				MetricsSource: g.metricsSource,
 			})
 			if err != nil {
 				return err

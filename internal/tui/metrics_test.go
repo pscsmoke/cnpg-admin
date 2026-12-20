@@ -34,8 +34,8 @@ func TestMetricsScreen(t *testing.T) {
 				asked = append(asked, kc+"/"+ns+"/"+name)
 				return reading, nil
 			},
-			History: func(string, string, string, time.Time) []*metrics.Snapshot {
-				return []*metrics.Snapshot{reading, reading}
+			History: func(context.Context, string, string, string, time.Time) ([]*metrics.Snapshot, error) {
+				return []*metrics.Snapshot{reading, reading}, nil
 			},
 		},
 	})

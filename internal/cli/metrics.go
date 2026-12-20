@@ -24,6 +24,7 @@ func newMetricsCommand(g *globalOptions) *cobra.Command {
 		watch     bool
 		interval  time.Duration
 		failOn    string
+		window    time.Duration
 	)
 	cmd := &cobra.Command{
 		Use:   "metrics [CLUSTER]",
@@ -72,11 +73,24 @@ worse, for use in monitoring scripts.`,
 				if err != nil {
 					return err
 				}
-				col := newCollector(clients, store)
+				col, err := newCollector(cmd.Context(), g, clients, store)
+				if err != nil {
+					return err
+				}
 				for {
-					snap, err := col.Collect(cmd.Context(), ns, args[0], time.Now())
+					now := time.Now()
+					snap, err := col.Collect(cmd.Context(), ns, args[0], now)
 					if err != nil {
 						return err
+					}
+					hist := col.Store.Since(metrics.Key(ns, args[0]), now.Add(-10*time.Minute))
+					if window > 0 {
+						if !col.Info().Ranges {
+							return errors.New("--window needs a metrics backend (--metrics-url or the settings file); the live exporter keeps no history")
+						}
+						if hist, err = col.Range(cmd.Context(), ns, args[0], now.Add(-window), now, metrics.StepFor(window)); err != nil {
+							return err
+						}
 					}
 					if watch && f == output.Table {
 						fmt.Fprint(w, "\033[H\033[2J")
@@ -84,7 +98,7 @@ worse, for use in monitoring scripts.`,
 					if f != output.Table {
 						err = output.Render(w, f, snap)
 					} else {
-						writeMetrics(w, clients.Context, snap, !watch)
+						writeMetrics(w, clients.Context, snap, hist, !watch && window == 0)
 					}
 					if err != nil {
 						return err
@@ -107,7 +121,10 @@ worse, for use in monitoring scripts.`,
 					if err != nil {
 						return nil, err
 					}
-					col := newCollector(c, store)
+					col, err := newCollector(ctx, g, c, store)
+					if err != nil {
+						return nil, err
+					}
 					out := make([]metricsRow, 0, len(list))
 					for _, s := range list {
 						snap, err := col.Collect(ctx, s.Namespace, s.Name, time.Now())
@@ -149,17 +166,17 @@ worse, for use in monitoring scripts.`,
 	fl.BoolVarP(&all, "all-namespaces", "A", false, "every namespace (without CLUSTER)")
 	fl.BoolVarP(&watch, "watch", "w", false, "keep reading and redraw every --interval")
 	fl.DurationVar(&interval, "interval", 15*time.Second, "time between readings with --watch")
+	fl.DurationVar(&window, "window", 0, "with a CLUSTER and a metrics backend: show each signal's trend over this window, such as 24h")
 	fl.StringVar(&failOn, "fail-on", "", "exit with status 3 if any cluster is at this level or worse: warning or critical")
 	return cmd
 }
 
-func newCollector(c *kube.Clients, store *metrics.Store) *metrics.Collector {
-	return &metrics.Collector{
-		Source:      metrics.ProxySource{Kubernetes: c.Kubernetes},
-		Client:      c.Client,
-		Store:       store,
-		MinInterval: time.Second,
+func newCollector(ctx context.Context, g *globalOptions, c *kube.Clients, store *metrics.Store) (*metrics.Collector, error) {
+	src, err := g.metricsSource(ctx, c)
+	if err != nil {
+		return nil, err
 	}
+	return &metrics.Collector{Source: src, Client: c.Client, Store: store, MinInterval: time.Second}, nil
 }
 
 func sleep(ctx context.Context, d time.Duration) bool {
@@ -278,9 +295,14 @@ func value(vals map[metrics.Signal]float64, s metrics.Signal) string {
 }
 
 // writeMetrics prints one cluster: a row per signal, a column per instance.
-func writeMetrics(w io.Writer, kubeContext string, s *metrics.Snapshot, oneShot bool) {
-	fmt.Fprintf(w, "Metrics of %s/%s: %s  (context %s, %s)\n\n", s.Namespace, s.Cluster,
-		strings.ToUpper(string(s.Level)), kubeContext, s.At.UTC().Format("15:04:05 UTC"))
+func writeMetrics(w io.Writer, kubeContext string, s *metrics.Snapshot, hist []*metrics.Snapshot, oneShot bool) {
+	from := "pod exporters"
+	if s.Source.Kind != "exporter" && s.Source.Kind != "" {
+		from = s.Source.Kind + " " + s.Source.URL
+	}
+	fmt.Fprintf(w, "Metrics of %s/%s: %s  (context %s, %s, from %s)\n\n", s.Namespace, s.Cluster,
+		strings.ToUpper(string(s.Level)), kubeContext, s.At.UTC().Format("15:04:05 UTC"), from)
+	trend := len(hist) >= 2
 	tw := tabwriter.NewWriter(w, 0, 0, 3, ' ', 0)
 	head := []string{"SIGNAL", "CLUSTER"}
 	for _, in := range s.Instances {
@@ -289,6 +311,9 @@ func writeMetrics(w io.Writer, kubeContext string, s *metrics.Snapshot, oneShot 
 			mark = " (primary)"
 		}
 		head = append(head, in.Pod+mark)
+	}
+	if trend {
+		head = append(head, fmt.Sprintf("TREND (%s)", output.HumanDuration(hist[len(hist)-1].At.Sub(hist[0].At))))
 	}
 	fmt.Fprintln(tw, strings.Join(head, "\t"))
 	for _, d := range metrics.Definitions {
@@ -313,6 +338,9 @@ func writeMetrics(w io.Writer, kubeContext string, s *metrics.Snapshot, oneShot 
 		if !seen && !d.Rate {
 			continue // not exported by this cluster (custom or disabled queries)
 		}
+		if trend {
+			row = append(row, metrics.Spark(hist, d.Signal, 40))
+		}
 		fmt.Fprintln(tw, strings.Join(row, "\t"))
 	}
 	_ = tw.Flush()
@@ -322,7 +350,7 @@ func writeMetrics(w io.Writer, kubeContext string, s *metrics.Snapshot, oneShot 
 			fmt.Fprintf(w, "  %-8s %s: %s\n", f.Level, f.Pod, f.Message)
 		}
 	}
-	if oneShot {
+	if oneShot && !s.Source.Ranges {
 		fmt.Fprintln(w, "\nRates need two readings at least 30s apart: use --watch for TPS, cache hit ratio, deadlocks and temp writes.")
 	}
 }

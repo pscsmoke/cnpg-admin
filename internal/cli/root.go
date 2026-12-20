@@ -7,6 +7,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/pscsmoke/cnpg-admin/internal/core/config"
 	"github.com/pscsmoke/cnpg-admin/internal/core/kube"
 	"github.com/pscsmoke/cnpg-admin/internal/core/output"
 )
@@ -15,9 +16,14 @@ import (
 var Version = "dev"
 
 type globalOptions struct {
-	kubeconfig string
-	contexts   []string
-	output     string
+	kubeconfig  string
+	contexts    []string
+	output      string
+	configPath  string
+	metricsURL  string
+	metricsType string
+
+	sources sourceCache
 }
 
 func (g *globalOptions) loader() kube.Loader { return kube.Loader{Kubeconfig: g.kubeconfig} }
@@ -39,6 +45,9 @@ func NewRootCommand(out, errOut io.Writer) *cobra.Command {
 	pf.StringVar(&g.kubeconfig, "kubeconfig", "", "path to the kubeconfig file (default: $KUBECONFIG or ~/.kube/config)")
 	pf.StringSliceVar(&g.contexts, "context", nil, "kubeconfig context(s) to use; repeat or comma-separate for several (default: current)")
 	pf.StringVarP(&g.output, "output", "o", "table", "output format: table, json or yaml")
+	pf.StringVar(&g.configPath, "config", "", "cnpg-admin settings file (default: "+config.DefaultPath()+")")
+	pf.StringVar(&g.metricsURL, "metrics-url", "", "Prometheus-compatible query URL for metrics, for every context (overrides the settings file); Azure Monitor and Amazon Managed Prometheus URLs are recognised")
+	pf.StringVar(&g.metricsType, "metrics-type", "", "metrics backend type for --metrics-url: prometheus, azure or aws (default: from the URL)")
 
 	root.AddCommand(
 		newVersionCommand(),

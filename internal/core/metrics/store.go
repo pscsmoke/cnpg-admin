@@ -1,6 +1,8 @@
 package metrics
 
 import (
+	"math"
+	"strings"
 	"sync"
 	"time"
 )
@@ -94,4 +96,42 @@ func (s *Store) Series(key string, sig Signal, t time.Time) []Point {
 		}
 	}
 	return out
+}
+
+var bars = []rune("▁▂▃▄▅▆▇█")
+
+// Spark draws a signal's cluster-wide value over the last n snapshots as
+// block characters, scaled to its own range; a blank is a snapshot
+// without the value. It is empty when no snapshot has the value.
+func Spark(hist []*Snapshot, sig Signal, n int) string {
+	if len(hist) > n {
+		// Keep n evenly spaced snapshots, newest last.
+		picked := make([]*Snapshot, n)
+		for i := range picked {
+			picked[i] = hist[(len(hist)-1)*i/(n-1)]
+		}
+		hist = picked
+	}
+	lo, hi := math.Inf(1), math.Inf(-1)
+	for _, h := range hist {
+		if v, ok := h.Values[sig]; ok {
+			lo, hi = math.Min(lo, v), math.Max(hi, v)
+		}
+	}
+	if math.IsInf(lo, 1) {
+		return ""
+	}
+	var b strings.Builder
+	for _, h := range hist {
+		v, ok := h.Values[sig]
+		switch {
+		case !ok:
+			b.WriteRune(' ')
+		case hi == lo:
+			b.WriteRune(bars[0])
+		default:
+			b.WriteRune(bars[int((v-lo)/(hi-lo)*float64(len(bars)-1)+0.5)])
+		}
+	}
+	return b.String()
 }

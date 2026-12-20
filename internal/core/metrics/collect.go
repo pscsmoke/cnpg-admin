@@ -48,6 +48,8 @@ type Snapshot struct {
 	Values   map[Signal]float64 `json:"values"`
 	Level    Level              `json:"level"`
 	Findings []Finding          `json:"findings"`
+	// Source says where the values came from.
+	Source SourceInfo `json:"source"`
 }
 
 // ErrDenied explains a refused read.
@@ -115,60 +117,146 @@ func (c *Collector) Collect(ctx context.Context, namespace, name string, now tim
 // DefaultTTL is CNPG's default metrics query cache (metricsQueriesTTL).
 const DefaultTTL = 30 * time.Second
 
-func (c *Collector) read(ctx context.Context, namespace, name string, now time.Time) (*Snapshot, error) {
+// clusterInfo is what reading a cluster's metrics needs from its spec.
+type clusterInfo struct {
+	pods    []string
+	primary string
+	tls     bool
+	ttl     time.Duration
+}
+
+func (c *Collector) cluster(ctx context.Context, namespace, name string) (*clusterInfo, error) {
 	var cl cnpgv1.Cluster
 	if err := c.Client.Get(ctx, types.NamespacedName{Namespace: namespace, Name: name}, &cl); err != nil {
 		return nil, fmt.Errorf("reading cluster %s/%s: %w", namespace, name, err)
 	}
-	tls := false
-	ttl := DefaultTTL
+	info := &clusterInfo{primary: cl.Status.CurrentPrimary, ttl: DefaultTTL}
 	if m := cl.Spec.Monitoring; m != nil {
-		tls = m.TLSConfig != nil && m.TLSConfig.Enabled
+		info.tls = m.TLSConfig != nil && m.TLSConfig.Enabled
 		if m.MetricsQueriesTTL != nil {
-			ttl = m.MetricsQueriesTTL.Duration
+			info.ttl = m.MetricsQueriesTTL.Duration
 		}
 	}
-	pods := append([]string(nil), cl.Status.InstanceNames...)
-	sort.Strings(pods)
-	if len(pods) == 0 {
+	info.pods = append([]string(nil), cl.Status.InstanceNames...)
+	sort.Strings(info.pods)
+	if len(info.pods) == 0 {
 		return nil, fmt.Errorf("cluster %s has no instances yet", name)
 	}
-	type result struct {
-		raw Raw
-		err error
+	return info, nil
+}
+
+func (info *clusterInfo) targets(namespace string) []Target {
+	out := make([]Target, len(info.pods))
+	for i, p := range info.pods {
+		out[i] = Target{Namespace: namespace, Pod: p, TLS: info.tls}
 	}
-	results := make([]result, len(pods))
+	return out
+}
+
+// readAll reads every instance, in one call when the source can.
+func (c *Collector) readAll(ctx context.Context, targets []Target) ([]Raw, []error) {
+	raws := make([]Raw, len(targets))
+	errs := make([]error, len(targets))
+	if b, ok := c.Source.(BatchSource); ok {
+		all, err := b.ReadAll(ctx, targets)
+		for i, t := range targets {
+			switch r, found := all[t.Pod]; {
+			case err != nil:
+				errs[i] = err
+			case !found || len(r) == 0:
+				errs[i] = fmt.Errorf("no metrics for %s in %s", t.Pod, describe(c.Source).Kind)
+			default:
+				raws[i] = r
+			}
+		}
+		return raws, errs
+	}
 	var wg sync.WaitGroup
-	for i, pod := range pods {
+	for i, t := range targets {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			raw, err := c.Source.Read(ctx, Target{Namespace: namespace, Pod: pod, TLS: tls})
-			results[i] = result{raw, err}
+			raws[i], errs[i] = c.Source.Read(ctx, t)
 		}()
 	}
 	wg.Wait()
+	return raws, errs
+}
 
-	prev := c.Store.Before(Key(namespace, name), now.Add(-ttl))
-	snap := &Snapshot{Namespace: namespace, Cluster: name, At: now, Findings: []Finding{}}
+func (c *Collector) read(ctx context.Context, namespace, name string, now time.Time) (*Snapshot, error) {
+	info, err := c.cluster(ctx, namespace, name)
+	if err != nil {
+		return nil, err
+	}
+	raws, errs := c.readAll(ctx, info.targets(namespace))
+	prev := c.Store.Before(Key(namespace, name), now.Add(-info.ttl))
+	if prev == nil {
+		prev = c.earlier(ctx, namespace, name, info, now)
+	}
+	snap, denied := build(namespace, name, now, info, raws, errs, prev)
+	if denied == len(info.pods) {
+		return nil, ErrDenied
+	}
+	snap.Source = c.Info()
+	return snap, nil
+}
+
+// rateLookback is how far back a query backend is read for the earlier
+// reading that rates need, on a cluster's first read: long enough to span
+// a typical 30-60s scrape interval.
+const rateLookback = 2 * time.Minute
+
+// earlier reads one older reading from a query backend, so even a first
+// read has rates. It returns nil for sources without history.
+func (c *Collector) earlier(ctx context.Context, namespace, name string, info *clusterInfo, now time.Time) *Snapshot {
+	rs, ok := c.Source.(RangeSource)
+	if !ok {
+		return nil
+	}
+	at := now.Add(-max(rateLookback, info.ttl))
+	samples, err := rs.ReadRange(ctx, info.targets(namespace), at, at, info.ttl)
+	if err != nil || len(samples) == 0 {
+		return nil
+	}
+	raws := make([]Raw, len(info.pods))
+	errs := make([]error, len(info.pods))
+	for i, p := range info.pods {
+		raws[i] = samples[0].Pods[p]
+		if len(raws[i]) == 0 {
+			errs[i] = errors.New("no data")
+		}
+	}
+	snap, _ := build(namespace, name, samples[0].At, info, raws, errs, nil)
+	return snap
+}
+
+// build turns one reading of every instance into a graded snapshot. prev,
+// when not nil, is an earlier snapshot to compute rates against.
+func build(namespace, name string, at time.Time, info *clusterInfo, raws []Raw, errs []error, prev *Snapshot) (*Snapshot, int) {
+	snap := &Snapshot{Namespace: namespace, Cluster: name, At: at, Findings: []Finding{}}
 	denied := 0
-	for i, pod := range pods {
+	for i, pod := range info.pods {
 		role := "replica"
-		if pod == cl.Status.CurrentPrimary {
+		if pod == info.primary {
 			role = "primary"
 		}
 		in := Instance{Pod: pod, Role: role, Values: map[Signal]float64{}, Levels: map[Signal]Level{}}
-		if err := results[i].err; err != nil {
+		if err := errs[i]; err != nil {
 			if apierrors.IsForbidden(err) {
 				denied++
 			}
 			in.Error = err.Error()
 		} else {
-			in.Values = gauges(results[i].raw, role)
-			in.Counters = counters(results[i].raw)
+			// The instance's own view wins over the cluster status, which
+			// may be newer than a reading from history.
+			if v, ok := raws[i].Max(mInRecovery, nil); ok {
+				in.Role = map[bool]string{true: "replica", false: "primary"}[v >= 1]
+			}
+			in.Values = gauges(raws[i], in.Role)
+			in.Counters = counters(raws[i])
 			if prev != nil {
 				if p := prev.instance(pod); p != nil {
-					for s, v := range rates(p.Counters, in.Counters, now.Sub(prev.At).Seconds()) {
+					for s, v := range rates(p.Counters, in.Counters, at.Sub(prev.At).Seconds()) {
 						in.Values[s] = v
 					}
 				}
@@ -176,11 +264,8 @@ func (c *Collector) read(ctx context.Context, namespace, name string, now time.T
 		}
 		snap.Instances = append(snap.Instances, in)
 	}
-	if denied == len(pods) {
-		return nil, ErrDenied
-	}
 	grade(snap)
-	return snap, nil
+	return snap, denied
 }
 
 func (s *Snapshot) instance(pod string) *Instance {
@@ -314,4 +399,58 @@ func bytesString(v float64) string {
 		return fmt.Sprintf("%.0f B", v)
 	}
 	return fmt.Sprintf("%.1f %s", v, units[i])
+}
+
+// Info says where the collector's metrics come from.
+func (c *Collector) Info() SourceInfo { return describe(c.Source) }
+
+// ErrNoRanges is returned by Range when the source keeps no history.
+var ErrNoRanges = errors.New("this metrics source keeps no history; configure a Prometheus-compatible backend for longer windows")
+
+// MaxPoints bounds the steps of one Range read.
+const MaxPoints = 720
+
+// Range reads a cluster's history from the source's retention: one graded
+// snapshot per step, oldest first. The step is at least the exporter's
+// cache TTL and large enough to stay within MaxPoints.
+func (c *Collector) Range(ctx context.Context, namespace, name string, start, end time.Time, step time.Duration) ([]*Snapshot, error) {
+	rs, ok := c.Source.(RangeSource)
+	if !ok {
+		return nil, ErrNoRanges
+	}
+	if !end.After(start) {
+		return nil, fmt.Errorf("the range ends before it starts")
+	}
+	info, err := c.cluster(ctx, namespace, name)
+	if err != nil {
+		return nil, err
+	}
+	step = max(step, info.ttl, end.Sub(start)/MaxPoints)
+	samples, err := rs.ReadRange(ctx, info.targets(namespace), start, end, step)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]*Snapshot, 0, len(samples))
+	var prev *Snapshot
+	for _, smp := range samples {
+		raws := make([]Raw, len(info.pods))
+		errs := make([]error, len(info.pods))
+		for i, p := range info.pods {
+			if r, ok := smp.Pods[p]; ok && len(r) > 0 {
+				raws[i] = r
+			} else {
+				errs[i] = fmt.Errorf("no data")
+			}
+		}
+		snap, _ := build(namespace, name, smp.At, info, raws, errs, prev)
+		snap.Source = c.Info()
+		out = append(out, snap)
+		prev = snap
+	}
+	return out, nil
+}
+
+// StepFor picks a chart step for a window: about 240 points, at least 30s.
+func StepFor(window time.Duration) time.Duration {
+	return max(30*time.Second, (window / 240).Round(time.Second))
 }

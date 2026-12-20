@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"math"
 	"strings"
 	"time"
 
@@ -20,8 +19,9 @@ type MetricsConfig struct {
 	// Collect reads one cluster now, or returns a reading from the last
 	// few seconds, and adds it to the history.
 	Collect func(ctx context.Context, kubeContext, namespace, name string, now time.Time) (*metrics.Snapshot, error)
-	// History returns the readings of a cluster since t, oldest first.
-	History func(kubeContext, namespace, name string, since time.Time) []*metrics.Snapshot
+	// History returns the readings of a cluster since t, oldest first:
+	// from memory, or from a query backend's retention.
+	History func(ctx context.Context, kubeContext, namespace, name string, since time.Time) ([]*metrics.Snapshot, error)
 	// Interval is the time between readings; 0 means 15 seconds.
 	Interval time.Duration
 }
@@ -30,6 +30,7 @@ type (
 	metricsMsg struct {
 		key  string
 		snap *metrics.Snapshot
+		hist []*metrics.Snapshot
 		err  error
 	}
 	metricsTickMsg struct {
@@ -42,6 +43,7 @@ type metricsScreen struct {
 	active  bool
 	src     cluster.Summary
 	snap    *metrics.Snapshot
+	hist    []*metrics.Snapshot
 	err     error
 	loading bool
 	gen     int
@@ -60,10 +62,15 @@ func (m Model) readMetrics() (Model, tea.Cmd) {
 	s := m.mt.src
 	m.mt.loading = true
 	m.mt.gen++
-	collect, ctx, k, now := m.cfg.Metrics.Collect, m.ctx, key(s), m.cfg.Now()
+	cfg, ctx, k, now := m.cfg.Metrics, m.ctx, key(s), m.cfg.Now()
 	return m, func() tea.Msg {
-		snap, err := collect(ctx, s.Context, s.Namespace, s.Name, now)
-		return metricsMsg{key: k, snap: snap, err: err}
+		snap, err := cfg.Collect(ctx, s.Context, s.Namespace, s.Name, now)
+		if err != nil {
+			return metricsMsg{key: k, err: err}
+		}
+		// History is optional: a failed read leaves the sparklines empty.
+		hist, _ := cfg.History(ctx, s.Context, s.Namespace, s.Name, now.Add(-sparkWindow))
+		return metricsMsg{key: k, snap: snap, hist: hist}
 	}
 }
 
@@ -85,7 +92,7 @@ func (m Model) updateMetrics(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err != nil {
 			t.err = msg.err
 		} else {
-			t.snap, t.err = msg.snap, nil
+			t.snap, t.hist, t.err = msg.snap, msg.hist, nil
 		}
 		k, gen := msg.key, t.gen
 		return m, tea.Tick(m.metricsInterval(), func(time.Time) tea.Msg { return metricsTickMsg{key: k, gen: gen} })
@@ -125,6 +132,9 @@ func levelText(l metrics.Level) string {
 // sparkWidth is the number of readings a sparkline shows: 10 minutes at 15s.
 const sparkWidth = 40
 
+// sparkWindow is the time the sparklines cover.
+const sparkWindow = 10 * time.Minute
+
 func (m Model) metricsView() string {
 	t := m.mt
 	s := t.src
@@ -139,7 +149,11 @@ func (m Model) metricsView() string {
 		return b.String()
 	}
 	snap := t.snap
-	status := "Status " + levelText(snap.Level) + dimStyle.Render(fmt.Sprintf("  · read %s · every %s", snap.At.Local().Format("15:04:05"), m.metricsInterval().String()))
+	from := "each pod's exporter"
+	if snap.Source.Kind != "" && snap.Source.Kind != "exporter" {
+		from = snap.Source.Kind + " " + snap.Source.URL
+	}
+	status := "Status " + levelText(snap.Level) + dimStyle.Render(fmt.Sprintf("  · read %s from %s · every %s", snap.At.Local().Format("15:04:05"), from, m.metricsInterval().String()))
 	if t.loading {
 		status += dimStyle.Render(" · reading…")
 	}
@@ -149,7 +163,7 @@ func (m Model) metricsView() string {
 	}
 	b.WriteString("\n")
 
-	hist := m.cfg.Metrics.History(s.Context, s.Namespace, s.Name, time.Time{})
+	hist := t.hist
 	cols := []string{"SIGNAL", "CLUSTER"}
 	for _, in := range snap.Instances {
 		name := in.Pod
@@ -243,34 +257,8 @@ func table(cols []string, rows [][]string) string {
 	return b.String()
 }
 
-var bars = []rune("▁▂▃▄▅▆▇█")
-
 // sparkline draws the cluster-wide value of a signal over the last n
-// readings, scaled to its own range; a gap is a reading without it.
+// readings.
 func sparkline(hist []*metrics.Snapshot, sig metrics.Signal, n int) string {
-	if len(hist) > n {
-		hist = hist[len(hist)-n:]
-	}
-	lo, hi := math.Inf(1), math.Inf(-1)
-	for _, h := range hist {
-		if v, ok := h.Values[sig]; ok {
-			lo, hi = math.Min(lo, v), math.Max(hi, v)
-		}
-	}
-	if math.IsInf(lo, 1) {
-		return ""
-	}
-	var b strings.Builder
-	for _, h := range hist {
-		v, ok := h.Values[sig]
-		switch {
-		case !ok:
-			b.WriteRune(' ')
-		case hi == lo:
-			b.WriteRune(bars[0])
-		default:
-			b.WriteRune(bars[int((v-lo)/(hi-lo)*float64(len(bars)-1)+0.5)])
-		}
-	}
-	return lipgloss.NewStyle().Foreground(lipgloss.Color("75")).Render(b.String())
+	return lipgloss.NewStyle().Foreground(lipgloss.Color("75")).Render(metrics.Spark(hist, sig, n))
 }
