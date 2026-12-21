@@ -35,6 +35,7 @@ import { ago, duration, when } from './format'
 import { useLoad } from './hooks'
 import { MetricsTab } from './Metrics'
 import { MonitoringCard } from './Monitoring'
+import { LogExportCard, PgbenchForm, PoolerInsights, ReplicaCreateForm } from './Extras'
 import { PlanDialog } from './PlanDialog'
 import { href } from './router'
 import { ActionButton, Alert, BackupBadge, Empty, HealthBadge, Modal, Spinner, Status, SupportBadge } from './ui'
@@ -73,6 +74,8 @@ type Dialog =
   | { kind: 'delete' }
   | { kind: 'poolerCreate' }
   | { kind: 'poolerEdit'; pooler: Pooler }
+  | { kind: 'replicaCreate' }
+  | { kind: 'pgbench' }
 
 export function ClusterPage({ context, namespace, name, tab }: { context: string; namespace: string; name: string; tab: string }) {
   const base = clusterPath(context, namespace, name)
@@ -133,6 +136,12 @@ export function ClusterPage({ context, namespace, name, tab }: { context: string
               <ActionButton access={a?.lifecycle} danger={d.hibernation !== 'on'} onClick={() => setDialog({ kind: 'hibernate' })}>
                 {d.hibernation === 'on' ? 'Wake up…' : 'Hibernate…'}
               </ActionButton>
+              <ActionButton access={a?.restore} onClick={() => setDialog({ kind: 'replicaCreate' })}>
+                New replica cluster…
+              </ActionButton>
+              <ActionButton access={a?.createJob} onClick={() => setDialog({ kind: 'pgbench' })}>
+                pgbench…
+              </ActionButton>
               {(d.topology.replica || d.topology.distributed) && (
                 <ActionButton access={a?.lifecycle} onClick={() => setDialog({ kind: 'replica' })}>
                   {d.topology.replica ? 'Promote cluster…' : 'Demote cluster…'}
@@ -188,6 +197,7 @@ export function ClusterPage({ context, namespace, name, tab }: { context: string
       {d && tab === 'metrics' && <MetricsTab base={base} />}
       {d && tab === 'metrics' && <MonitoringCard base={base} onPlanned={planned} />}
       {d && tab === 'logs' && <Logs base={base} cluster={d} access={a} />}
+      {d && tab === 'logs' && <LogExportCard path={base} what="cluster" canEdit={a?.editCluster} bump={bump} onPlanned={planned} />}
       {d && tab === 'poolers' && (
         <PoolersCard
           base={base}
@@ -198,6 +208,7 @@ export function ClusterPage({ context, namespace, name, tab }: { context: string
           onPlanned={planned}
         />
       )}
+      {d && tab === 'poolers' && <PoolerInsights base={base} access={a} bump={bump} onPlanned={planned} />}
       {d && tab === 'upgrade' && <UpgradeCard key={bump} base={base} cluster={name} access={a} onPlanned={planned} />}
       {d && tab === 'audit' && <QueryAuditCard key={`qa#${bump}`} base={base} access={a} onPlanned={planned} />}
       {d && tab === 'audit' && <StatementsCard base={base} cluster={d} access={a} />}
@@ -328,6 +339,16 @@ export function ClusterPage({ context, namespace, name, tab }: { context: string
       {dialog?.kind === 'replica' && d && (
         <Modal title={d.topology.replica ? `Promote replica cluster ${name}` : `Demote cluster ${name}`} onClose={() => setDialog(undefined)}>
           <ReplicaClusterForm base={base} cluster={d} onPlanned={planned} />
+        </Modal>
+      )}
+      {dialog?.kind === 'replicaCreate' && d && (
+        <Modal title={`New replica cluster of ${name}`} onClose={() => setDialog(undefined)} wide>
+          <ReplicaCreateForm base={base} cluster={d} onPlanned={planned} />
+        </Modal>
+      )}
+      {dialog?.kind === 'pgbench' && d && (
+        <Modal title={`pgbench against ${name}`} onClose={() => setDialog(undefined)} wide>
+          <PgbenchForm base={base} cluster={d} onPlanned={planned} />
         </Modal>
       )}
       {dialog?.kind === 'delete' && d && (

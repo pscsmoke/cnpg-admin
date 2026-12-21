@@ -9,6 +9,7 @@ import {
   Plus,
   Search,
   ShieldCheck,
+  Boxes,
   Sun,
   type LucideIcon,
 } from 'lucide-react'
@@ -170,6 +171,7 @@ function AppSidebar({ session, route }: { session: Session; route: Route }) {
         <SidebarGroup>
           <SidebarGroupLabel>Operations</SidebarGroupLabel>
           <SidebarMenu>
+            <NavItem to={href({ page: 'operator' })} icon={Boxes} label="Operator" active={route.page === 'operator'} />
             <NavItem to={href({ page: 'audit' })} icon={ShieldCheck} label="Audit log" active={route.page === 'audit'} />
           </SidebarMenu>
         </SidebarGroup>
@@ -225,6 +227,7 @@ function Crumbs({ route }: { route: Route }) {
   if (route.page === 'fleet') items.push({ label: 'Overview' })
   if (route.page === 'create') items.push({ label: 'New cluster' })
   if (route.page === 'audit') items.splice(0, 1, { label: 'Audit log' })
+  if (route.page === 'operator') items.splice(0, 1, { label: 'Operator' })
   if (route.page === 'cluster') {
     items.push({ label: `${route.context} / ${route.namespace}` })
     items.push({ label: route.name, to: href({ ...route, tab: 'overview' }) })
@@ -325,6 +328,9 @@ function CommandMenu({
           </CommandItem>
           <CommandItem onSelect={() => go(href({ page: 'create' }))}>
             <Plus /> New cluster
+          </CommandItem>
+          <CommandItem onSelect={() => go(href({ page: 'operator' }))}>
+            <Boxes /> Operator
           </CommandItem>
           <CommandItem onSelect={() => go(href({ page: 'audit' }))}>
             <ShieldCheck /> Audit log
