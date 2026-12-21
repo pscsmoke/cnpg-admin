@@ -531,7 +531,14 @@ web Console log in as: a login role in the Cluster's spec.managed.roles that
 is a member of pg_read_all_data and pg_read_all_stats and nothing else, with
 a generated password in Secret CLUSTER-cnpg-admin-readonly. The operator
 creates the role. This is a change to the Cluster and is checked by the API
-server first.`,
+server first.
+
+CNPG 1.31 and later let only granted roles connect to the databases they
+create. There, setup also grants the role CONNECT in every Database resource,
+and declares one for the application database if it has none (the database
+itself does not change). Databases created with cnpg-admin afterwards include
+the grant; for others, run this again. The postgres database cannot be
+granted this way, so the console cannot query it there.`,
 		Example: `  cnpg-admin database console-setup --cluster pg-main -n db`,
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {

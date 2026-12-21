@@ -68,7 +68,7 @@ All CNPG resources are in API group `postgresql.cnpg.io`.
 | Client certificates | `list` `secrets` to list; `create`, `update`, `delete` `secrets` to issue, renew, revoke; `patch` `databaseroles` for operator issuance; `patch` `clusters` for `--add-hba` / `--remove-hba` |
 | Inspect databases, drift, sessions, top statements (`database inspect`, `show`, `drift`, `cluster sessions`, `cluster statements`) | `create` `pods/exec` |
 | Read-only query console | `create` `pods/portforward`; `get` `secrets` (Secret `CLUSTER-cnpg-admin-readonly`) |
-| Console setup | `create` `secrets`; `patch` `clusters` |
+| Console setup | `create` `secrets`; `patch` `clusters`; on CNPG 1.31 and later `list`, `create`, `patch` `databases` |
 | Logs, query audit records, diagnostics report logs | `get` `pods/log` |
 | Live metrics (exporter), pooler stats | `get` `pods/proxy` |
 | Log export (OTEL) | `patch` `clusters` or `poolers`; `get` `secrets` to check the named Secrets exist (optional) |
