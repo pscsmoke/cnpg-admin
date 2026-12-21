@@ -106,6 +106,7 @@ Every `cnpg-admin` command, with its flags, as `cnpg-admin <command> --help` pri
   - [`cnpg-admin cluster sync`](#cnpg-admin-cluster-sync) Show or change synchronous replication (spec.postgresql.synchronous)
     - [`cnpg-admin cluster sync set`](#cnpg-admin-cluster-sync-set) Change synchronous replication after a cluster is created
     - [`cnpg-admin cluster sync show`](#cnpg-admin-cluster-sync-show) Show what a commit waits for, and how failure-domain labels split the instances
+  - [`cnpg-admin cluster tune`](#cnpg-admin-cluster-tune) Suggest PostgreSQL parameters for the cluster's CPU, memory, storage and workload
   - [`cnpg-admin cluster unfence`](#cnpg-admin-cluster-unfence) Start PostgreSQL again in a fenced instance
   - [`cnpg-admin cluster upgrade`](#cnpg-admin-cluster-upgrade) Move a cluster to another PostgreSQL minor or major version
   - [`cnpg-admin cluster version`](#cnpg-admin-cluster-version) Show the PostgreSQL version a cluster runs and where its image comes from
@@ -1729,6 +1730,7 @@ Subcommands:
 - [`cnpg-admin cluster slots`](#cnpg-admin-cluster-slots) Show or change replication slots: standby slots and logical slot sync for failover
 - [`cnpg-admin cluster switchover`](#cnpg-admin-cluster-switchover) Make a replica the primary (planned switchover)
 - [`cnpg-admin cluster sync`](#cnpg-admin-cluster-sync) Show or change synchronous replication (spec.postgresql.synchronous)
+- [`cnpg-admin cluster tune`](#cnpg-admin-cluster-tune) Suggest PostgreSQL parameters for the cluster's CPU, memory, storage and workload
 - [`cnpg-admin cluster unfence`](#cnpg-admin-cluster-unfence) Start PostgreSQL again in a fenced instance
 - [`cnpg-admin cluster upgrade`](#cnpg-admin-cluster-upgrade) Move a cluster to another PostgreSQL minor or major version
 - [`cnpg-admin cluster version`](#cnpg-admin-cluster-version) Show the PostgreSQL version a cluster runs and where its image comes from
@@ -3543,6 +3545,42 @@ Flags:
 
 ```
   -n, --namespace string   namespace of the cluster (default: the context's namespace)
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
+<a id="cnpg-admin-cluster-tune"></a>
+
+## cnpg-admin cluster tune
+
+Suggest memory, planner, parallel query and WAL parameters from the
+instance's memory and CPU (limits, or requests), its volumes and the workload
+you name, in the style of PGTune. It does not read your queries.
+
+--apply plans the suggestions as a config change (the same as "cluster config
+set"), with a diff that says which need a restart; --only applies some of them.
+
+```
+cnpg-admin cluster tune CLUSTER [flags]
+```
+
+Examples:
+
+```sh
+  cnpg-admin cluster tune pg-main -n db
+  cnpg-admin cluster tune pg-main --workload olap
+  cnpg-admin cluster tune pg-main --apply --only shared_buffers,work_mem
+```
+
+Flags:
+
+```
+      --apply[=true|false]     plan the suggestions as a config change
+      --dry-run[=true|false]   check the change with the API server and print it without changing anything
+  -n, --namespace string       namespace of the cluster (default: the context's namespace)
+      --only strings           with --apply, only these parameters
+  -w, --workload string        workload: oltp, web, mixed, olap (default "oltp")
+  -y, --yes[=true|false]       skip the confirmation question
 ```
 
 Also takes the flags of its parent commands and the [global flags](#cnpg-admin).

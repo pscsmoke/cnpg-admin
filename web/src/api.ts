@@ -1088,3 +1088,25 @@ export interface MaintenanceList {
   runs: MaintenanceRun[]
   tasks: string[]
 }
+
+export interface TuningSuggestion {
+  name: string
+  current: string
+  suggested: string
+  default?: boolean
+  restart?: boolean
+  reason: string
+}
+
+export interface TuningAdvice {
+  namespace: string
+  cluster: string
+  workload: string
+  memory: string
+  cpu?: string
+  maxConnections: number
+  walVolume?: string
+  suggestions: TuningSuggestion[]
+  fine?: string[]
+  notes?: string[]
+}

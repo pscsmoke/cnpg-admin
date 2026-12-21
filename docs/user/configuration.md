@@ -69,6 +69,30 @@ Config tab.
 | --- | --- |
 | ![Config tab](../images/web/cluster-config.png) | ![Config plan](../images/web/plan-config.png) |
 
+### Tuning advice
+
+`cluster tune` suggests memory, planner, parallel query and WAL parameters
+from the instance's memory and CPU (limits, or requests when no limit is
+set), the volume WAL is on, and the workload you name: `oltp` (default),
+`web`, `mixed` or `olap`. It follows common sizing rules in the style of
+PGTune and does not read your queries.
+
+```sh
+cnpg-admin cluster tune orders -n db                      # suggestions, with why and reload/restart
+cnpg-admin cluster tune orders --workload olap
+cnpg-admin cluster tune orders --apply                    # plan them as a config change
+cnpg-admin cluster tune orders --apply --only shared_buffers,work_mem
+```
+
+`shared_buffers` gets a quarter of memory, since the pod's memory limit
+counts shared memory too; `effective_cache_size` three quarters; `work_mem`
+what is left spread over `max_connections`; `max_wal_size` at most a quarter
+of the WAL volume. Parameters already within a quarter of the suggestion are
+listed as fine. `--apply` goes through the same plan as `cluster config set`,
+so the diff says which values need a restart.
+
+Web: the **Tuning advice** card on the Config tab, with a box per suggestion.
+
 ## Services and external access
 
 The operator always creates `CLUSTER-rw` (the primary), `CLUSTER-r` (any

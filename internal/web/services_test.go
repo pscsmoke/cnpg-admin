@@ -2,9 +2,13 @@ package web
 
 import (
 	"context"
+	"net/http"
+	"strings"
 	"testing"
 
 	cnpgv1 "github.com/cloudnative-pg/api/pkg/api/v1"
+	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
 	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/pscsmoke/cnpg-admin/internal/core/cluster"
@@ -95,5 +99,21 @@ func TestSchedulingAPI(t *testing.T) {
 	}
 	if got.Spec.Affinity.PodAntiAffinityType != cnpgv1.PodAntiAffinityTypeRequired || len(got.Spec.TopologySpreadConstraints) != 1 {
 		t.Fatalf("spec = %+v %+v", got.Spec.Affinity, got.Spec.TopologySpreadConstraints)
+	}
+}
+
+func TestTuningAPI(t *testing.T) {
+	cl := opsCluster()
+	h := newHarness(t, cl)
+	if w := h.do("GET", "/api/clusters/prod/db/pg/tuning", nil); w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), "no memory") {
+		t.Fatalf("without memory: %d %s", w.Code, w.Body)
+	}
+	cl2 := opsCluster()
+	cl2.Name = "big"
+	cl2.Spec.Resources.Limits = corev1.ResourceList{corev1.ResourceMemory: resource.MustParse("16Gi")}
+	h = newHarness(t, cl2)
+	w := h.do("GET", "/api/clusters/prod/db/big/tuning?workload=olap", nil)
+	if a := decodeBody[cluster.Advice](t, w); w.Code != 200 || a.Workload != "olap" || len(a.Suggestions) == 0 {
+		t.Fatalf("advice: %d %s", w.Code, w.Body)
 	}
 }

@@ -64,6 +64,7 @@ func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST "+c+"/scale/plan", s.planScale)
 	mux.HandleFunc("GET "+c+"/config", s.clusterConfig)
 	mux.HandleFunc("POST "+c+"/config/plan", s.planConfig)
+	mux.HandleFunc("GET "+c+"/tuning", s.clusterTuning)
 	mux.HandleFunc("GET "+c+"/sync", s.clusterSync)
 	mux.HandleFunc("POST "+c+"/sync/plan", s.planSync)
 	mux.HandleFunc("GET "+c+"/services", s.clusterServices)
