@@ -6,10 +6,29 @@ PROMOP_VERSION    ?= 0.95.2
 PROMOP_CRDS       := $(CACHE)/prometheus-operator-$(PROMOP_VERSION)
 BARMAN_VERSION    ?= 0.16.0
 BARMAN_CRD        := $(CACHE)/barman-cloud-$(BARMAN_VERSION)-objectstores.yaml
+CERTMANAGER_VERSION ?= 1.22.0
+CERTMANAGER_MANIFEST := $(CACHE)/cert-manager-$(CERTMANAGER_VERSION).yaml
+BARMAN_MANIFEST   := $(CACHE)/barman-cloud-$(BARMAN_VERSION).yaml
+KIND_VERSION      ?= 0.33.0
+KIND              := $(CACHE)/bin/kind-$(KIND_VERSION)
+E2E_CLUSTER       ?= cnpg-admin-e2e
+# Scenarios at once: more than this makes a small machine's control plane
+# too slow for the operator to keep its leader lease.
+E2E_PARALLEL      ?= 3
+E2E_KUBECONFIG    := $(CACHE)/e2e/kubeconfig
+E2E_NODE_IMAGE    ?= kindest/node:v1.36.4@sha256:099e049362a1526b2db71494e1947aae99bd16290d7c895f2b7ea312e3cbfaed
+E2E_IMAGES        := ghcr.io/cloudnative-pg/cloudnative-pg:$(CNPG_VERSION) \
+	ghcr.io/cloudnative-pg/plugin-barman-cloud-sidecar:v$(BARMAN_VERSION) \
+	ghcr.io/cloudnative-pg/postgresql:17.6-standard-trixie \
+	ghcr.io/cloudnative-pg/postgresql:17-standard-trixie \
+	ghcr.io/cloudnative-pg/postgresql:18-standard-trixie \
+	ghcr.io/cloudnative-pg/postgresql:18-minimal-trixie
+E2E_ENV           := E2E_IMAGES="$(E2E_IMAGES)" KIND=$(KIND) E2E_CLUSTER=$(E2E_CLUSTER) E2E_KUBECONFIG=$(E2E_KUBECONFIG) E2E_NODE_IMAGE=$(E2E_NODE_IMAGE) \
+	CNPG_MANIFEST=$(CNPG_MANIFEST) CERTMANAGER_MANIFEST=$(CERTMANAGER_MANIFEST) BARMAN_MANIFEST=$(BARMAN_MANIFEST)
 VERSION           ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS           := -X github.com/pscsmoke/cnpg-admin/internal/cli.Version=$(VERSION)
 
-.PHONY: build test test-integration e2e-operator test-e2e lint fmt web web-check envtest demo screenshots docs docs-check
+.PHONY: build test test-integration test-e2e e2e-up e2e-down lint fmt web web-check envtest demo screenshots docs docs-check
 
 build:
 	go build -ldflags "$(LDFLAGS)" -o bin/cnpg-admin ./cmd/cnpg-admin
@@ -41,16 +60,33 @@ test-integration: envtest $(CNPG_MANIFEST) $(PROMOP_CRDS)/podmonitors.yaml $(PRO
 	KUBEBUILDER_ASSETS="$$(cat $(CACHE)/envtest-path)" CNPG_CRDS=$(CNPG_MANIFEST) PROMOP_CRDS=$(PROMOP_CRDS) BARMAN_CRD=$(BARMAN_CRD) \
 		go test -tags integration -count=1 ./test/integration/...
 
-# e2e-operator installs the CloudNativePG operator into the current
-# kubeconfig context and waits for it. Use a scratch cluster such as kind.
-e2e-operator: $(CNPG_MANIFEST)
-	kubectl apply --server-side -f $(CNPG_MANIFEST)
-	kubectl -n cnpg-system rollout status deployment/cnpg-controller-manager --timeout=5m
+$(CERTMANAGER_MANIFEST):
+	mkdir -p $(CACHE)
+	curl -sSLf -o $@ https://github.com/cert-manager/cert-manager/releases/download/v$(CERTMANAGER_VERSION)/cert-manager.yaml
 
-# test-e2e runs test/e2e against the current kubeconfig context: it creates,
-# changes and deletes a cluster in E2E_NAMESPACE (default cnpg-admin-e2e).
-test-e2e:
-	go test -tags e2e -count=1 -timeout 90m -v ./test/e2e/...
+$(BARMAN_MANIFEST):
+	mkdir -p $(CACHE)
+	curl -sSLf -o $@ https://github.com/cloudnative-pg/plugin-barman-cloud/releases/download/v$(BARMAN_VERSION)/manifest.yaml
+
+$(KIND):
+	mkdir -p $(dir $@)
+	GOBIN=$(CACHE)/bin go install sigs.k8s.io/kind@v$(KIND_VERSION)
+	mv $(CACHE)/bin/kind $@
+
+# Creates (or updates) the kind cluster the e2e tests use, with its own
+# kubeconfig: yours is never read or changed.
+e2e-up: $(KIND) $(CNPG_MANIFEST) $(CERTMANAGER_MANIFEST) $(BARMAN_MANIFEST)
+	$(E2E_ENV) test/e2e/up.sh
+
+e2e-down: $(KIND)
+	$(KIND) delete cluster --name $(E2E_CLUSTER) --kubeconfig $(E2E_KUBECONFIG)
+
+# Runs the binary against a live CNPG operator in kind (needs Docker and
+# kubectl). E2E_RUN=TestUpgrades picks tests; E2E_KEEP=1 keeps the namespaces
+# of failed ones. The kind cluster stays up for the next run.
+test-e2e: build e2e-up
+	E2E_BINARY=$(CURDIR)/bin/cnpg-admin E2E_KUBECONFIG=$(E2E_KUBECONFIG) \
+		go test -tags e2e -count=1 -v -timeout 50m -parallel $(E2E_PARALLEL) -run '$(E2E_RUN)' ./test/e2e/...
 
 lint:
 	go vet ./...

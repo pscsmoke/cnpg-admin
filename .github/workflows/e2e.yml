@@ -1,8 +1,8 @@
 name: E2E
 
-# Runs test/e2e against a kind cluster with the real CloudNativePG operator.
-# It takes about half an hour, so it runs on pull requests that change Go
-# code, on main, nightly, and by hand.
+# Runs test/e2e in kind with the real CloudNativePG operator: on pull
+# requests that change Go code or the suite (one CNPG version), and on main,
+# nightly and by hand (every supported one).
 on:
   push:
     branches: [main]
@@ -12,14 +12,11 @@ on:
       - go.mod
       - go.sum
       - Makefile
+      - test/e2e/**
       - .github/workflows/e2e.yml
   schedule:
     - cron: "30 9 * * *"
   workflow_dispatch:
-    inputs:
-      cnpg_version:
-        description: CloudNativePG operator version
-        required: false
 
 permissions:
   contents: read
@@ -30,42 +27,31 @@ concurrency:
 
 jobs:
   e2e:
+    name: e2e (${{ matrix.cnpg }})
     runs-on: ubuntu-latest
-    timeout-minutes: 90
-    env:
-      CNPG_VERSION: ${{ inputs.cnpg_version || '1.31.0' }}
-      E2E_NAMESPACE: cnpg-admin-e2e
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        cnpg: ${{ fromJSON(github.event_name == 'pull_request' && '["1.31.0"]' || '["1.30.3", "1.31.0"]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      # kind's default node image runs Kubernetes 1.37, where image volumes
-      # (used for extension images) are on by default.
-      - uses: helm/kind-action@v1.15.2
-        with:
-          cluster_name: cnpg-admin-e2e
-          wait: 120s
-      - name: Install the CloudNativePG operator
-        run: make e2e-operator CNPG_VERSION=$CNPG_VERSION
+      - name: Create the kind cluster
+        run: make e2e-up CNPG_VERSION=${{ matrix.cnpg }}
       - name: Run the e2e tests
-        run: make test-e2e 2>&1 | tee e2e.log
+        run: make test-e2e CNPG_VERSION=${{ matrix.cnpg }} 2>&1 | tee e2e.log
         shell: bash -o pipefail {0}
-      - name: Collect diagnostics
+      - name: Collect the operator's log
         if: failure()
-        run: |
-          mkdir -p diag
-          kubectl get all,pvc,events -n $E2E_NAMESPACE -o wide > diag/namespace.txt 2>&1 || true
-          kubectl get clusters.postgresql.cnpg.io,databases.postgresql.cnpg.io -n $E2E_NAMESPACE -o yaml > diag/resources.yaml 2>&1 || true
-          kubectl logs -n cnpg-system deployment/cnpg-controller-manager --tail=2000 > diag/operator.log 2>&1 || true
-          for p in $(kubectl get pods -n $E2E_NAMESPACE -o name 2>/dev/null); do
-            kubectl logs -n $E2E_NAMESPACE $p --all-containers --tail=500 > "diag/$(basename $p).log" 2>&1 || true
-          done
+        run: kubectl --kubeconfig .cache/e2e/kubeconfig -n cnpg-system logs deploy/cnpg-controller-manager --tail=5000 > operator.log
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: e2e-logs
+          name: e2e-logs-${{ matrix.cnpg }}
           path: |
             e2e.log
-            diag/
+            operator.log
           if-no-files-found: ignore
