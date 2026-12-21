@@ -46,6 +46,7 @@ Select a cluster and press a key:
 | `B` | **Backups**: health, schedules, Backups |
 | `D` | **Databases and roles** |
 | `P` | **Poolers** (PgBouncer) |
+| `C` | **Client certificates** |
 | `U` | **Upgrade** PostgreSQL |
 | `R` | **Restore** into a new cluster, optionally to a point in time |
 | `N` | **New cluster** from a preset |
@@ -177,6 +178,20 @@ Inside the operate screen:
 | `+` / `-` | instances |
 | `t` | session or transaction pool mode |
 | `x` | delete |
+
+### Client certificates (`C`)
+
+Every client certificate the cluster's CA signed, who renews it (the
+operator or nobody), its expiry and whether a pg_hba `cert` rule lets it in.
+
+| Key | Action |
+| --- | ------ |
+| `n` | new certificate: issued by the operator (a `DatabaseRole`) or signed by cnpg-admin, optionally with a pg_hba rule |
+| `R` | renew (certificates cnpg-admin signed) |
+| `x` / `X` | revoke / revoke and remove the user's pg_hba rule |
+| `r` | reload |
+
+See [Client certificates](databases-and-roles.md#client-certificates-passwordless-login).
 
 ### Help
 

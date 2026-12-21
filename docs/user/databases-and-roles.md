@@ -59,10 +59,45 @@ connections; the operator retries until they close.
 
 ![Drop database plan](../images/web/plan-drop-database.png)
 
+## Client certificates (passwordless login)
+
+A role can sign in with a TLS client certificate instead of a password.
+
+```sh
+cnpg-admin client-cert list pg-main -n db                      # every client cert the cluster's CA signed, who renews it, and whether pg_hba takes it
+cnpg-admin role create app_user -c pg-main --login --client-cert  # new role; the operator issues and renews its cert (CNPG 1.30+)
+cnpg-admin client-cert auto pg-main alice --add-hba            # same for an existing DatabaseRole, plus a pg_hba cert rule
+cnpg-admin client-cert issue pg-main etl --days 30 --add-hba   # cnpg-admin signs one with the client CA, like kubectl cnpg certificate
+cnpg-admin client-cert renew pg-main pg-main-etl-client-tls    # new key and cert in the same Secret
+cnpg-admin client-cert get pg-main pg-main-etl-client-tls --out ~/.pg/etl   # tls.crt, tls.key (0600), ca.crt and a psql connection string
+cnpg-admin client-cert revoke pg-main pg-main-etl-client-tls --remove-hba    # asks for the Secret name
+```
+
+Prefer `auto`: a `DatabaseRole`'s `spec.clientCertificate` has the operator
+issue the certificate into `<databaserole>-client-cert` and renew it before
+it expires (custom duration and renewal window need CNPG 1.31+). `issue` is
+for roles in `spec.managed.roles` or older CNPG: the key is made locally,
+signed with the cluster's client CA (`ca.key` in the CA Secret, so not when
+you bring your own CA without its key), and stored with the server CA in a
+`kubernetes.io/tls` Secret. Nothing renews it; `list` warns 30 days ahead.
+
+PostgreSQL only accepts a certificate when a pg_hba rule with the `cert`
+method matches the user, and CNPG adds none for your roles. `list` checks the
+rules for each user; `--add-hba` puts `hostssl all USER all cert` first in
+`spec.postgresql.pg_hba` (a reload). PostgreSQL in CNPG does not check
+revocation lists, so `revoke` deletes the Secret and a copy made earlier
+still works until it expires, unless `--remove-hba` also removes the user's
+rule.
+
+Reading a key (`get`, or **Files…** in the web) is written to the audit
+log as `clientcert.reveal`. `list` needs `list` on Secrets in the namespace.
+
 ## Where
 
 - **TUI:** select a cluster, `D`: `n` new database, `a` add role, `x` drop
   (type the name), `K` stop managing.
 - **Web:** the cluster's **Databases** and **Roles** tabs.
+- **Client certificates:** TUI key `C` (`n` new, `R` renew, `x` revoke,
+  `X` revoke and remove the pg_hba rule); web **Certificates** tab.
 
 ![Roles tab](../images/web/cluster-roles.png)

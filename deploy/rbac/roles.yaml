@@ -122,6 +122,12 @@ rules:
   - apiGroups: [""]
     resources: ["secrets"]
     verbs: ["get"]
+  # Client certificates: list finds every TLS Secret the client CA signed,
+  # issue/renew/revoke create, update and delete them. Listing Secrets shows
+  # their contents, so grant these only to people who may read them.
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["list", "create", "update", "delete"]
   # Destroying an instance: its pod, jobs and volumes (or, with --keep-pvc,
   # detaching the volumes).
   - apiGroups: [""]

@@ -54,7 +54,7 @@ A record:
 | `actor.source` | `kubeconfig` or `oidc`. |
 | `actor.osUser`, `actor.host`, `actor.remote` | The local account and machine, or the browser's address in team mode. |
 | `interface` | `cli`, `tui` or `web`. |
-| `action` | Such as `cluster.switchover`, `database.drop`, `credentials.reveal`. |
+| `action` | Such as `cluster.switchover`, `database.drop`, `credentials.reveal`, `clientcert.reveal`. |
 | `details`, `diff`, `steps` | What the plan said and the exact API calls. |
 | `result`, `error` | `started`, then `applied`, `failed` or `revealed`, and the error for a failure. |
 | `event` | Whether the Kubernetes Event was written (or why not). |

@@ -119,6 +119,13 @@ database**, **New role**, **Drop** and **Stop managing**. See
 PgBouncer poolers for the cluster: type, instances, pool mode and
 parameters. Create, edit, pause, resume and delete.
 
+### Certificates
+
+TLS client certificates signed by the cluster's CA, with expiry, who renews
+them and the pg_hba check. **New certificate…**, **Renew…**, **Revoke…** and
+**Files…** (downloads the key; audited). See
+[Client certificates](databases-and-roles.md#client-certificates-passwordless-login).
+
 ### Config
 
 ![Config tab](../images/web/cluster-config.png)

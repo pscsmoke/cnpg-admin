@@ -57,6 +57,7 @@ All CNPG resources are in API group `postgresql.cnpg.io`.
 | Databases | `list`, `create`, `patch`, `delete` `databases` |
 | Roles | `list`, `create`, `patch`, `delete` `databaseroles`; `patch` `clusters` for roles in `spec.managed.roles` |
 | Poolers | `list`, `create`, `patch`, `delete` `poolers` |
+| Client certificates | `list` `secrets` to list; `create`, `update`, `delete` `secrets` to issue, renew, revoke; `patch` `databaseroles` for operator issuance; `patch` `clusters` for `--add-hba` / `--remove-hba` |
 | Logs, query audit records, diagnostics report logs | `get` `pods/log` |
 | Live metrics (exporter) | `get` `pods/proxy` |
 | Connection credentials | `get` `secrets` (the cluster's app Secret; the superuser Secret for `--superuser`) |

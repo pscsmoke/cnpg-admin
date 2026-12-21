@@ -22,6 +22,13 @@ Every `cnpg-admin` command, with its flags, as `cnpg-admin <command> --help` pri
     - [`cnpg-admin backup schedule resume`](#cnpg-admin-backup-schedule-resume) Resume a suspended backup schedule
     - [`cnpg-admin backup schedule suspend`](#cnpg-admin-backup-schedule-suspend) Pause a backup schedule without deleting it
 - [`cnpg-admin capabilities`](#cnpg-admin-capabilities) Show which CNPG resources and plugins each context serves
+- [`cnpg-admin client-cert`](#cnpg-admin-client-cert) Manage TLS client certificates for passwordless login (list, issue, renew, revoke, auto, get)
+  - [`cnpg-admin client-cert auto`](#cnpg-admin-client-cert-auto) Have the operator issue and renew a role's certificate (DatabaseRole, CNPG 1.30+)
+  - [`cnpg-admin client-cert get`](#cnpg-admin-client-cert-get) Write a certificate's tls.crt, tls.key and ca.crt to a folder, with a psql connection string
+  - [`cnpg-admin client-cert issue`](#cnpg-admin-client-cert-issue) Sign a client certificate for a user with the cluster's client CA
+  - [`cnpg-admin client-cert list`](#cnpg-admin-client-cert-list) List a cluster's client certificates, who renews them and whether PostgreSQL takes them
+  - [`cnpg-admin client-cert renew`](#cnpg-admin-client-cert-renew) Sign a new key and certificate for the same user in an existing Secret
+  - [`cnpg-admin client-cert revoke`](#cnpg-admin-client-cert-revoke) Delete a client certificate's Secret, and optionally the user's cert rule
 - [`cnpg-admin cluster`](#cnpg-admin-cluster) Work with CloudNativePG clusters
   - [`cnpg-admin cluster check`](#cnpg-admin-cluster-check) Check operator and PostgreSQL versions against end of life, and certificate expiry
   - [`cnpg-admin cluster config`](#cnpg-admin-cluster-config) Show or change PostgreSQL parameters, CPU and memory, and volume sizes
@@ -567,6 +574,249 @@ cnpg-admin capabilities
 Aliases: `caps`
 
 Also takes the [global flags](#cnpg-admin).
+
+<a id="cnpg-admin-client-cert"></a>
+
+## cnpg-admin client-cert
+
+Client certificates let a user log in to PostgreSQL with a key instead of a
+password. Two ways to get one:
+
+  auto    The operator issues the certificate and renews it before it expires
+          (a DatabaseRole's spec.clientCertificate, CNPG 1.30+). Preferred.
+  issue   cnpg-admin signs one with the cluster's client CA, as
+          "kubectl cnpg certificate" does. Nothing renews it: use renew.
+
+Either way PostgreSQL only takes the certificate when pg_hba has a cert rule
+for the user, which CNPG does not add on its own. list shows whether each
+user has one; issue and auto add it with --add-hba.
+
+Revoking deletes the Secret. PostgreSQL in CNPG does not check revocation
+lists, so a copy of the certificate made earlier still logs in until it
+expires unless you also remove the user's cert rule (--remove-hba).
+
+Aliases: `client-certs`, `certificate`, `cert`, `certs`
+
+Also takes the [global flags](#cnpg-admin).
+
+Subcommands:
+
+- [`cnpg-admin client-cert auto`](#cnpg-admin-client-cert-auto) Have the operator issue and renew a role's certificate (DatabaseRole, CNPG 1.30+)
+- [`cnpg-admin client-cert get`](#cnpg-admin-client-cert-get) Write a certificate's tls.crt, tls.key and ca.crt to a folder, with a psql connection string
+- [`cnpg-admin client-cert issue`](#cnpg-admin-client-cert-issue) Sign a client certificate for a user with the cluster's client CA
+- [`cnpg-admin client-cert list`](#cnpg-admin-client-cert-list) List a cluster's client certificates, who renews them and whether PostgreSQL takes them
+- [`cnpg-admin client-cert renew`](#cnpg-admin-client-cert-renew) Sign a new key and certificate for the same user in an existing Secret
+- [`cnpg-admin client-cert revoke`](#cnpg-admin-client-cert-revoke) Delete a client certificate's Secret, and optionally the user's cert rule
+
+<a id="cnpg-admin-client-cert-auto"></a>
+
+## cnpg-admin client-cert auto
+
+Set spec.clientCertificate on the DatabaseRole that declares ROLE, so the
+operator issues a client certificate into Secret <databaserole>-client-cert
+and renews it before it expires. The role must be a DatabaseRole that can log
+in; roles in the cluster's spec.managed.roles cannot, so use issue for those.
+
+--lifetime and --renew-before override the operator's defaults (90 days, and
+7 days before expiry; CNPG 1.31+); renew-before must be at most half the
+lifetime.
+
+```
+cnpg-admin client-cert auto CLUSTER ROLE [flags]
+```
+
+Examples:
+
+```sh
+  cnpg-admin client-cert auto pg-main alice -n db --add-hba
+  cnpg-admin client-cert auto pg-main etl --lifetime 720h --renew-before 168h
+```
+
+Flags:
+
+```
+      --add-hba[=true|false]    add a pg_hba cert rule for the role when none takes the certificate
+      --dry-run[=true|false]    check the change with the API server and print it without changing anything
+      --lifetime duration       certificate lifetime, such as 2160h (default: the operator's, 90 days)
+  -n, --namespace string        namespace of the cluster (default: the context's namespace)
+      --renew-before duration   renew this long before expiry, such as 168h (needs --lifetime)
+  -y, --yes[=true|false]        skip the confirmation question
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
+<a id="cnpg-admin-client-cert-get"></a>
+
+## cnpg-admin client-cert get
+
+Read a client certificate's Secret and write tls.crt, tls.key (mode 0600) and
+ca.crt (the server CA) to --out, then print a libpq connection string that
+uses them with sslmode=verify-full. -o json or -o yaml prints them instead.
+
+The Secret must hold a certificate signed by the cluster's client CA. Each
+read is written to the audit log, as reading a password is.
+
+```
+cnpg-admin client-cert get CLUSTER SECRET [flags]
+```
+
+Examples:
+
+```sh
+  cnpg-admin client-cert get pg-main pg-main-alice-client-tls -n db --out ~/.pg/alice
+  cd ~/.pg/alice && psql "$(cnpg-admin client-cert get pg-main pg-main-alice-client-tls -o json | jq -r .conninfo)"
+```
+
+Flags:
+
+```
+      --force[=true|false]   overwrite files already in --out
+  -n, --namespace string     namespace of the cluster (default: the context's namespace)
+      --out string           folder to write tls.crt, tls.key and ca.crt to (made if missing)
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
+<a id="cnpg-admin-client-cert-issue"></a>
+
+## cnpg-admin client-cert issue
+
+Sign a new client certificate for USER (its common name) with the cluster's
+client CA, and store it with its key and the server CA in a kubernetes.io/tls
+Secret (default CLUSTER-USER-client-tls), as "kubectl cnpg certificate" does.
+It is valid for 90 days unless you pass --days or --lifetime, and nothing
+renews it: run "client-cert renew" before it expires, or prefer "client-cert
+auto" for a DatabaseRole on CNPG 1.30+.
+
+The key is made on your machine and sent only to the API server. Mount the
+Secret in a pod, or write the files with "client-cert get --out DIR".
+
+--add-hba adds "hostssl all USER all cert" at the top of the cluster's
+pg_hba rules when no rule takes the certificate yet (a reload, no restart).
+
+```
+cnpg-admin client-cert issue CLUSTER USER [flags]
+```
+
+Examples:
+
+```sh
+  cnpg-admin client-cert issue pg-main alice -n db --add-hba
+  cnpg-admin client-cert issue pg-main etl --days 30 --secret etl-pg-tls --dry-run
+```
+
+Flags:
+
+```
+      --add-hba[=true|false]   add a pg_hba cert rule for the user when none takes the certificate
+      --days int               days the certificate is valid (default 90)
+      --dry-run[=true|false]   check the change with the API server and print it without issuing anything
+      --lifetime duration      how long the certificate is valid, such as 720h (instead of --days)
+  -n, --namespace string       namespace of the cluster (default: the context's namespace)
+      --secret string          name of the Secret to create (default: CLUSTER-USER-client-tls)
+  -y, --yes[=true|false]       skip the confirmation question
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
+<a id="cnpg-admin-client-cert-list"></a>
+
+## cnpg-admin client-cert list
+
+List every client certificate the cluster's client CA signed: the ones the
+operator issues for DatabaseRoles, and kubernetes.io/tls Secrets made by
+cnpg-admin, kubectl cnpg certificate, cert-manager or anything else. It reads
+the Secrets in the namespace (list on Secrets); private keys are not shown.
+
+```
+cnpg-admin client-cert list CLUSTER [flags]
+```
+
+Aliases: `ls`
+
+Examples:
+
+```sh
+  cnpg-admin client-cert list pg-main -n db
+  cnpg-admin client-cert list pg-main -o json | jq '.certs[] | select(.level != "ok")'
+```
+
+Flags:
+
+```
+  -n, --namespace string   namespace of the cluster (default: the context's namespace)
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
+<a id="cnpg-admin-client-cert-renew"></a>
+
+## cnpg-admin client-cert renew
+
+Replace the key and certificate in SECRET with new ones for the same user,
+signed by the cluster's client CA. It works for certificates made by
+cnpg-admin, kubectl cnpg certificate or another tool; the operator and
+cert-manager renew their own. The old certificate keeps working until it
+expires; pods that mount the Secret get the new files on their own.
+
+```
+cnpg-admin client-cert renew CLUSTER SECRET [flags]
+```
+
+Examples:
+
+```sh
+  cnpg-admin client-cert renew pg-main pg-main-alice-client-tls -n db
+  cnpg-admin client-cert renew pg-main etl-pg-tls --days 30
+```
+
+Flags:
+
+```
+      --days int               days the new certificate is valid (default 90)
+      --dry-run[=true|false]   check the change with the API server and print it without renewing anything
+      --lifetime duration      how long the new certificate is valid, such as 720h (instead of --days)
+  -n, --namespace string       namespace of the cluster (default: the context's namespace)
+  -y, --yes[=true|false]       skip the confirmation question
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
+<a id="cnpg-admin-client-cert-revoke"></a>
+
+## cnpg-admin client-cert revoke
+
+Delete the Secret holding a client certificate. For a certificate the
+operator issues, spec.clientCertificate on its DatabaseRole is turned off
+first so the operator does not issue it again.
+
+PostgreSQL in CNPG does not check revocation lists, so a copy of the
+certificate made before still logs in until it expires. --remove-hba also
+removes pg_hba cert rules written for exactly this user, which stops every
+certificate for the user from logging in.
+
+You are asked to type the Secret name; --yes skips the question.
+
+```
+cnpg-admin client-cert revoke CLUSTER SECRET [flags]
+```
+
+Examples:
+
+```sh
+  cnpg-admin client-cert revoke pg-main pg-main-alice-client-tls -n db --remove-hba
+```
+
+Flags:
+
+```
+      --dry-run[=true|false]      check the change with the API server and print it without revoking anything
+  -n, --namespace string          namespace of the cluster (default: the context's namespace)
+      --remove-hba[=true|false]   also remove pg_hba cert rules for exactly this user
+  -y, --yes[=true|false]          skip the confirmation question
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
 
 <a id="cnpg-admin-cluster"></a>
 
@@ -2338,7 +2588,7 @@ Subcommands:
 
 Create a PostgreSQL role. By default cnpg-admin creates a DatabaseRole
 resource (CNPG 1.30+). A role that can log in gets a password generated by
-the operator into the Secret <resource>-password (CNPG 1.31+) unless you
+the operator into the Secret <resource>-password (CNPG 1.30+) unless you
 pass --password-secret or --no-password; on CNPG 1.30 pass one of those.
 
 --in-cluster-spec adds the role to the Cluster's spec.managed.roles instead,
@@ -2369,6 +2619,7 @@ Flags:
 
 ```
       --bypassrls[=true|false]           the role bypasses row-level security
+      --client-cert[=true|false]         have the operator issue and renew a TLS client certificate for the role (DatabaseRole, CNPG 1.30+; needs --login)
   -c, --cluster string                   CNPG cluster to create the role on (required)
       --comment string                   comment on the role
       --connection-limit int             maximum concurrent connections (-1 means no limit) (default -1)
