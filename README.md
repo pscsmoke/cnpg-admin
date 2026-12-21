@@ -87,6 +87,7 @@ Start at [docs/README.md](docs/README.md) for the full index.
 ```sh
 make test               # unit tests
 make test-integration   # CLI against a real API server with the CNPG CRDs (envtest)
+make test-e2e           # CLI against kind + the real CNPG operator
 make lint
 make build              # bin/cnpg-admin
 make web                # rebuild the web frontend (needs Node.js 22+)

@@ -9,7 +9,7 @@ BARMAN_CRD        := $(CACHE)/barman-cloud-$(BARMAN_VERSION)-objectstores.yaml
 VERSION           ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS           := -X github.com/pscsmoke/cnpg-admin/internal/cli.Version=$(VERSION)
 
-.PHONY: build test test-integration lint fmt web web-check envtest demo screenshots docs docs-check
+.PHONY: build test test-integration e2e-operator test-e2e lint fmt web web-check envtest demo screenshots docs docs-check
 
 build:
 	go build -ldflags "$(LDFLAGS)" -o bin/cnpg-admin ./cmd/cnpg-admin
@@ -41,9 +41,21 @@ test-integration: envtest $(CNPG_MANIFEST) $(PROMOP_CRDS)/podmonitors.yaml $(PRO
 	KUBEBUILDER_ASSETS="$$(cat $(CACHE)/envtest-path)" CNPG_CRDS=$(CNPG_MANIFEST) PROMOP_CRDS=$(PROMOP_CRDS) BARMAN_CRD=$(BARMAN_CRD) \
 		go test -tags integration -count=1 ./test/integration/...
 
+# e2e-operator installs the CloudNativePG operator into the current
+# kubeconfig context and waits for it. Use a scratch cluster such as kind.
+e2e-operator: $(CNPG_MANIFEST)
+	kubectl apply --server-side -f $(CNPG_MANIFEST)
+	kubectl -n cnpg-system rollout status deployment/cnpg-controller-manager --timeout=5m
+
+# test-e2e runs test/e2e against the current kubeconfig context: it creates,
+# changes and deletes a cluster in E2E_NAMESPACE (default cnpg-admin-e2e).
+test-e2e:
+	go test -tags e2e -count=1 -timeout 90m -v ./test/e2e/...
+
 lint:
 	go vet ./...
 	go vet -tags integration ./test/...
+	go vet -tags e2e ./test/...
 	@test -z "$$(gofmt -l .)" || (echo "gofmt needed:"; gofmt -l .; exit 1)
 
 fmt:

@@ -301,6 +301,7 @@ Nothing else is stored: no database, no cache, no session files.
 | ----- | --- |
 | Core logic | Unit tests with controller-runtime's fake client and golden inputs (`make test`). |
 | CLI end to end | `make test-integration`: envtest starts a real kube-apiserver and etcd with the CNPG release CRDs (CI runs CNPG 1.30 and 1.31), so dry runs, strict field validation and RBAC are real. |
+| Live operator | `make test-e2e` (E2E workflow on kind): the CLI creates, changes and deletes a real cluster and waits for the operator to act on each change. |
 | Web | Go handler tests per API; `make web-check` fails if the committed frontend build is stale. |
 | CLI reference | `make docs-check` fails if `docs/reference/cli.md` does not match the commands. |
 | Manual and screenshots | `make demo` seeds a fake fleet (envtest plus a fake exporter and kubelet); `make screenshots` drives the web UI with Playwright and the TUI in tmux. |
