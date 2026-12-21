@@ -198,6 +198,47 @@ unfence the instance/all, `h` hibernate or wake, `p` promote or demote the
 cluster. In the web dashboard: Restart…, Fence…, Hibernate… and Promote/Demote
 cluster… on the cluster page, and per-instance Restart… and Fence… buttons.
 
+### Versions, certificates, logs, reports and deleting a cluster
+
+```sh
+cnpg-admin cluster check -A                                # PostgreSQL + operator vs end of life, cert expiry
+cnpg-admin cluster check orders -n db                      # full report for one cluster
+cnpg-admin cluster check -A --context prod --fail-on critical   # exit 3, for monitoring
+cnpg-admin cluster logs orders -a --since 10m              # every instance, merged by time
+cnpg-admin cluster logs orders -a -f                       # follow every instance
+cnpg-admin cluster report orders -n db > orders.md         # diagnostics report (Markdown; -o json for all)
+cnpg-admin cluster report orders -n db --no-logs --file orders.md
+cnpg-admin cluster delete orders-old -n db --dry-run       # what goes and what stays
+cnpg-admin cluster delete orders-old -n db                 # type db/orders-old to confirm
+```
+
+`check` grades PostgreSQL (past end of life is critical, within 90 days or a
+patch behind is a warning), the CloudNativePG operator (found by its
+Deployment, or the version it stamps on instance pods when you can't list
+Deployments), the CNPG-I plugins a cluster loads, and its TLS certificates
+from `status.certificates.expirations`: the operator renews the ones it made
+7 days ahead, so one inside that window is a warning; ones you provide warn
+at 30 days and are critical at 7. Release dates are a table built into
+cnpg-admin, dated in `internal/core/support/eol.go`; a newer version shows as
+unknown. The fleet views (CLI `check`, TUI `CHECK` column, web Check column)
+use the same grades.
+
+`report` gathers status, conditions, versions, certificates, backup health,
+pods (restarts, last termination), volumes, events, the spec and the recent
+log of every instance. It never reads a Secret; logs can hold SQL with data,
+so `--no-logs` leaves them out.
+
+`delete` removes the Cluster; Kubernetes deletes the pods, volumes, services
+and operator-made secrets it owns. Backups in the object store and volume
+snapshots are kept. The plan lists the volumes, clusters that replicate from
+it, and the Databases, DatabaseRoles, Poolers, ScheduledBackups and Backups
+that stay behind, and you type `NAMESPACE/NAME` to confirm.
+
+In the TUI ops screen: `D` writes the diagnostics report to the current directory, `d`
+deletes the cluster, and in logs `a` switches to every instance. In the web:
+Diagnostics report and Delete… on the cluster page, a Versions and
+certificates card on the overview, and "All instances" in the Logs tab.
+
 ### Connection poolers (PgBouncer)
 
 ```sh
@@ -345,6 +386,22 @@ standard credential chains. History then comes from the backend (`--window
 24h` in the CLI, up to 7 days in the web), and volume usage is added. See
 [docs/metrics-backends.md](docs/metrics-backends.md).
 
+To get the metrics there, `cnpg-admin monitoring setup` writes (or, with
+`--apply`, creates after a dry run) a Prometheus Operator PodMonitor, an AKS
+Azure Monitor PodMonitor, an OpenTelemetry Collector that remote-writes to
+Prometheus or Amazon Managed Prometheus, or a plain scrape config, with
+exporter TLS handled per cluster. `cnpg-admin monitoring check` then says
+which instances the backend has. The web Metrics tab has the same, under
+"Send metrics to a backend".
+
+```sh
+cnpg-admin monitoring setup -n db                      # detects the target, prints YAML
+cnpg-admin monitoring setup -A --target otel --apply \
+    --remote-write https://aps-workspaces.eu-west-1.amazonaws.com/workspaces/ws-1234/api/v1/remote_write \
+    --role-arn arn:aws:iam::123456789012:role/cnpg-otel
+cnpg-admin monitoring check -A --metrics-url https://aps-workspaces.eu-west-1.amazonaws.com/workspaces/ws-1234
+```
+
 ### Fleet view (TUI)
 
 ```sh
@@ -374,6 +431,10 @@ backups, databases and roles. From a cluster you can restore into a new
 cluster (latest, a time, LSN, transaction ID, restore point or end of a
 backup), create and drop databases and roles, back up now, switch over,
 scale, read instance logs (a Logs tab) and show the connection credentials.
+
+The dashboard has light and dark themes (the sun, moon and screen switch in
+the header; the screen follows your system setting) and a command palette:
+press ⌘K or Ctrl+K to jump to any cluster, page or cluster tab.
 
 It acts as you, with your kubeconfig, so Kubernetes RBAC decides what it can
 do; actions RBAC denies are greyed out (checked with
@@ -463,6 +524,18 @@ build` and `go install` need no Node.js. After changing `web/`, run `make
 web` and commit the result; CI fails if the committed build is stale. For
 frontend work, run `cnpg-admin serve` and `npm run dev` in `web/`, which
 proxies the API (open the Vite URL with `?token=` from the serve link).
+
+The UI uses [shadcn/ui](https://ui.shadcn.com) components (copied into
+`web/src/components/ui`, built on Radix) with Tailwind CSS v4 and Recharts.
+Colours are CSS variables in `web/src/index.css`, light under `:root` and dark
+under `.dark`; use them (`bg-card`, `text-muted-foreground`, `text-success`…)
+rather than fixed colours, so both themes keep their WCAG AA contrast. Older
+screens still use the classes in `web/src/styles.css`, which read the same
+variables. Note two names differ from shadcn's: `--muted` is muted *text*
+(shadcn's `--muted-foreground`) and `--accent` is the brand colour; the
+surfaces are `--muted-background` and `--accent-background`. The server's
+Content-Security-Policy allows styles only from the binary plus a per-page
+nonce, so avoid libraries that inject `<style>` elements without one.
 
 Targets CloudNativePG 1.30 and later. CNPG types come from
 [`github.com/cloudnative-pg/api`](https://pkg.go.dev/github.com/cloudnative-pg/api).

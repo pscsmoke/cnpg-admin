@@ -150,6 +150,10 @@ type Line struct {
 	Message string `json:"message"`
 	// Raw is the line as the container wrote it.
 	Raw string `json:"raw"`
+	// Pod is the instance the line came from, set when several are read.
+	Pod string `json:"pod,omitempty"`
+	// at is the full-precision time, for merging several instances' logs.
+	at time.Time
 }
 
 // String is the readable form: time, level, logger and message.
@@ -201,6 +205,7 @@ func Parse(raw string) (l Line) {
 	if err := json.Unmarshal([]byte(raw), &v); err != nil {
 		return l
 	}
+	l.at = instant(v.TS)
 	if v.Logger == "pgaudit" {
 		if e, ok := ParseAudit(raw); ok {
 			l.Time, l.Level, l.Logger = timestamp(v.TS), "AUDIT", v.Logger
@@ -263,6 +268,24 @@ func isControl(r rune) bool {
 		return true // line separators and bidirectional overrides
 	}
 	return false
+}
+
+// instant reads zap's ts at full precision; zero when absent or unreadable.
+func instant(ts json.RawMessage) time.Time {
+	if len(ts) == 0 {
+		return time.Time{}
+	}
+	var s string
+	if json.Unmarshal(ts, &s) == nil {
+		t, _ := time.Parse(time.RFC3339Nano, s)
+		return t
+	}
+	var f float64
+	if json.Unmarshal(ts, &f) == nil {
+		sec, frac := math.Modf(f)
+		return time.Unix(int64(sec), int64(frac*1e9))
+	}
+	return time.Time{}
 }
 
 // timestamp reads zap's ts, a string or epoch seconds, as UTC to the second.

@@ -150,9 +150,20 @@ func (g *guard) wrap(next http.Handler) http.Handler {
 	})
 }
 
+// csp is the Content-Security-Policy. A nonce, set only on the page
+// itself, lets the frontend's UI library add the few <style> elements it
+// needs (scroll locking under dialogs); nothing else may inject styles.
+func csp(nonce string) string {
+	style := "style-src 'self'"
+	if nonce != "" {
+		style += " 'nonce-" + nonce + "'"
+	}
+	return "default-src 'self'; img-src 'self' data:; " + style + "; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+}
+
 func securityHeaders(w http.ResponseWriter) {
 	h := w.Header()
-	h.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+	h.Set("Content-Security-Policy", csp(""))
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("X-Frame-Options", "DENY")
 	// The startup link carries the token; never leak it in a Referer.

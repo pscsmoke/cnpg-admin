@@ -13,6 +13,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/pscsmoke/cnpg-admin/internal/core/backup"
+	"github.com/pscsmoke/cnpg-admin/internal/core/support"
 )
 
 // Instance is one PostgreSQL instance (pod) of a cluster.
@@ -99,6 +100,8 @@ func Get(ctx context.Context, c client.Reader, kubeContext, namespace, name stri
 		d.EventsError = err.Error()
 	}
 	d.Events = evs
+	op := support.FindOperator(ctx, c, namespace, now)
+	d.Support = support.CheckCluster(&cl, &op, now)
 	if h, err := backup.CheckCluster(ctx, c, namespace, name, now, backup.HealthOptions{}); err == nil {
 		d.BackupHealth = h
 		if t := h.LastSuccessful; t != nil {

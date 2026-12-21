@@ -10,11 +10,14 @@ import {
   type Pooler,
   type Role,
   type Schedule,
+  type SupportReport,
   headline,
+  supportHeadline,
 } from './api'
 import {
   BackupForm,
   CredentialsPanel,
+  DeleteClusterForm,
   FenceForm,
   HibernateForm,
   Logs,
@@ -28,16 +31,17 @@ import { BackupHealthCard, ScheduleForm, SchedulesCard } from './Schedules'
 import { PoolerForm, PoolersCard, UpgradeCard } from './Poolers'
 import { ConfigEditor } from './Config'
 import { DatabaseCreateForm, DatabaseDropForm, RestoreForm, RoleCreateForm, RoleDropForm } from './Forms'
-import { ago, when } from './format'
+import { ago, duration, when } from './format'
 import { useLoad } from './hooks'
 import { MetricsTab } from './Metrics'
+import { MonitoringCard } from './Monitoring'
 import { PlanDialog } from './PlanDialog'
 import { href } from './router'
-import { ActionButton, Alert, BackupBadge, Empty, HealthBadge, Modal, Spinner, Status } from './ui'
+import { ActionButton, Alert, BackupBadge, Empty, HealthBadge, Modal, Spinner, Status, SupportBadge } from './ui'
 
 const REFRESH_MS = 15000
 
-const TABS = [
+export const TABS = [
   ['overview', 'Overview'],
   ['metrics', 'Metrics'],
   ['backups', 'Backups'],
@@ -66,6 +70,7 @@ type Dialog =
   | { kind: 'replica' }
   | { kind: 'scheduleCreate' }
   | { kind: 'scheduleEdit'; schedule: Schedule }
+  | { kind: 'delete' }
   | { kind: 'poolerCreate' }
   | { kind: 'poolerEdit'; pooler: Pooler }
 
@@ -91,10 +96,6 @@ export function ClusterPage({ context, namespace, name, tab }: { context: string
   const d = detail.data
   return (
     <main className="page">
-      <nav className="crumbs" aria-label="Breadcrumb">
-        <a href="#/">Fleet</a> <span>/</span> <span className="muted">{context}</span> <span>/</span>{' '}
-        <span className="muted">{namespace}</span>
-      </nav>
       <div className="page-head">
         <div>
           <h1>
@@ -137,6 +138,17 @@ export function ClusterPage({ context, namespace, name, tab }: { context: string
                   {d.topology.replica ? 'Promote cluster…' : 'Demote cluster…'}
                 </ActionButton>
               )}
+              <a
+                className="btn btn-secondary"
+                href={`${base}/report`}
+                download
+                title="Download a diagnostics report (Markdown): status, versions, certificates, backups, pods, events and recent logs. No secrets."
+              >
+                Diagnostics report
+              </a>
+              <ActionButton access={a?.deleteCluster} danger onClick={() => setDialog({ kind: 'delete' })}>
+                Delete…
+              </ActionButton>
             </>
           )}
           <button type="button" className="btn btn-secondary" onClick={detail.reload} disabled={detail.loading}>
@@ -174,6 +186,7 @@ export function ClusterPage({ context, namespace, name, tab }: { context: string
         />
       )}
       {d && tab === 'metrics' && <MetricsTab base={base} />}
+      {d && tab === 'metrics' && <MonitoringCard base={base} onPlanned={planned} />}
       {d && tab === 'logs' && <Logs base={base} cluster={d} access={a} />}
       {d && tab === 'poolers' && (
         <PoolersCard
@@ -317,6 +330,11 @@ export function ClusterPage({ context, namespace, name, tab }: { context: string
           <ReplicaClusterForm base={base} cluster={d} onPlanned={planned} />
         </Modal>
       )}
+      {dialog?.kind === 'delete' && d && (
+        <Modal title={`Delete cluster ${name}`} onClose={() => setDialog(undefined)}>
+          <DeleteClusterForm base={base} cluster={d} onPlanned={planned} />
+        </Modal>
+      )}
       {dialog?.kind === 'credentials' && d && (
         <Modal title={`Connect to ${name}`} onClose={() => setDialog(undefined)} wide>
           <CredentialsPanel base={base} cluster={d} access={a} />
@@ -327,6 +345,10 @@ export function ClusterPage({ context, namespace, name, tab }: { context: string
           plan={plan}
           onClose={() => setPlan(undefined)}
           onApplied={() => {
+            if (plan.kind === 'cluster.delete') {
+              window.location.hash = '#/'
+              return
+            }
             setBump((b) => b + 1)
             detail.reload()
           }}
@@ -366,6 +388,18 @@ function Overview({
         <Stat label="Last backup" value={d.lastBackup ? `${ago(d.lastBackup)} ago` : 'never'} title={when(d.lastBackup)} warn={!d.lastBackup} />
         <Stat label="Backup health" value={bh ? bh.level : '–'} title={bh ? headline(bh) : undefined} warn={!!bh && bh.level !== 'ok'} />
         <Stat label="Restorable from" value={d.firstRecoverability ? when(d.firstRecoverability) : '–'} />
+        <Stat
+          label="PostgreSQL"
+          value={d.support?.postgres.version || '–'}
+          title={d.support?.postgres.text}
+          warn={!!d.support && (d.support.postgres.level === 'warning' || d.support.postgres.level === 'critical')}
+        />
+        <Stat
+          label="Next cert expiry"
+          value={d.support?.nextCertExpiry ? expiresIn(d.support.nextCertExpiry) : '–'}
+          title={d.support?.nextCertExpiry ? when(d.support.nextCertExpiry) : undefined}
+          warn={!!d.support && (d.support.certLevel === 'warning' || d.support.certLevel === 'critical')}
+        />
         <Stat label="Age" value={ago(d.created)} title={when(d.created)} />
       </div>
 
@@ -401,6 +435,12 @@ function Overview({
           <button type="button" className="link" onClick={onBackups}>
             Backup details
           </button>
+        </Alert>
+      )}
+      {d.support && (d.support.level === 'warning' || d.support.level === 'critical') && (
+        <Alert kind={d.support.level === 'critical' ? 'error' : 'warn'}>
+          <SupportBadge report={d.support} /> {supportHeadline(d.support)}
+          {d.support.findings.length > 1 && ` (and ${d.support.findings.length - 1} more below)`}
         </Alert>
       )}
       {!bh && d.lastFailedBackup && (!d.lastBackup || Date.parse(d.lastFailedBackup) > Date.parse(d.lastBackup)) && (
@@ -475,6 +515,8 @@ function Overview({
         </section>
       </div>
 
+      {d.support && <SupportCard r={d.support} />}
+
       <section className="card">
         <h2>Conditions</h2>
         {d.conditions.length === 0 ? (
@@ -540,6 +582,82 @@ function Overview({
         )}
       </section>
     </>
+  )
+}
+
+function expiresIn(iso: string): string {
+  const left = Date.parse(iso) - Date.now()
+  return left <= 0 ? 'expired' : `in ${duration(left)}`
+}
+
+function SupportCard({ r }: { r: SupportReport }) {
+  const op = r.operator
+  return (
+    <section className="card">
+      <h2>
+        Versions and certificates <SupportBadge report={r} />
+      </h2>
+      <dl className="kv">
+        <dt>PostgreSQL</dt>
+        <dd>
+          <SupportBadge report={{ ...r, level: r.postgres.level }} /> {r.postgres.text}
+        </dd>
+        <dt>Operator</dt>
+        <dd>
+          {op ? (
+            <>
+              <SupportBadge report={{ ...r, level: op.status.level }} /> {op.status.text}
+              {op.name ? (
+                <span className="muted">
+                  {' '}
+                  (Deployment {op.namespace}/{op.name})
+                </span>
+              ) : op.source ? (
+                <span className="muted"> (from {op.source})</span>
+              ) : null}
+              {op.error && <div className="sub">{op.error}</div>}
+            </>
+          ) : (
+            '–'
+          )}
+        </dd>
+        {r.plugins.length > 0 && (
+          <>
+            <dt>Plugins</dt>
+            <dd>{r.plugins.map((p) => `${p.name} ${p.version}`).join(', ')}</dd>
+          </>
+        )}
+      </dl>
+      {r.certificates.length === 0 ? (
+        <Empty>The operator has not reported certificate expiry yet.</Empty>
+      ) : (
+        <table className="table compact">
+          <thead>
+            <tr>
+              <th>Secret</th>
+              <th>Used for</th>
+              <th>Expires</th>
+              <th>Renewed by</th>
+              <th>State</th>
+            </tr>
+          </thead>
+          <tbody>
+            {r.certificates.map((c) => (
+              <tr key={c.secret} className={c.level === 'critical' || c.level === 'warning' ? 'row-warn' : ''}>
+                <td className="mono">{c.secret}</td>
+                <td>{c.purpose}</td>
+                <td title={c.expires ? when(c.expires) : undefined}>{c.expires ? when(c.expires) : '–'}</td>
+                <td>{c.managed ? 'the operator' : <strong>you</strong>}</td>
+                <td title={c.text}>
+                  <SupportBadge report={{ ...r, level: c.level }} />
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      <p className="sub">Release dates are built into cnpg-admin; a version newer than its table shows as unknown.</p>
+    </section>
   )
 }
 

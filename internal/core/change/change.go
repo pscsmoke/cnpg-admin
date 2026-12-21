@@ -94,7 +94,17 @@ func (p *Plan) Add(label, value string) { p.Details = append(p.Details, Detail{l
 // nothing is stored. Objects are copied, so a plan can be applied twice
 // (dry run, then for real).
 func (p *Plan) Apply(ctx context.Context, c client.Client, dryRun bool) error {
+	// A dry run creates nothing, so objects in a Namespace the plan itself
+	// creates cannot be checked: the API server answers that the namespace
+	// does not exist. Those steps are skipped in a dry run.
+	newNamespaces := map[string]bool{}
 	for _, s := range p.Steps {
+		if dryRun && s.Object.GetNamespace() != "" && newNamespaces[s.Object.GetNamespace()] {
+			continue
+		}
+		if s.Verb == Create && s.Kind == "Namespace" {
+			newNamespaces[s.Object.GetName()] = true
+		}
 		obj := s.Object.DeepCopyObject().(client.Object)
 		var err error
 		switch s.Verb {

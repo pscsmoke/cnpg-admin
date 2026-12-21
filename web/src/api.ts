@@ -15,6 +15,58 @@ export interface ClusterSummary {
   lastBackup?: string
   created: string
   backupHealth?: BackupHealth
+  support?: SupportReport
+}
+
+// Versions and certificates (internal/core/support).
+export type SupportLevel = 'ok' | 'warning' | 'critical' | 'unknown'
+
+export interface VersionStatus {
+  version: string
+  line?: string
+  latest?: string
+  eol?: string
+  level: SupportLevel
+  text: string
+}
+
+export interface Operator {
+  version?: string
+  namespace?: string
+  name?: string
+  image?: string
+  source?: string
+  status: VersionStatus
+  error?: string
+}
+
+export interface Certificate {
+  secret: string
+  purpose: string
+  expires?: string
+  managed: boolean
+  level: SupportLevel
+  text: string
+}
+
+export interface SupportReport {
+  level: SupportLevel
+  postgres: VersionStatus
+  major?: number
+  operator?: Operator
+  plugins: { name: string; version: string }[]
+  certificates: Certificate[]
+  nextCertExpiry?: string
+  certLevel: SupportLevel
+  findings: { level: SupportLevel; text: string }[]
+}
+
+export function supportHeadline(r: SupportReport): string {
+  for (const l of ['critical', 'warning'] as const) {
+    const f = r.findings.find((x) => x.level === l)
+    if (f) return f.text
+  }
+  return r.level === 'unknown' ? r.postgres.text : 'Supported versions, certificates fine'
 }
 
 export type BackupLevel = 'ok' | 'warning' | 'critical'
@@ -341,12 +393,21 @@ export interface LogLine {
   logger?: string
   message: string
   raw: string
+  pod?: string
 }
 
 export interface LogResult {
   pod: string
   instances: string[]
   lines: LogLine[]
+  at: string
+}
+
+// Every instance's log merged by time (logs?all=true).
+export interface AllLogResult {
+  instances: string[]
+  lines: LogLine[]
+  errors?: Record<string, string>
   at: string
 }
 
@@ -655,4 +716,38 @@ export function formatMetric(unit: MetricUnit, v: number | undefined | null): st
   }
   const a = Math.abs(v)
   return a >= 1e9 ? `${(v / 1e9).toFixed(2)}B` : a >= 1e6 ? `${(v / 1e6).toFixed(1)}M` : a >= 1e4 ? `${(v / 1e3).toFixed(1)}k` : v.toFixed(0)
+}
+
+// Monitoring setup: the configuration that gets metrics into a backend.
+export type MonitoringTarget = 'podmonitor' | 'azure' | 'otel' | 'scrape-config'
+
+export interface MonitoringRequest {
+  target?: MonitoringTarget
+  labels?: Record<string, string>
+  remoteWrite?: string
+  region?: string
+  roleArn?: string
+  tokenSecret?: string
+  collectorNamespace?: string
+  volumeStats?: boolean
+}
+
+export interface MonitoringSetupView {
+  environment: { podMonitor: boolean; azurePodMonitor: boolean; selectorLabels?: Record<string, string>; notes?: string[] }
+  targets: MonitoringTarget[]
+  setup?: {
+    target: MonitoringTarget
+    interval: string
+    files: { name: string; content: string }[]
+    notes: string[]
+    queryUrl?: string
+  }
+  error?: string
+}
+
+export interface MonitoringCheck {
+  source: MetricSource
+  instances: { namespace: string; cluster: string; pod: string; found: boolean; up: boolean; volume: boolean; error?: string }[]
+  ok: boolean
+  hints: string[]
 }
