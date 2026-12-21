@@ -59,6 +59,12 @@ func ClusterChecks(namespace, cluster, appSecret, superuserSecret string) []Chec
 		{Key: "deleteCluster", Verb: "delete", Group: cnpgGroup, Resource: "clusters", Namespace: namespace, Name: cluster},
 		{Key: "restartPrimary", Verb: "patch", Group: cnpgGroup, Resource: "clusters/status", Namespace: namespace, Name: cluster},
 		{Key: "restartPod", Verb: "delete", Group: "", Resource: "pods", Namespace: namespace},
+		{Key: "listPoolers", Verb: "list", Group: cnpgGroup, Resource: "poolers", Namespace: namespace},
+		{Key: "createPooler", Verb: "create", Group: cnpgGroup, Resource: "poolers", Namespace: namespace},
+		{Key: "editPooler", Verb: "patch", Group: cnpgGroup, Resource: "poolers", Namespace: namespace},
+		{Key: "deletePooler", Verb: "delete", Group: cnpgGroup, Resource: "poolers", Namespace: namespace},
+		// An in-place upgrade patches the Cluster; one by import creates one.
+		{Key: "upgrade", Verb: "patch", Group: cnpgGroup, Resource: "clusters", Namespace: namespace, Name: cluster},
 		{Key: "logs", Verb: "get", Group: "", Resource: "pods/log", Namespace: namespace},
 		{Key: "metrics", Verb: "get", Group: "", Resource: "pods/proxy", Namespace: namespace},
 		{Key: "appCredentials", Verb: "get", Group: "", Resource: "secrets", Namespace: namespace, Name: appSecret},

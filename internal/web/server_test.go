@@ -68,8 +68,8 @@ func newHarness(t *testing.T, objs ...client.Object) *harness {
 		Recorder: &audit.Recorder{Log: &audit.File{Path: h.log}, Events: true, Interface: audit.Web, Now: func() time.Time { return h.now }},
 		Now:      func() time.Time { return h.now },
 		Assets:   fstest.MapFS{"index.html": {Data: []byte("<html>app</html>")}, "assets/app.js": {Data: []byte("js")}},
-		MetricsSource: func(*kube.Clients) metrics.Source {
-			return testMetrics{h}
+		MetricsSource: func(context.Context, *kube.Clients) (metrics.Source, error) {
+			return testMetrics{h}, nil
 		},
 	})
 	if err != nil {

@@ -99,9 +99,9 @@ func newClusterCommand(g *globalOptions) *cobra.Command {
 	}
 	list.Flags().StringVarP(&namespace, "namespace", "n", "", "namespace to list (default: the context's namespace)")
 	list.Flags().BoolVarP(&allNamespaces, "all-namespaces", "A", false, "list clusters in every namespace")
-	cmd.AddCommand(list, newRestoreCommand(g), newSwitchoverCommand(g), newScaleCommand(g), newLogsCommand(g), newCredentialsCommand(g),
+	cmd.AddCommand(list, newCreateCommand(g), newRestoreCommand(g), newSwitchoverCommand(g), newScaleCommand(g), newLogsCommand(g), newCredentialsCommand(g),
 		newHibernateCommand(g, true), newHibernateCommand(g, false), newFenceCommand(g, true), newFenceCommand(g, false),
-		newRestartCommand(g), newReplicaCommand(g), newQueryAuditCommand(g), newCheckCommand(g), newDeleteCommand(g), newReportCommand(g))
+		newRestartCommand(g), newReplicaCommand(g), newUpgradeCommand(g), newVersionInfoCommand(g), newQueryAuditCommand(g), newConfigCommand(g), newCheckCommand(g), newDeleteCommand(g), newReportCommand(g))
 	return cmd
 }
 

@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -12,29 +13,41 @@ import (
 	"github.com/pscsmoke/cnpg-admin/internal/core/metrics"
 )
 
-// collectors keeps one metrics collector, and so one history, per context.
+// collectors keeps one metrics collector, and so one history, per context
+// and person: a collector reads with the clients it was made with and
+// reuses recent readings, so in team mode it must never serve someone else.
 type collectors struct {
 	mu  sync.Mutex
 	set map[string]*metrics.Collector
 }
 
-func (s *Server) collector(c *kube.Clients) *metrics.Collector {
+func (s *Server) collector(r *http.Request, c *kube.Clients) (*metrics.Collector, error) {
+	key := c.Context + "\x00" + owner(r)
 	s.metrics.mu.Lock()
 	defer s.metrics.mu.Unlock()
 	if s.metrics.set == nil {
 		s.metrics.set = map[string]*metrics.Collector{}
 	}
-	col, ok := s.metrics.set[c.Context]
+	col, ok := s.metrics.set[key]
 	if !ok {
 		var src metrics.Source = metrics.ProxySource{Kubernetes: c.Kubernetes}
 		if s.cfg.MetricsSource != nil {
-			src = s.cfg.MetricsSource(c)
+			var err error
+			if src, err = s.cfg.MetricsSource(r.Context(), c); err != nil {
+				return nil, err
+			}
 		}
 		col = &metrics.Collector{Source: src, Client: c.Client, Store: &metrics.Store{}}
-		s.metrics.set[c.Context] = col
+		s.metrics.set[key] = col
 	}
-	return col
+	return col, nil
 }
+
+// rangeTimeout bounds a request that reads history from a backend.
+const rangeTimeout = 60 * time.Second
+
+// maxWindow bounds a history read.
+const maxWindow = 31 * 24 * time.Hour
 
 // historyPoint is one snapshot reduced to its values, for charts.
 type historyPoint struct {
@@ -71,19 +84,49 @@ func (s *Server) clusterMetrics(w http.ResponseWriter, r *http.Request) {
 		}
 		since = t
 	}
+	var window time.Duration
+	if v := r.URL.Query().Get("window"); v != "" {
+		d, err := time.ParseDuration(v)
+		if err != nil || d <= 0 || d > maxWindow {
+			writeJSON(w, http.StatusBadRequest, apiError{Error: "window must be a duration up to 744h, such as 6h"})
+			return
+		}
+		window = d
+	}
 	ctx, cancel := readCtx(r)
+	if window > 0 {
+		cancel()
+		ctx, cancel = context.WithTimeout(r.Context(), rangeTimeout)
+	}
 	defer cancel()
 	ns, name := r.PathValue("ns"), r.PathValue("name")
-	col := s.collector(c)
-	snap, err := col.Collect(ctx, ns, name, s.cfg.Now())
+	col, err := s.collector(r, c)
+	if err != nil {
+		writeErr(w, err, http.StatusBadGateway)
+		return
+	}
+	now := s.cfg.Now()
+	snap, err := col.Collect(ctx, ns, name, now)
 	if err != nil {
 		metricsErr(w, err)
 		return
 	}
+	// With a query backend and a window, history comes from its
+	// retention; otherwise from what this process has read.
+	var hist []*metrics.Snapshot
+	if info := col.Info(); window > 0 && info.Ranges {
+		if hist, err = col.Range(ctx, ns, name, now.Add(-window), now, metrics.StepFor(window)); err != nil {
+			writeErr(w, err, http.StatusBadGateway)
+			return
+		}
+	} else {
+		hist = col.Store.Since(metrics.Key(ns, name), since)
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"definitions": metrics.Definitions,
 		"snapshot":    snap,
-		"history":     history(col.Store.Since(metrics.Key(ns, name), since)),
+		"source":      col.Info(),
+		"history":     history(hist),
 	})
 }
 
@@ -125,7 +168,11 @@ func (s *Server) fleetMetrics(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := readCtx(r)
 	defer cancel()
-	col := s.collector(c)
+	col, err := s.collector(r, c)
+	if err != nil {
+		writeErr(w, err, http.StatusBadGateway)
+		return
+	}
 	now := s.cfg.Now()
 	out := make(map[string]fleetMetric, len(keys))
 	var mu sync.Mutex

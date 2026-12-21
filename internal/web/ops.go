@@ -207,7 +207,7 @@ func (s *Server) readCredentials(w http.ResponseWriter, r *http.Request, u crede
 		if err != nil {
 			outcome = "failed: " + err.Error()
 		}
-		s.audit.Printf("context=%q kind=credentials.reveal %q %s", c.Context, title, outcome)
+		s.audit.Printf("user=%q context=%q kind=credentials.reveal %q %s", identityName(r), c.Context, title, outcome)
 	} else {
 		err = get(ctx)
 	}

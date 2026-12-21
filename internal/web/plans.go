@@ -4,6 +4,8 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -27,14 +29,16 @@ type stepView struct {
 
 // planView is a checked change as the browser sees it.
 type planView struct {
-	ID          string          `json:"id"`
-	Context     string          `json:"context"`
-	Kind        string          `json:"kind"`
-	Title       string          `json:"title"`
-	Details     []change.Detail `json:"details"`
-	Steps       []stepView      `json:"steps"`
-	Warnings    []string        `json:"warnings"`
-	Destructive bool            `json:"destructive"`
+	ID      string          `json:"id"`
+	Context string          `json:"context"`
+	Kind    string          `json:"kind"`
+	Title   string          `json:"title"`
+	Details []change.Detail `json:"details"`
+	// Diff lists each field the change edits, before and after.
+	Diff        []change.FieldChange `json:"diff,omitempty"`
+	Steps       []stepView           `json:"steps"`
+	Warnings    []string             `json:"warnings"`
+	Destructive bool                 `json:"destructive"`
 	// Confirm, when set, must be typed back to apply.
 	Confirm   string    `json:"confirm,omitempty"`
 	Manifest  string    `json:"manifest,omitempty"` // YAML
@@ -51,6 +55,18 @@ type pending struct {
 	// entry and clients are what the audit log records.
 	entry   audit.Entry
 	clients *kube.Clients
+	// owner is who planned it (see owner); others cannot see or apply it.
+	owner string
+}
+
+// owner keys plans to the person who made them: the user and groups they
+// act as, so a plan never runs with someone else's rights.
+func owner(r *http.Request) string {
+	id := identityOf(r)
+	if id == nil {
+		return ""
+	}
+	return id.Source + "\x00" + id.User + "\x00" + strings.Join(id.Groups, "\x00")
 }
 
 type planStore struct {
@@ -84,11 +100,11 @@ func (s *planStore) put(p *pending) (planView, error) {
 
 // take removes and returns a live plan, so a plan applies at most once even
 // if the button is pressed twice.
-func (s *planStore) take(id string) (*pending, bool) {
+func (s *planStore) take(id, owner string) (*pending, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	p, ok := s.plans[id]
-	if !ok {
+	if !ok || p.owner != owner {
 		return nil, false
 	}
 	delete(s.plans, id)
@@ -99,18 +115,20 @@ func (s *planStore) take(id string) (*pending, bool) {
 }
 
 // peek returns a live plan without removing it.
-func (s *planStore) peek(id string) (*pending, bool) {
+func (s *planStore) peek(id, owner string) (*pending, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	p, ok := s.plans[id]
-	if !ok || s.now().After(p.view.ExpiresAt) {
+	if !ok || p.owner != owner || s.now().After(p.view.ExpiresAt) {
 		return nil, false
 	}
 	return p, true
 }
 
-func (s *planStore) drop(id string) {
+func (s *planStore) drop(id, owner string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	delete(s.plans, id)
+	if p, ok := s.plans[id]; ok && p.owner == owner {
+		delete(s.plans, id)
+	}
 }

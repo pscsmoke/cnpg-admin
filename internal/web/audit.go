@@ -17,9 +17,17 @@ import (
 
 // actor is who made a request, for the audit log. In single-user mode that
 // is the kubeconfig user (the recorder asks the API server) and the browser
-// address; team mode fills in the signed-in person here.
+// address. In team mode it is the signed-in person, as impersonated: the
+// recorder's own lookup would cache one answer per context, so it is
+// skipped by setting KubeUser.
 func (s *Server) actor(r *http.Request) audit.Actor {
-	return audit.Actor{Remote: r.RemoteAddr}
+	a := audit.Actor{Remote: r.RemoteAddr}
+	if id := identityOf(r); id != nil && id.Source == SourceOIDC {
+		a.KubeUser = id.User
+		a.Groups = append([]string(nil), id.Groups...)
+		a.Source = SourceOIDC
+	}
+	return a
 }
 
 func (s *Server) auditPath() string {

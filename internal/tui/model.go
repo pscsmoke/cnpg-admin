@@ -36,6 +36,8 @@ type Config struct {
 	Audit *AuditConfig
 	// Metrics turns on the live metrics screen (key M). Nil hides it.
 	Metrics *MetricsConfig
+	// Create turns on the new cluster screen (key N). Nil hides it.
+	Create *CreateConfig
 }
 
 // sortKey orders the table.
@@ -85,6 +87,7 @@ type Model struct {
 	ms manageScreen  // the databases and roles screen, when active
 	os opsScreen     // the operations screen, when active
 	mt metricsScreen // the metrics screen, when active
+	cs createForm    // the new cluster screen, when active
 	as auditScreen   // the admin audit screen, when active
 
 	width, height int
@@ -155,7 +158,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 
-	case opsDetailMsg, opsPlanMsg, opsAppliedMsg, logsMsg, logsTickMsg, credsMsg, reportMsg, qaSettingsMsg, qaLogsMsg:
+	case opsDetailMsg, opsPlanMsg, opsAppliedMsg, logsMsg, logsTickMsg, credsMsg, poolersMsg, versionsMsg, qaSettingsMsg, qaLogsMsg, configMsg, reportMsg:
 		if m.os.active {
 			return m.updateOperate(msg)
 		}
@@ -167,7 +170,16 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 
+	case createOptionsMsg, createPlanMsg, createAppliedMsg:
+		if m.cs.active {
+			return m.updateCreate(msg)
+		}
+		return m, nil
+
 	case tea.KeyPressMsg:
+		if m.cs.active {
+			return m.updateCreate(msg)
+		}
 		if m.as.active {
 			return m.auditKeys(msg)
 		}
@@ -272,10 +284,20 @@ func (m Model) updateKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.openOperate()
 	case "B":
 		return m.openBackups()
+	case "P":
+		if m.cfg.Operate != nil && m.cfg.Operate.Read != nil {
+			return m.openPoolers()
+		}
+	case "U":
+		if m.cfg.Operate != nil && m.cfg.Operate.Read != nil {
+			return m.openUpgrade()
+		}
 	case "A":
 		return m.openAudit()
 	case "M":
 		return m.openMetrics()
+	case "N":
+		return m.openCreate()
 	case "enter", "d":
 		if len(m.rows) > 0 {
 			m.detail = !m.detail

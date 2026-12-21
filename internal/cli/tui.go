@@ -11,6 +11,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/spf13/cobra"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/pscsmoke/cnpg-admin/internal/core/audit"
 	"github.com/pscsmoke/cnpg-admin/internal/core/backup"
@@ -22,6 +23,7 @@ import (
 	"github.com/pscsmoke/cnpg-admin/internal/core/kube"
 	"github.com/pscsmoke/cnpg-admin/internal/core/metrics"
 	"github.com/pscsmoke/cnpg-admin/internal/core/podlog"
+	"github.com/pscsmoke/cnpg-admin/internal/core/provision"
 	"github.com/pscsmoke/cnpg-admin/internal/core/report"
 	"github.com/pscsmoke/cnpg-admin/internal/core/restore"
 	"github.com/pscsmoke/cnpg-admin/internal/core/role"
@@ -60,7 +62,8 @@ that cannot be reached is listed below the table and never hides the others.`,
 				Restore: restoreHooks(g.loader(), rec),
 				Manage:  manageHooks(g.loader(), rec),
 				Operate: operateHooks(g.loader(), rec),
-				Metrics: metricsHooks(g.loader()),
+				Metrics: metricsHooks(g),
+				Create:  createHooks(g.loader(), rec),
 				Audit:   auditHooks(rec),
 				Fetch: func(ctx context.Context, now time.Time) fleet.Snapshot {
 					return fleet.Fetch(ctx, contexts, list, fleet.Options{Timeout: timeout}, now)
@@ -175,12 +178,29 @@ func manageHooks(l kube.Loader, rec *audit.Recorder) *tui.ManageConfig {
 	}
 }
 
+// createHooks connects the TUI's new cluster screen to the core.
+func createHooks(l kube.Loader, rec *audit.Recorder) *tui.CreateConfig {
+	mh := manageHooks(l, rec)
+	return &tui.CreateConfig{
+		Options: func(ctx context.Context, kc, ns string) (provision.Options, error) {
+			c, err := l.Connect(kc)
+			if err != nil {
+				return provision.Options{}, err
+			}
+			return provision.ReadOptions(ctx, c.Client, ns), nil
+		},
+		Plan:  mh.Plan,
+		Apply: mh.Apply,
+	}
+}
+
 // metricsHooks connects the TUI's metrics screen to the core, with one
 // collector, and so one history, per context.
-func metricsHooks(l kube.Loader) *tui.MetricsConfig {
+func metricsHooks(g *globalOptions) *tui.MetricsConfig {
+	l := g.loader()
 	var mu sync.Mutex
 	cols := map[string]*metrics.Collector{}
-	collector := func(kc string) (*metrics.Collector, error) {
+	collector := func(ctx context.Context, kc string) (*metrics.Collector, error) {
 		mu.Lock()
 		defer mu.Unlock()
 		if c, ok := cols[kc]; ok {
@@ -190,24 +210,31 @@ func metricsHooks(l kube.Loader) *tui.MetricsConfig {
 		if err != nil {
 			return nil, err
 		}
-		col := newCollector(c, &metrics.Store{})
+		col, err := newCollector(ctx, g, c, &metrics.Store{})
+		if err != nil {
+			return nil, err
+		}
 		cols[kc] = col
 		return col, nil
 	}
 	return &tui.MetricsConfig{
 		Collect: func(ctx context.Context, kc, ns, name string, now time.Time) (*metrics.Snapshot, error) {
-			col, err := collector(kc)
+			col, err := collector(ctx, kc)
 			if err != nil {
 				return nil, err
 			}
 			return col.Collect(ctx, ns, name, now)
 		},
-		History: func(kc, ns, name string, since time.Time) []*metrics.Snapshot {
-			col, err := collector(kc)
+		History: func(ctx context.Context, kc, ns, name string, since time.Time) ([]*metrics.Snapshot, error) {
+			col, err := collector(ctx, kc)
 			if err != nil {
-				return nil
+				return nil, err
 			}
-			return col.Store.Since(metrics.Key(ns, name), since)
+			if col.Info().Ranges {
+				now := time.Now()
+				return col.Range(ctx, ns, name, since, now, 15*time.Second)
+			}
+			return col.Store.Since(metrics.Key(ns, name), since), nil
 		},
 	}
 }
@@ -225,6 +252,13 @@ func operateHooks(l kube.Loader, rec *audit.Recorder) *tui.OperateConfig {
 		},
 		Plan:  mh.Plan,
 		Apply: mh.Apply,
+		Config: func(ctx context.Context, kc, ns, name string) (*cluster.Config, error) {
+			c, err := l.Connect(kc)
+			if err != nil {
+				return nil, err
+			}
+			return cluster.GetConfig(ctx, c.Client, ns, name)
+		},
 		Logs: func(ctx context.Context, kc string, req podlog.Request) (*podlog.Result, error) {
 			c, err := l.Connect(kc)
 			if err != nil {
@@ -271,6 +305,13 @@ func operateHooks(l kube.Loader, rec *audit.Recorder) *tui.OperateConfig {
 				return err
 			})
 			return cr, err
+		},
+		Read: func(ctx context.Context, kc string, read func(context.Context, client.Reader) error) error {
+			c, err := l.Connect(kc)
+			if err != nil {
+				return err
+			}
+			return read(ctx, c.Client)
 		},
 		QueryAudit: queryAuditHooks(l),
 	}

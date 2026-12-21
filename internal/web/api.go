@@ -32,6 +32,8 @@ func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/session", s.session)
 	mux.HandleFunc("GET /api/fleet", s.fleet)
 	mux.HandleFunc("GET /api/contexts/{ctx}/capabilities", s.capabilities)
+	mux.HandleFunc("GET /api/contexts/{ctx}/namespaces/{ns}/create-options", s.createOptions)
+	mux.HandleFunc("POST /api/contexts/{ctx}/namespaces/{ns}/clusters/plan", s.planCreateCluster)
 
 	const c = "/api/clusters/{ctx}/{ns}/{name}"
 	mux.HandleFunc("GET "+c, s.clusterDetail)
@@ -51,11 +53,18 @@ func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST "+c+"/schedules/{schedule}/plan", s.planScheduleChange)
 	mux.HandleFunc("POST "+c+"/switchover/plan", s.planSwitchover)
 	mux.HandleFunc("POST "+c+"/scale/plan", s.planScale)
+	mux.HandleFunc("GET "+c+"/config", s.clusterConfig)
+	mux.HandleFunc("POST "+c+"/config/plan", s.planConfig)
 	mux.HandleFunc("POST "+c+"/hibernate/plan", s.planHibernate)
 	mux.HandleFunc("POST "+c+"/fence/plan", s.planFence)
 	mux.HandleFunc("POST "+c+"/restart/plan", s.planRestart)
 	mux.HandleFunc("POST "+c+"/replica/promote/plan", s.planPromote)
 	mux.HandleFunc("POST "+c+"/replica/demote/plan", s.planDemote)
+	mux.HandleFunc("GET "+c+"/poolers", s.poolers)
+	mux.HandleFunc("POST "+c+"/poolers/plan", s.planPoolerCreate)
+	mux.HandleFunc("POST "+c+"/poolers/{pooler}/plan", s.planPoolerChange)
+	mux.HandleFunc("GET "+c+"/version", s.version)
+	mux.HandleFunc("POST "+c+"/upgrade/plan", s.planUpgrade)
 	mux.HandleFunc("GET "+c+"/logs", s.logs)
 	mux.HandleFunc("POST "+c+"/delete/plan", s.planDelete)
 	mux.HandleFunc("GET "+c+"/report", s.diagnostics)
@@ -81,13 +90,36 @@ func (s *Server) routes(mux *http.ServeMux) {
 	})
 }
 
-func (s *Server) session(w http.ResponseWriter, _ *http.Request) {
+func (s *Server) session(w http.ResponseWriter, r *http.Request) {
+	mode := "single"
+	if s.team {
+		mode = "team"
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"version":  s.cfg.Version,
 		"contexts": s.cfg.Contexts,
 		"planTTL":  PlanTTL.Seconds(),
+		"mode":     mode,
+		"identity": identityOf(r),
 		"auditLog": s.auditPath(),
 	})
+}
+
+// lister returns the fleet lister acting for the request's person.
+func (s *Server) lister(r *http.Request) fleet.Lister {
+	if s.team {
+		return s.cfg.ListAs(identityOf(r).impersonation())
+	}
+	return s.cfg.List
+}
+
+// identityName names who a request acts for, in stderr audit lines.
+func identityName(r *http.Request) string {
+	id := identityOf(r)
+	if id == nil || id.User == "" {
+		return "unknown"
+	}
+	return id.User
 }
 
 // fleetResult is one context in the fleet view.
@@ -110,7 +142,7 @@ func (s *Server) fleet(w http.ResponseWriter, r *http.Request) {
 			contexts = append(contexts, c)
 		}
 	}
-	snap := fleet.Fetch(r.Context(), contexts, s.cfg.List, fleet.Options{Timeout: s.cfg.Timeout}, s.cfg.Now())
+	snap := fleet.Fetch(r.Context(), contexts, s.lister(r), fleet.Options{Timeout: s.cfg.Timeout}, s.cfg.Now())
 	out := make([]fleetResult, 0, len(snap.Results))
 	for _, res := range snap.Results {
 		fr := fleetResult{Context: res.Context, Clusters: res.Clusters, TookMS: res.Took.Milliseconds()}
@@ -133,7 +165,20 @@ func (s *Server) connect(w http.ResponseWriter, r *http.Request) (*kube.Clients,
 		writeJSON(w, http.StatusNotFound, apiError{Error: fmt.Sprintf("context %q is not served; restart with --context to add it", kc), Code: "notFound"})
 		return nil, false
 	}
-	c, err := s.cfg.Connect(kc)
+	var c *kube.Clients
+	var err error
+	if s.team {
+		// Every call acts as the signed-in person; never with the
+		// server's own credentials.
+		as := identityOf(r).impersonation()
+		if as == nil {
+			writeJSON(w, http.StatusUnauthorized, apiError{Error: "not signed in", Code: "login"})
+			return nil, false
+		}
+		c, err = s.cfg.ConnectAs(kc, as)
+	} else {
+		c, err = s.cfg.Connect(kc)
+	}
 	if err != nil {
 		writeErr(w, err, http.StatusBadGateway)
 		return nil, false
@@ -288,7 +333,7 @@ func (s *Server) planRestore(w http.ResponseWriter, r *http.Request) {
 		Manifest: toYAML(p.Manifest()),
 		Done:     fmt.Sprintf("Created cluster %s/%s. The operator restores it next; it appears in the fleet view.", cl.Namespace, cl.Name),
 	}
-	s.store(w, &pending{view: v, entry: p.AuditEntry(req.SourceCluster), clients: c, apply: func(ctx context.Context) error {
+	s.store(w, r, &pending{view: v, entry: p.AuditEntry(req.SourceCluster), clients: c, apply: func(ctx context.Context) error {
 		return restore.Create(ctx, c.Client, p, false)
 	}})
 }
@@ -379,6 +424,7 @@ func (s *Server) planChange(w http.ResponseWriter, r *http.Request, kind string,
 		Kind:        kind,
 		Title:       p.Title,
 		Details:     p.Details,
+		Diff:        p.Diff,
 		Warnings:    nonNil(p.Warnings),
 		Destructive: p.Destructive,
 		Confirm:     p.Confirm,
@@ -397,10 +443,13 @@ func (s *Server) planChange(w http.ResponseWriter, r *http.Request, kind string,
 	default:
 		v.Manifest = toYAML(p.Manifests)
 	}
-	s.store(w, &pending{view: v, entry: audit.EntryOf(p), clients: c, apply: func(ctx context.Context) error { return p.Apply(ctx, c.Client, false) }})
+	s.store(w, r, &pending{view: v, entry: audit.EntryOf(p), clients: c, apply: func(ctx context.Context) error { return p.Apply(ctx, c.Client, false) }})
 }
 
-func (s *Server) store(w http.ResponseWriter, p *pending) {
+func (s *Server) store(w http.ResponseWriter, r *http.Request, p *pending) {
+	// A plan acts with its creator's clients, so only its creator may see,
+	// apply or cancel it.
+	p.owner = owner(r)
 	if p.view.Steps == nil {
 		p.view.Steps = []stepView{}
 	}
@@ -413,7 +462,7 @@ func (s *Server) store(w http.ResponseWriter, p *pending) {
 }
 
 func (s *Server) getPlan(w http.ResponseWriter, r *http.Request) {
-	p, ok := s.plans.peek(r.PathValue("id"))
+	p, ok := s.plans.peek(r.PathValue("id"), owner(r))
 	if !ok {
 		writeJSON(w, http.StatusNotFound, apiError{Error: "plan not found or expired; plan the change again", Code: "notFound"})
 		return
@@ -422,7 +471,7 @@ func (s *Server) getPlan(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) cancelPlan(w http.ResponseWriter, r *http.Request) {
-	s.plans.drop(r.PathValue("id"))
+	s.plans.drop(r.PathValue("id"), owner(r))
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -439,7 +488,7 @@ func (s *Server) applyPlan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := r.PathValue("id")
-	p, ok := s.plans.peek(id)
+	p, ok := s.plans.peek(id, owner(r))
 	if !ok {
 		writeJSON(w, http.StatusNotFound, apiError{Error: "plan not found or expired; nothing was changed, plan the change again", Code: "notFound"})
 		return
@@ -450,7 +499,7 @@ func (s *Server) applyPlan(w http.ResponseWriter, r *http.Request) {
 	}
 	// Take it only now, so a mistyped confirmation can be retried, but a
 	// second press of Apply finds nothing.
-	if p, ok = s.plans.take(id); !ok {
+	if p, ok = s.plans.take(id, owner(r)); !ok {
 		writeJSON(w, http.StatusNotFound, apiError{Error: "plan was already applied or expired", Code: "notFound"})
 		return
 	}
@@ -461,7 +510,7 @@ func (s *Server) applyPlan(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		outcome = "failed: " + err.Error()
 	}
-	s.audit.Printf("context=%q kind=%s %q %s", p.view.Context, p.view.Kind, p.view.Title, outcome)
+	s.audit.Printf("user=%q context=%q kind=%s %q %s", identityName(r), p.view.Context, p.view.Kind, p.view.Title, outcome)
 	if err != nil {
 		writeErr(w, err, http.StatusBadGateway)
 		return

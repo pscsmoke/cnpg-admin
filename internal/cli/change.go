@@ -91,8 +91,11 @@ func runChange(cmd *cobra.Command, g *globalOptions, namespace string, fl change
 	}
 	if plan.Confirm != "" && !fl.yes {
 		verb := "go ahead"
-		if plan.Destructive && strings.HasPrefix(plan.Title, "Drop") {
+		switch {
+		case plan.Destructive && strings.HasPrefix(plan.Title, "Drop"):
 			verb = "drop it"
+		case strings.HasPrefix(plan.Title, "Create cluster"):
+			verb = "create it"
 		}
 		if plan.Destructive && strings.HasPrefix(plan.Title, "Delete") {
 			verb = "delete it"
@@ -135,6 +138,10 @@ func writeChange(w io.Writer, kubeContext string, p *change.Plan, dryRun bool) {
 	fmt.Fprintf(w, "  %-12s %s\n", "Context", kubeContext)
 	for _, d := range p.Details {
 		fmt.Fprintf(w, "  %-12s %s\n", d.Label, d.Value)
+	}
+	if len(p.Diff) > 0 {
+		fmt.Fprintln(w, "Changes:")
+		change.WriteDiff(w, p.Diff)
 	}
 	fmt.Fprintln(w, "API calls (checked by the API server):")
 	for _, s := range p.Steps {

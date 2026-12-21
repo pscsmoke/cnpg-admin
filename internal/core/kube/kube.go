@@ -5,7 +5,9 @@ package kube
 
 import (
 	"fmt"
+	"os"
 	"sort"
+	"strings"
 
 	cnpgv1 "github.com/cloudnative-pg/api/pkg/api/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -38,10 +40,36 @@ type Context struct {
 	Current   bool   `json:"current"`
 }
 
+// InClusterContext is the context name used for the pod's own service
+// account when running inside Kubernetes (Loader.InCluster).
+const InClusterContext = "in-cluster"
+
 // Loader resolves kubeconfig the standard way: an explicit path if given,
 // otherwise KUBECONFIG, otherwise ~/.kube/config.
 type Loader struct {
 	Kubeconfig string
+	// InCluster uses the pod's service account instead of kubeconfig. It
+	// offers one context, InClusterContext. Used by team mode when
+	// cnpg-admin serve runs as a Deployment.
+	InCluster bool
+}
+
+// Impersonation names the person every API call acts as. The API server
+// checks RBAC against this user and these groups, not against the
+// credentials cnpg-admin holds, which only need the right to impersonate.
+type Impersonation struct {
+	User   string
+	Groups []string
+}
+
+func (i *Impersonation) String() string {
+	if i == nil {
+		return ""
+	}
+	if len(i.Groups) == 0 {
+		return i.User
+	}
+	return i.User + " (groups " + strings.Join(i.Groups, ", ") + ")"
 }
 
 func (l Loader) rules() *clientcmd.ClientConfigLoadingRules {
@@ -54,6 +82,10 @@ func (l Loader) rules() *clientcmd.ClientConfigLoadingRules {
 
 // Contexts lists every context in the merged kubeconfig, sorted by name.
 func (l Loader) Contexts() ([]Context, error) {
+	if l.InCluster {
+		ns, _ := l.DefaultNamespace(InClusterContext)
+		return []Context{{Name: InClusterContext, Cluster: InClusterContext, User: "serviceaccount", Namespace: ns, Current: true}}, nil
+	}
 	cfg, err := l.rules().Load()
 	if err != nil {
 		return nil, fmt.Errorf("loading kubeconfig: %w", err)
@@ -74,6 +106,9 @@ func (l Loader) Contexts() ([]Context, error) {
 
 // CurrentContext returns the kubeconfig's current context name.
 func (l Loader) CurrentContext() (string, error) {
+	if l.InCluster {
+		return InClusterContext, nil
+	}
 	cfg, err := l.rules().Load()
 	if err != nil {
 		return "", fmt.Errorf("loading kubeconfig: %w", err)
@@ -95,6 +130,16 @@ func (l Loader) clientConfig(context string) clientcmd.ClientConfig {
 
 // RESTConfig returns the REST config for a context ("" = current).
 func (l Loader) RESTConfig(context string) (*rest.Config, error) {
+	if l.InCluster {
+		if context != "" && context != InClusterContext {
+			return nil, fmt.Errorf("context %q: only %q is available in cluster", context, InClusterContext)
+		}
+		rc, err := rest.InClusterConfig()
+		if err != nil {
+			return nil, fmt.Errorf("in-cluster config: %w", err)
+		}
+		return rc, nil
+	}
 	rc, err := l.clientConfig(context).ClientConfig()
 	if err != nil {
 		return nil, fmt.Errorf("context %q: %w", context, err)
@@ -104,6 +149,13 @@ func (l Loader) RESTConfig(context string) (*rest.Config, error) {
 
 // DefaultNamespace returns the namespace set on a context, or "default".
 func (l Loader) DefaultNamespace(context string) (string, error) {
+	if l.InCluster {
+		b, err := os.ReadFile("/var/run/secrets/kubernetes.io/serviceaccount/namespace")
+		if err != nil || strings.TrimSpace(string(b)) == "" {
+			return "default", nil
+		}
+		return strings.TrimSpace(string(b)), nil
+	}
 	ns, _, err := l.clientConfig(context).Namespace()
 	return ns, err
 }
@@ -119,7 +171,11 @@ type Clients struct {
 }
 
 // Connect builds clients for a context ("" = current).
-func (l Loader) Connect(context string) (*Clients, error) {
+func (l Loader) Connect(context string) (*Clients, error) { return l.ConnectAs(context, nil) }
+
+// ConnectAs builds clients for a context ("" = current) that impersonate
+// as on every call. A nil as acts with the context's own credentials.
+func (l Loader) ConnectAs(context string, as *Impersonation) (*Clients, error) {
 	if context == "" {
 		cur, err := l.CurrentContext()
 		if err != nil {
@@ -130,6 +186,13 @@ func (l Loader) Connect(context string) (*Clients, error) {
 	rc, err := l.RESTConfig(context)
 	if err != nil {
 		return nil, err
+	}
+	if as != nil {
+		if as.User == "" {
+			return nil, fmt.Errorf("context %q: impersonation needs a user name", context)
+		}
+		rc = rest.CopyConfig(rc)
+		rc.Impersonate = rest.ImpersonationConfig{UserName: as.User, Groups: append([]string(nil), as.Groups...)}
 	}
 	s, err := Scheme()
 	if err != nil {
