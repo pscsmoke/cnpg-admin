@@ -1811,6 +1811,227 @@
         ],
         "type": "object"
       },
+      "InspectSession": {
+        "properties": {
+          "application": {
+            "type": "string"
+          },
+          "blockedBy": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "blocking": {
+            "type": "integer"
+          },
+          "client": {
+            "type": "string"
+          },
+          "database": {
+            "type": "string"
+          },
+          "instance": {
+            "type": "string"
+          },
+          "pid": {
+            "type": "integer"
+          },
+          "query": {
+            "type": "string"
+          },
+          "querySeconds": {
+            "type": "number"
+          },
+          "state": {
+            "type": "string"
+          },
+          "stateSeconds": {
+            "type": "number"
+          },
+          "user": {
+            "type": "string"
+          },
+          "wait": {
+            "type": "string"
+          },
+          "waitType": {
+            "type": "string"
+          },
+          "xactSeconds": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "application",
+          "client",
+          "database",
+          "instance",
+          "pid",
+          "query",
+          "state",
+          "user"
+        ],
+        "type": "object"
+      },
+      "InspectSessionReport": {
+        "properties": {
+          "blocked": {
+            "type": "integer"
+          },
+          "blockers": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "cluster": {
+            "type": "string"
+          },
+          "collectedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "instances": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "longestXactSeconds": {
+            "type": "number"
+          },
+          "namespace": {
+            "type": "string"
+          },
+          "sessions": {
+            "items": {
+              "$ref": "#/components/schemas/InspectSession"
+            },
+            "type": "array"
+          },
+          "total": {
+            "type": "integer"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "blocked",
+          "cluster",
+          "collectedAt",
+          "instances",
+          "longestXactSeconds",
+          "namespace",
+          "sessions",
+          "total"
+        ],
+        "type": "object"
+      },
+      "InspectStatement": {
+        "properties": {
+          "blocksHit": {
+            "type": "integer"
+          },
+          "blocksRead": {
+            "type": "integer"
+          },
+          "calls": {
+            "type": "integer"
+          },
+          "database": {
+            "type": "string"
+          },
+          "meanMs": {
+            "type": "number"
+          },
+          "query": {
+            "type": "string"
+          },
+          "queryId": {
+            "type": "string"
+          },
+          "rows": {
+            "type": "integer"
+          },
+          "sharePct": {
+            "type": "number"
+          },
+          "tempBlocksWritten": {
+            "type": "integer"
+          },
+          "totalMs": {
+            "type": "number"
+          },
+          "user": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "blocksHit",
+          "blocksRead",
+          "calls",
+          "database",
+          "meanMs",
+          "query",
+          "queryId",
+          "rows",
+          "sharePct",
+          "tempBlocksWritten",
+          "totalMs",
+          "user"
+        ],
+        "type": "object"
+      },
+      "InspectStatementReport": {
+        "properties": {
+          "available": {
+            "type": "boolean"
+          },
+          "cluster": {
+            "type": "string"
+          },
+          "collectedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "database": {
+            "type": "string"
+          },
+          "hint": {
+            "type": "string"
+          },
+          "instance": {
+            "type": "string"
+          },
+          "namespace": {
+            "type": "string"
+          },
+          "order": {
+            "type": "string"
+          },
+          "statements": {
+            "items": {
+              "$ref": "#/components/schemas/InspectStatement"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "available",
+          "cluster",
+          "collectedAt",
+          "instance",
+          "namespace",
+          "order",
+          "statements"
+        ],
+        "type": "object"
+      },
       "MaintenanceRequest": {
         "properties": {
           "asApp": {
@@ -7241,6 +7462,65 @@
         ]
       }
     },
+    "/api/v1/clusters/{ctx}/{ns}/{name}/sessions": {
+      "get": {
+        "operationId": "getClustersSessions",
+        "parameters": [
+          {
+            "description": "kubeconfig context",
+            "in": "path",
+            "name": "ctx",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "namespace",
+            "in": "path",
+            "name": "ns",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "CNPG cluster",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InspectSessionReport"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "error"
+          }
+        },
+        "tags": [
+          "cluster sessions"
+        ]
+      }
+    },
     "/api/v1/clusters/{ctx}/{ns}/{name}/slots": {
       "get": {
         "operationId": "getClustersSlots",
@@ -7367,6 +7647,65 @@
         "summary": "Check a change with the API server (dry run) and return it as a plan to apply",
         "tags": [
           "cluster slots"
+        ]
+      }
+    },
+    "/api/v1/clusters/{ctx}/{ns}/{name}/statements": {
+      "get": {
+        "operationId": "getClustersStatements",
+        "parameters": [
+          {
+            "description": "kubeconfig context",
+            "in": "path",
+            "name": "ctx",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "namespace",
+            "in": "path",
+            "name": "ns",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "CNPG cluster",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InspectStatementReport"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "error"
+          }
+        },
+        "tags": [
+          "cluster statements"
         ]
       }
     },

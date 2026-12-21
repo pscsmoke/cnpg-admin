@@ -25,6 +25,10 @@ type fakeRunner struct {
 	detail   any
 	fail     map[string]error // by pod
 	calls    []string
+	// insights
+	sessions   map[string]any // by pod
+	stmtCheck  map[string]any // by database
+	statements any
 }
 
 func (f *fakeRunner) Run(_ context.Context, ns, pod, db, q string) ([]byte, error) {
@@ -42,7 +46,15 @@ func (f *fakeRunner) Run(_ context.Context, ns, pod, db, q string) ([]byte, erro
 		v = f.objects[db]
 	case detailQuery:
 		v = f.detail
+	case sessionsQuery:
+		v = f.sessions[pod]
+	case statementsCheckQuery:
+		v = f.stmtCheck[db]
 	default:
+		if strings.HasPrefix(q, "SELECT json_build_object('statements'") {
+			v = f.statements
+			break
+		}
 		return nil, errors.New("unknown query")
 	}
 	if v == nil {

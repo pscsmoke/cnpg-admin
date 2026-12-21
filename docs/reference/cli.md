@@ -107,9 +107,11 @@ Every `cnpg-admin` command, with its flags, as `cnpg-admin <command> --help` pri
     - [`cnpg-admin cluster service enable`](#cnpg-admin-cluster-service-enable) Turn the default r or ro Service back on
     - [`cnpg-admin cluster service list`](#cnpg-admin-cluster-service-list) List the default and additional Services, with their addresses
     - [`cnpg-admin cluster service remove`](#cnpg-admin-cluster-service-remove) Remove an additional Service (asks you to type its name)
+  - [`cnpg-admin cluster sessions`](#cnpg-admin-cluster-sessions) Show sessions, lock waits and long transactions (pg_stat_activity)
   - [`cnpg-admin cluster slots`](#cnpg-admin-cluster-slots) Show or change replication slots: standby slots and logical slot sync for failover
     - [`cnpg-admin cluster slots set`](#cnpg-admin-cluster-slots-set) Change the slot settings
     - [`cnpg-admin cluster slots show`](#cnpg-admin-cluster-slots-show) Show the slot settings and whether logical replication survives a failover
+  - [`cnpg-admin cluster statements`](#cnpg-admin-cluster-statements) Show the heaviest statements (pg_stat_statements)
   - [`cnpg-admin cluster switchover`](#cnpg-admin-cluster-switchover) Make a replica the primary (planned switchover)
   - [`cnpg-admin cluster sync`](#cnpg-admin-cluster-sync) Show or change synchronous replication (spec.postgresql.synchronous)
     - [`cnpg-admin cluster sync set`](#cnpg-admin-cluster-sync-set) Change synchronous replication after a cluster is created
@@ -1844,7 +1846,9 @@ Subcommands:
 - [`cnpg-admin cluster scale`](#cnpg-admin-cluster-scale) Change the number of instances (primary plus replicas)
 - [`cnpg-admin cluster scheduling`](#cnpg-admin-cluster-scheduling) Show or change where instances run: anti-affinity, node selector, tolerations, zone spread, PDB
 - [`cnpg-admin cluster service`](#cnpg-admin-cluster-service) List a cluster's Services, add a LoadBalancer or NodePort, turn default ones off
+- [`cnpg-admin cluster sessions`](#cnpg-admin-cluster-sessions) Show sessions, lock waits and long transactions (pg_stat_activity)
 - [`cnpg-admin cluster slots`](#cnpg-admin-cluster-slots) Show or change replication slots: standby slots and logical slot sync for failover
+- [`cnpg-admin cluster statements`](#cnpg-admin-cluster-statements) Show the heaviest statements (pg_stat_statements)
 - [`cnpg-admin cluster switchover`](#cnpg-admin-cluster-switchover) Make a replica the primary (planned switchover)
 - [`cnpg-admin cluster sync`](#cnpg-admin-cluster-sync) Show or change synchronous replication (spec.postgresql.synchronous)
 - [`cnpg-admin cluster tune`](#cnpg-admin-cluster-tune) Suggest PostgreSQL parameters for the cluster's CPU, memory, storage and workload
@@ -3608,6 +3612,52 @@ Flags:
 
 Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
 
+<a id="cnpg-admin-cluster-sessions"></a>
+
+## cnpg-admin cluster sessions
+
+Show the client sessions of a cluster: who is connected, what runs, how long
+each transaction has been open, and which sessions wait on another's lock.
+Sessions that block others come first, with how many wait on them.
+
+By default only the primary is read, and idle sessions and those under
+--min are left out; blockers and blocked sessions are always shown.
+
+Read-only: cancelling or terminating a session is a write and cnpg-admin
+leaves it to psql (pg_cancel_backend, pg_terminate_backend).
+
+It reads PostgreSQL directly but never changes it: a fixed set of SELECT
+queries runs with psql inside an instance pod (as "kubectl cnpg psql" does),
+in a session opened read-only with a statement timeout. It needs "create" on
+pods/exec in the cluster's namespace; Kubernetes RBAC decides who may.
+
+```
+cnpg-admin cluster sessions CLUSTER [flags]
+```
+
+Aliases: `activity`, `locks`
+
+Examples:
+
+```sh
+  cnpg-admin cluster sessions pg-main -n db
+  cnpg-admin cluster sessions pg-main --all-instances --min 5m
+  cnpg-admin cluster sessions pg-main --idle -o json
+```
+
+Flags:
+
+```
+      --all-instances[=true|false]   read every running instance
+      --full[=true|false]            show whole statements instead of the first line
+      --idle[=true|false]            include idle sessions
+      --instance string              instance pod to read (default: the primary)
+      --min duration                 only sessions whose transaction or query has run at least this long (default 1s)
+  -n, --namespace string             namespace of the cluster (default: the context's namespace)
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
 <a id="cnpg-admin-cluster-slots"></a>
 
 ## cnpg-admin cluster slots
@@ -3690,6 +3740,53 @@ Flags:
 
 ```
   -n, --namespace string   namespace of the cluster (default: the context's namespace)
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
+<a id="cnpg-admin-cluster-statements"></a>
+
+## cnpg-admin cluster statements
+
+Show the statements that cost the most, from pg_stat_statements: calls, total
+and mean time, rows, buffer reads and temporary files, and each one's share
+of the time of those listed. --order picks total (default), mean, calls, io
+or rows.
+
+pg_stat_statements must be preloaded and created; when it is not, the
+command says how (CloudNativePG does both once a pg_stat_statements.*
+parameter is set). The statistics cover every database; --database names
+the one where the extension is created when it is not "postgres" or the
+bootstrap database.
+
+It reads PostgreSQL directly but never changes it: a fixed set of SELECT
+queries runs with psql inside an instance pod (as "kubectl cnpg psql" does),
+in a session opened read-only with a statement timeout. It needs "create" on
+pods/exec in the cluster's namespace; Kubernetes RBAC decides who may.
+
+```
+cnpg-admin cluster statements CLUSTER [flags]
+```
+
+Aliases: `top-queries`, `pg-stat-statements`
+
+Examples:
+
+```sh
+  cnpg-admin cluster statements pg-main -n db
+  cnpg-admin cluster statements pg-main --order mean --limit 10
+  cnpg-admin cluster statements pg-main --instance pg-main-2   # a replica's own statistics
+```
+
+Flags:
+
+```
+      --database string     database where pg_stat_statements is created (default: postgres, then the bootstrap database)
+      --full[=true|false]   show whole statements instead of the first 80 characters
+      --instance string     instance pod to read (default: the primary)
+      --limit int           how many statements (at most 200) (default 20)
+  -n, --namespace string    namespace of the cluster (default: the context's namespace)
+      --order string        total, mean, calls, io or rows (default "total")
 ```
 
 Also takes the flags of its parent commands and the [global flags](#cnpg-admin).

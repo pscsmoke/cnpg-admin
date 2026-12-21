@@ -107,6 +107,8 @@ func (s *Server) routes(mux router) {
 	mux.HandleFunc("GET /api/contexts/{ctx}/alerts", s.contextAlerts)
 	mux.HandleFunc("GET "+c+"/inspect", s.inspect)
 	mux.HandleFunc("GET "+c+"/inspect/databases/{db}", s.inspectDatabase)
+	mux.HandleFunc("GET "+c+"/sessions", s.sessions)
+	mux.HandleFunc("GET "+c+"/statements", s.statements)
 	mux.HandleFunc("POST "+c+"/console/setup/plan", s.planConsoleSetup)
 	mux.HandleFunc("POST "+c+"/console/query", s.consoleQuery)
 	mux.HandleFunc("GET "+c+"/client-certs", s.clientCerts)

@@ -122,3 +122,40 @@ func TestConsole(t *testing.T) {
 		t.Fatalf("audit log:\n%s", log)
 	}
 }
+
+// insightsRunner answers the sessions and pg_stat_statements queries.
+type insightsRunner struct{}
+
+func (insightsRunner) Run(_ context.Context, _, _, db, q string) ([]byte, error) {
+	switch {
+	case strings.Contains(q, "pg_blocking_pids"):
+		return []byte(`{"sessions":[{"pid":7,"user":"app","database":"app","state":"idle in transaction","xactSeconds":900,"query":"UPDATE t"},
+		 {"pid":8,"user":"app","database":"app","state":"active","waitType":"Lock","wait":"transactionid","xactSeconds":30,"blockedBy":[7],"query":"UPDATE t"}]}`), nil
+	case strings.Contains(q, "'installed'"):
+		return []byte(`{"installed":true,"preloaded":true}`), nil
+	case strings.Contains(q, "FROM pg_stat_statements"):
+		return []byte(`{"statements":[{"queryId":"1","user":"app","database":"app","calls":3,"totalMs":12,"meanMs":4,"rows":3,"query":"SELECT $1"}]}`), nil
+	}
+	return nil, os.ErrNotExist
+}
+
+func TestSessionsAndStatements(t *testing.T) {
+	h := newHarness(t, pgCluster(), instancePod("pg-1"), instancePod("pg-2"))
+	h.srv.cfg.Inspect = func(*kube.Clients) inspect.Runner { return insightsRunner{} }
+	w := h.do("GET", "/api/clusters/prod/db/pg/sessions?min=1", nil)
+	rep := decodeBody[inspect.SessionReport](t, w)
+	if w.Code != 200 || rep.Blocked != 1 || len(rep.Sessions) != 2 || rep.Sessions[0].PID != 7 || rep.Sessions[0].Blocking != 1 {
+		t.Fatalf("sessions: %d %s", w.Code, w.Body)
+	}
+	if w := h.do("GET", "/api/clusters/prod/db/pg/sessions?min=abc", nil); w.Code != http.StatusBadRequest {
+		t.Fatalf("bad min: %d", w.Code)
+	}
+	w = h.do("GET", "/api/v1/clusters/prod/db/pg/statements?order=mean&limit=5", nil)
+	st := decodeBody[inspect.StatementReport](t, w)
+	if w.Code != 200 || !st.Available || st.Database != "postgres" || len(st.Statements) != 1 || st.Order != "mean" {
+		t.Fatalf("statements: %d %s", w.Code, w.Body)
+	}
+	if w := h.do("GET", "/api/clusters/prod/db/pg/statements?order=bad", nil); w.Code != http.StatusBadRequest {
+		t.Fatalf("bad order: %d", w.Code)
+	}
+}

@@ -49,6 +49,7 @@ import { CatalogsCard } from './Catalogs'
 import { MaintenanceCard } from './Maintenance'
 import { SchedulingCard } from './Scheduling'
 import { SlotsCard } from './Slots'
+import { SessionsCard, TopStatementsCard } from './Activity'
 import { AlertsCard } from './Alerts'
 import { ExtensionsCard } from './Extensions'
 import { DeleteBackupsButton, failedCount, planBackupDelete, RetentionCard, SyncReplicationCard } from './SyncReplication'
@@ -67,6 +68,7 @@ export const TABS = [
   ['backups', 'Backups'],
   ['databases', 'Databases'],
   ['inspect', 'Inspect'],
+  ['activity', 'Activity'],
   ['console', 'Console'],
   ['roles', 'Roles'],
   ['certs', 'Certificates'],
@@ -315,6 +317,8 @@ export function ClusterPage({ context, namespace, name, tab }: { context: string
         />
       )}
       {d && tab === 'inspect' && <InspectCard key={`inspect#${bump}`} base={base} access={a} />}
+      {d && tab === 'activity' && <SessionsCard base={base} access={a} />}
+      {d && tab === 'activity' && <TopStatementsCard base={base} access={a} />}
       {d && tab === 'console' && <ConsoleCard base={base} cluster={d} access={a} onPlanned={planned} />}
       {d && tab === 'certs' && <ClientCertsCard base={base} cluster={name} access={a} bump={bump} onPlanned={planned} />}
       {d && tab === 'config' && <ServicesCard base={base} cluster={name} access={a} bump={bump} onPlanned={planned} />}
