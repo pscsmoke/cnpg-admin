@@ -8,6 +8,7 @@ See [Architecture](architecture.md) first for how the code fits together.
 make build              # bin/cnpg-admin
 make test               # unit tests
 make test-integration   # CLI against a real API server with the CNPG CRDs (envtest)
+make test-e2e           # CLI against a live cluster with the operator (see below)
 make lint               # go vet + gofmt
 make web                # rebuild the web frontend (needs Node.js 22+)
 make docs               # regenerate docs/reference/cli.md from the commands
@@ -15,6 +16,35 @@ make docs               # regenerate docs/reference/cli.md from the commands
 
 CI runs `lint`, `test`, `build`, `docs-check`, `web-check` and the
 integration tests against CNPG 1.30 and 1.31.
+
+## End-to-end tests
+
+`test/e2e` drives the CLI against a real Kubernetes cluster running the
+CloudNativePG operator, so the operator actually acts on each change: it
+creates a two-instance PostgreSQL 18 cluster, adds a role and a database,
+reads them back with `database inspect` and `drift`, reads sessions and
+`pg_stat_statements`, changes the configuration, switches over, scales to
+three and back, restarts, mounts the pgvector extension image and creates
+the extension, hibernates and wakes the cluster, writes a report and
+deletes it. A run takes about half an hour.
+
+The E2E workflow (`.github/workflows/e2e.yml`) runs it on kind with the
+operator from the CNPG release manifest. It runs on pull requests that
+change Go code, on `main`, nightly and by hand, where you can pick the
+operator version. On failure it uploads the namespace's resources, events,
+pod logs and the operator log with the test log.
+
+To run it yourself, point your kubeconfig at a scratch cluster (never one
+you care about) on Kubernetes 1.35 or later, for image volumes:
+
+```sh
+kind create cluster --name cnpg-admin-e2e
+make e2e-operator        # installs CNPG $(CNPG_VERSION) and waits for it
+make test-e2e            # E2E_NAMESPACE=... to change the namespace
+```
+
+The test refuses to start if the namespace already holds a cluster named
+`pg`, and leaves the namespace behind when it ends.
 
 The Build workflow (`.github/workflows/build.yml`) runs on pull requests,
 pushes to `main`, `v*` tags and by hand (Actions, Build, Run workflow). It
