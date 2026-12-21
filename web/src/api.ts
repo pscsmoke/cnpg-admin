@@ -15,6 +15,58 @@ export interface ClusterSummary {
   lastBackup?: string
   created: string
   backupHealth?: BackupHealth
+  support?: SupportReport
+}
+
+// Versions and certificates (internal/core/support).
+export type SupportLevel = 'ok' | 'warning' | 'critical' | 'unknown'
+
+export interface VersionStatus {
+  version: string
+  line?: string
+  latest?: string
+  eol?: string
+  level: SupportLevel
+  text: string
+}
+
+export interface Operator {
+  version?: string
+  namespace?: string
+  name?: string
+  image?: string
+  source?: string
+  status: VersionStatus
+  error?: string
+}
+
+export interface Certificate {
+  secret: string
+  purpose: string
+  expires?: string
+  managed: boolean
+  level: SupportLevel
+  text: string
+}
+
+export interface SupportReport {
+  level: SupportLevel
+  postgres: VersionStatus
+  major?: number
+  operator?: Operator
+  plugins: { name: string; version: string }[]
+  certificates: Certificate[]
+  nextCertExpiry?: string
+  certLevel: SupportLevel
+  findings: { level: SupportLevel; text: string }[]
+}
+
+export function supportHeadline(r: SupportReport): string {
+  for (const l of ['critical', 'warning'] as const) {
+    const f = r.findings.find((x) => x.level === l)
+    if (f) return f.text
+  }
+  return r.level === 'unknown' ? r.postgres.text : 'Supported versions, certificates fine'
 }
 
 export type BackupLevel = 'ok' | 'warning' | 'critical'
@@ -341,12 +393,21 @@ export interface LogLine {
   logger?: string
   message: string
   raw: string
+  pod?: string
 }
 
 export interface LogResult {
   pod: string
   instances: string[]
   lines: LogLine[]
+  at: string
+}
+
+// Every instance's log merged by time (logs?all=true).
+export interface AllLogResult {
+  instances: string[]
+  lines: LogLine[]
+  errors?: Record<string, string>
   at: string
 }
 
@@ -362,6 +423,65 @@ export interface Credentials {
   jdbcURI?: string
   revealed: boolean
 }
+
+export interface Pooler {
+  context?: string
+  namespace: string
+  name: string
+  cluster: string
+  type: 'rw' | 'ro' | 'r'
+  instances: number
+  ready: number
+  poolMode: 'session' | 'transaction'
+  paused: boolean
+  phase?: string
+  phaseReason?: string
+  error?: string
+  image?: string
+  parameters?: Record<string, string>
+  pgHBA?: string[]
+  customAuth: boolean
+  service: string
+  created: string
+}
+
+export function poolerState(p: Pooler): string {
+  if (p.error || p.phase === 'failed') return 'failed'
+  if (p.paused) return 'paused'
+  if (p.phase === 'inactive') return 'inactive'
+  if (p.ready < p.instances) return 'starting'
+  return 'active'
+}
+
+export interface ImageRef {
+  image: string
+  repository: string
+  tag?: string
+  digest?: string
+  major: number
+  minor: number
+  suffix?: string
+  distro?: string
+  flavor?: string
+}
+
+export function imageVersion(r: ImageRef): string {
+  if (!r.major) return 'unknown'
+  return r.minor < 0 ? String(r.major) : `${r.major}.${r.minor}`
+}
+
+export interface VersionInfo {
+  image: ImageRef
+  running?: string
+  catalog?: string
+  catalogKind?: string
+  catalogMajors?: number[]
+  dataMajor?: number
+  upgrading: boolean
+  targetImage?: string
+  note?: string
+}
+
 
 export type Effect = 'reload' | 'restart' | 'rolling update' | 'volume resize' | ''
 
@@ -538,9 +658,16 @@ export interface MetricPoint {
   instances: Record<string, Record<string, number>>
 }
 
+export interface MetricSource {
+  kind: 'exporter' | 'prometheus' | 'azure' | 'aws'
+  url?: string
+  ranges: boolean
+}
+
 export interface ClusterMetrics {
   definitions: MetricDefinition[]
   snapshot: MetricSnapshot
+  source: MetricSource
   history: MetricPoint[]
 }
 

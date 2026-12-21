@@ -76,6 +76,9 @@ type Model struct {
 	problems bool // show only clusters that are not Healthy or have backup issues
 	detail   bool
 	help     bool
+	// notice is a one-line result shown above the table until the next key,
+	// such as a deleted cluster.
+	notice string
 
 	filter    textinput.Model
 	filtering bool
@@ -155,7 +158,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 
-	case opsDetailMsg, opsPlanMsg, opsAppliedMsg, logsMsg, logsTickMsg, credsMsg, qaSettingsMsg, qaLogsMsg, configMsg:
+	case opsDetailMsg, opsPlanMsg, opsAppliedMsg, logsMsg, logsTickMsg, credsMsg, poolersMsg, versionsMsg, qaSettingsMsg, qaLogsMsg, configMsg, reportMsg:
 		if m.os.active {
 			return m.updateOperate(msg)
 		}
@@ -192,6 +195,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.rs.active {
 			return m.updateRestore(msg)
 		}
+		m.notice = ""
 		if m.filtering {
 			return m.updateFilter(msg)
 		}
@@ -280,6 +284,14 @@ func (m Model) updateKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.openOperate()
 	case "B":
 		return m.openBackups()
+	case "P":
+		if m.cfg.Operate != nil && m.cfg.Operate.Read != nil {
+			return m.openPoolers()
+		}
+	case "U":
+		if m.cfg.Operate != nil && m.cfg.Operate.Read != nil {
+			return m.openUpgrade()
+		}
 	case "A":
 		return m.openAudit()
 	case "M":
@@ -352,7 +364,7 @@ func (m *Model) rebuild() {
 	terms := strings.Fields(strings.ToLower(m.filter.Value()))
 	m.rows = m.rows[:0]
 	for _, c := range m.snap.Clusters() {
-		if m.problems && c.Health == cluster.Healthy && !backupProblem(c) {
+		if m.problems && c.Health == cluster.Healthy && !backupProblem(c) && !supportProblem(c) {
 			continue
 		}
 		if !matches(c, terms) {

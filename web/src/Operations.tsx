@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { api, errorText, type Access, type ClusterDetail, type Credentials, type LogResult, type Plan } from './api'
+import { api, errorText, type Access, type AllLogResult, type ClusterDetail, type Credentials, type LogLine, type LogResult, type Plan } from './api'
 import { Radio, Submit, usePlanSubmit } from './Forms'
 import { useLoad } from './hooks'
 import { Alert, Empty, Field, Spinner } from './ui'
@@ -125,11 +125,23 @@ export function Logs({ base, cluster, access }: { base: string; cluster: Cluster
   const [follow, setFollow] = useState(false)
   const [raw, setRaw] = useState(false)
   const [previous, setPrevious] = useState(false)
+  const all = instance === '*'
   const q = new URLSearchParams({ tail: String(tail) })
-  if (instance) q.set('instance', instance)
+  if (all) q.set('all', 'true')
+  else if (instance) q.set('instance', instance)
   if (previous) q.set('previous', 'true')
   const path = `${base}/logs?${q}`
-  const logs = useLoad(() => api<LogResult>(path), path, follow ? 5000 : 0)
+  const logs = useLoad(
+    () =>
+      all
+        ? api<AllLogResult>(path).then(
+            (r): LogResult & { errors?: Record<string, string> } => ({ pod: 'every instance', instances: r.instances, lines: r.lines, at: r.at, errors: r.errors }),
+          )
+        : api<LogResult>(path),
+    path,
+    follow ? 5000 : 0,
+  )
+  const failed = (logs.data as { errors?: Record<string, string> } | undefined)?.errors
   const denied = access?.logs && !access.logs.allowed
   const pods = logs.data?.instances?.length ? logs.data.instances : cluster.instanceList.map((i) => i.name)
   return (
@@ -138,6 +150,7 @@ export function Logs({ base, cluster, access }: { base: string; cluster: Cluster
         <Field label="Instance">
           <select value={instance} onChange={(e) => setInstance(e.target.value)}>
             <option value="">Primary ({cluster.primary || 'none'})</option>
+            <option value="*">All instances, merged by time</option>
             {pods.map((p) => (
               <option key={p} value={p}>
                 {p}
@@ -169,6 +182,14 @@ export function Logs({ base, cluster, access }: { base: string; cluster: Cluster
       </div>
       {denied && <Alert kind="warn">You cannot read pod logs in {cluster.namespace}: {access?.logs?.reason}</Alert>}
       {logs.error && <Alert>{logs.error}</Alert>}
+      {all && failed && Object.keys(failed).length > 0 && (
+        <Alert kind="warn">
+          Could not read:{' '}
+          {Object.entries(failed)
+            .map(([pod, err]) => `${pod} (${err})`)
+            .join('; ')}
+        </Alert>
+      )}
       {!logs.data ? (
         !logs.error && (
           <Empty>
@@ -180,14 +201,16 @@ export function Logs({ base, cluster, access }: { base: string; cluster: Cluster
       ) : (
         <>
           <p className="sub">
-            {logs.data.pod} · {logs.data.lines.length} lines · container postgres
+            {all ? `${logs.data.instances.join(', ')} · last ${tail} lines of each, merged by time` : logs.data.pod} · {logs.data.lines.length} lines
+            · container postgres
           </p>
           <pre className="log" aria-label={`Log of ${logs.data.pod}`}>
-            {logs.data.lines.map((l, i) => {
+            {logs.data.lines.map((l: LogLine, i) => {
               const level = (l.level ?? '').toUpperCase()
               const cls = ['ERROR', 'FATAL', 'PANIC'].includes(level) ? 'log-bad' : ['WARNING', 'WARN'].includes(level) ? 'log-warn' : ''
               return (
                 <div key={i} className={cls}>
+                  {all && l.pod && <span className="log-pod">{l.pod} │ </span>}
                   {raw ? (
                     l.raw
                   ) : (
@@ -334,6 +357,31 @@ export function HibernateForm({ base, cluster, onPlanned }: { base: string; clus
         </p>
       )}
       <Submit busy={busy} error={error} danger={on} />
+    </form>
+  )
+}
+
+export function DeleteClusterForm({ base, cluster, onPlanned }: { base: string; cluster: ClusterDetail; onPlanned: (p: Plan) => void }) {
+  const { busy, error, submit } = usePlanSubmit(onPlanned)
+  const onSubmit = (e: FormEvent) => {
+    e.preventDefault()
+    submit(`${base}/delete/plan`, {})
+  }
+  return (
+    <form className="form" onSubmit={onSubmit}>
+      <p className="muted">
+        Deletes the Cluster resource. Kubernetes then deletes what it owns: the instance pods, the volumes with the PostgreSQL data, the
+        services, and the secrets and certificates the operator made.
+      </p>
+      <Alert kind="error">
+        This cannot be undone. <strong>{cluster.name}</strong> and its data go away for good; only backups already in the object store or in
+        volume snapshots are kept. The next step lists what is deleted and what is kept, and asks you to type{' '}
+        <code>
+          {cluster.namespace}/{cluster.name}
+        </code>
+        .
+      </Alert>
+      <Submit busy={busy} error={error} danger />
     </form>
   )
 }

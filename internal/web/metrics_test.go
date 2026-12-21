@@ -36,6 +36,7 @@ func (m testMetrics) Read(_ context.Context, t metrics.Target) (metrics.Raw, err
 type clusterMetricsBody struct {
 	Definitions []metrics.Definition `json:"definitions"`
 	Snapshot    metrics.Snapshot     `json:"snapshot"`
+	Source      metrics.SourceInfo   `json:"source"`
 	History     []historyPoint       `json:"history"`
 }
 
@@ -58,6 +59,14 @@ func TestClusterMetrics(t *testing.T) {
 	body = decodeBody[clusterMetricsBody](t, w)
 	if len(body.History) != 1 || !body.History[0].At.Equal(h.now) {
 		t.Errorf("since returns only newer points: %+v", body.History)
+	}
+
+	if w := h.do("GET", "/api/clusters/prod/db/pg/metrics?window=1000h", nil); w.Code != http.StatusBadRequest {
+		t.Errorf("a window past 31 days: %d", w.Code)
+	}
+	// The live exporter keeps no history, so a window reads from memory.
+	if w := h.do("GET", "/api/clusters/prod/db/pg/metrics?window=24h", nil); w.Code != http.StatusOK || decodeBody[clusterMetricsBody](t, w).Source.Ranges {
+		t.Errorf("window on the exporter: %d %s", w.Code, w.Body)
 	}
 
 	h.metricsErr = apierrors.NewForbidden(schema.GroupResource{Resource: "pods/proxy"}, "pg-1", errors.New("no"))

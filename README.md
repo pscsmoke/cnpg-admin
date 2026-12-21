@@ -198,6 +198,82 @@ unfence the instance/all, `h` hibernate or wake, `p` promote or demote the
 cluster. In the web dashboard: Restart…, Fence…, Hibernate… and Promote/Demote
 cluster… on the cluster page, and per-instance Restart… and Fence… buttons.
 
+### Versions, certificates, logs, reports and deleting a cluster
+
+```sh
+cnpg-admin cluster check -A                                # PostgreSQL + operator vs end of life, cert expiry
+cnpg-admin cluster check orders -n db                      # full report for one cluster
+cnpg-admin cluster check -A --context prod --fail-on critical   # exit 3, for monitoring
+cnpg-admin cluster logs orders -a --since 10m              # every instance, merged by time
+cnpg-admin cluster logs orders -a -f                       # follow every instance
+cnpg-admin cluster report orders -n db > orders.md         # diagnostics report (Markdown; -o json for all)
+cnpg-admin cluster report orders -n db --no-logs --file orders.md
+cnpg-admin cluster delete orders-old -n db --dry-run       # what goes and what stays
+cnpg-admin cluster delete orders-old -n db                 # type db/orders-old to confirm
+```
+
+`check` grades PostgreSQL (past end of life is critical, within 90 days or a
+patch behind is a warning), the CloudNativePG operator (found by its
+Deployment, or the version it stamps on instance pods when you can't list
+Deployments), the CNPG-I plugins a cluster loads, and its TLS certificates
+from `status.certificates.expirations`: the operator renews the ones it made
+7 days ahead, so one inside that window is a warning; ones you provide warn
+at 30 days and are critical at 7. Release dates are a table built into
+cnpg-admin, dated in `internal/core/support/eol.go`; a newer version shows as
+unknown. The fleet views (CLI `check`, TUI `CHECK` column, web Check column)
+use the same grades.
+
+`report` gathers status, conditions, versions, certificates, backup health,
+pods (restarts, last termination), volumes, events, the spec and the recent
+log of every instance. It never reads a Secret; logs can hold SQL with data,
+so `--no-logs` leaves them out.
+
+`delete` removes the Cluster; Kubernetes deletes the pods, volumes, services
+and operator-made secrets it owns. Backups in the object store and volume
+snapshots are kept. The plan lists the volumes, clusters that replicate from
+it, and the Databases, DatabaseRoles, Poolers, ScheduledBackups and Backups
+that stay behind, and you type `NAMESPACE/NAME` to confirm.
+
+In the TUI ops screen: `D` writes the diagnostics report to the current directory, `d`
+deletes the cluster, and in logs `a` switches to every instance. In the web:
+Diagnostics report and Delete… on the cluster page, a Versions and
+certificates card on the overview, and "All instances" in the Logs tab.
+
+### Connection poolers (PgBouncer)
+
+```sh
+cnpg-admin pooler list -A
+cnpg-admin pooler create pg-main --type rw --instances 2 --mode transaction --param max_client_conn=1000 -n db
+cnpg-admin pooler edit pg-main-pooler-rw --instances 3 --set default_pool_size=40 --unset max_client_conn
+cnpg-admin pooler pause pg-main-pooler-rw      # hold clients during maintenance
+cnpg-admin pooler resume pg-main-pooler-rw
+cnpg-admin pooler delete pg-main-pooler-rw
+```
+
+Poolers are CNPG `Pooler` resources; the operator runs PgBouncer and wires up
+authentication. Pause, scaling down and delete ask for the pooler's name.
+In the TUI press `P`; in the web dashboard use the Poolers tab.
+
+### PostgreSQL upgrades
+
+```sh
+cnpg-admin cluster version pg-main -n db
+cnpg-admin cluster upgrade pg-main --version 17.7 -n db                          # minor: rolling update
+cnpg-admin cluster upgrade pg-main --version 18 --server-name pg-main-pg18 --dry-run   # major, in place
+cnpg-admin cluster upgrade pg-main --major 18                                    # image catalog
+cnpg-admin cluster upgrade pg-main --version 18 --import --new-name pg-main-18   # blue/green by import
+```
+
+A minor upgrade changes the image and the operator rolls the instances. A
+major upgrade in place uses CNPG's offline `pg_upgrade` (CNPG 1.26+): the
+cluster is down while it runs and the replicas are cloned again. Pre-checks
+refuse what CNPG cannot do (another OS in the image, PostgreSQL 17.0-17.5 with
+`max_slot_wal_keep_size` set, hibernated, fenced or replica clusters, an upgrade
+already running) and warn about missing backups, extensions and the WAL
+archive (`--server-name` keeps the old major's archive clean). Asking for the
+old image after a failed upgrade plans a rollback. `--import` instead creates a
+new cluster that loads every database and role with pg_dump and leaves the
+source alone. In the TUI press `U`; in the web dashboard use the Upgrade tab.
 ### Configuration: parameters, CPU and memory, volume sizes
 
 ```sh
@@ -300,6 +376,15 @@ requested checkpoints. Rates need two readings at least the exporter's cache
 TTL apart (30s by default). History is kept in memory for an hour while
 cnpg-admin runs. In the TUI press `M`; in the web dashboard open the Metrics
 tab, and the fleet table gets a Metrics column with a TPS sparkline.
+
+To read from Prometheus, Azure Monitor managed Prometheus (AKS) or Amazon
+Managed Service for Prometheus (EKS) instead, however the metrics got there
+(PodMonitor, the Azure add-on, an OpenTelemetry Collector), pass
+`--metrics-url` or set a backend per context in
+`~/.config/cnpg-admin/config.yaml`. Azure and AWS sign in with their
+standard credential chains. History then comes from the backend (`--window
+24h` in the CLI, up to 7 days in the web), and volume usage is added. See
+[docs/metrics-backends.md](docs/metrics-backends.md).
 
 ### Fleet view (TUI)
 

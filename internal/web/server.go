@@ -68,9 +68,9 @@ type Config struct {
 	Now func() time.Time
 	// Assets overrides the embedded frontend (tests).
 	Assets fs.FS
-	// MetricsSource overrides how instance metrics are read (tests); nil
-	// reads each pod's exporter through the API server's pod proxy.
-	MetricsSource func(*kube.Clients) metrics.Source
+	// MetricsSource picks where a context's metrics come from: a query
+	// backend or, when nil, each pod's exporter through the pod proxy.
+	MetricsSource func(context.Context, *kube.Clients) (metrics.Source, error)
 }
 
 // Server is the web interface.

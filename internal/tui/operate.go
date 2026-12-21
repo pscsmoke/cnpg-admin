@@ -18,6 +18,8 @@ import (
 	"github.com/pscsmoke/cnpg-admin/internal/core/cluster"
 	"github.com/pscsmoke/cnpg-admin/internal/core/credentials"
 	"github.com/pscsmoke/cnpg-admin/internal/core/podlog"
+	"github.com/pscsmoke/cnpg-admin/internal/core/pooler"
+	"github.com/pscsmoke/cnpg-admin/internal/core/support"
 )
 
 // OperateConfig turns on the operations screen (key O): back up now,
@@ -36,6 +38,15 @@ type OperateConfig struct {
 	// Credentials reads the app or superuser credentials, masked unless
 	// reveal is true.
 	Credentials func(ctx context.Context, kubeContext, namespace, name string, u credentials.User, reveal bool) (*credentials.Credentials, error)
+	// LogsAll reads the tail of every instance's log, merged by time. Nil
+	// hides the all-instances view.
+	LogsAll func(ctx context.Context, kubeContext string, req podlog.Request) (*podlog.AllResult, error)
+	// Report writes a diagnostics report of the cluster and returns where.
+	// Nil hides the key.
+	Report func(ctx context.Context, kubeContext, namespace, name string) (string, error)
+	// Read runs a read against one context, for the poolers and upgrade
+	// screens; nil hides them.
+	Read func(ctx context.Context, kubeContext string, read func(context.Context, client.Reader) error) error
 	// Config reads a cluster's parameters, resources and volume sizes for
 	// the config screen (key e). Nil hides it.
 	Config func(ctx context.Context, kubeContext, namespace, name string) (*cluster.Config, error)
@@ -59,6 +70,9 @@ const (
 	oBackups
 	oSchedNew
 	oSchedEdit
+	oPoolers
+	oPoolerNew
+	oUpgrade
 	oConfig
 	oQueryAudit
 	oQAClasses
@@ -81,7 +95,11 @@ type (
 		err error
 	}
 	logsTickMsg struct{ gen int }
-	credsMsg    struct {
+	reportMsg   struct {
+		path string
+		err  error
+	}
+	credsMsg struct {
 		gen int
 		c   *credentials.Credentials
 		err error
@@ -110,19 +128,35 @@ type opsScreen struct {
 	flash        string
 
 	// logs
-	gen      int // drops answers for a log or secret no longer shown
-	logPod   string
-	logs     *podlog.Result
-	logErr   error
-	scroll   int // lines up from the bottom
-	follow   bool
-	logsBusy bool
+	gen       int // drops answers for a log or secret no longer shown
+	logPod    string
+	logs      *podlog.Result
+	logErr    error
+	scroll    int // lines up from the bottom
+	follow    bool
+	logsBusy  bool
+	logAll    bool // every instance, merged by time
+	reporting bool
 
 	// backups: schedule cursor, cron input and method choice
 	schedCursor int
 	cronIn      textinput.Model
 	methodIdx   int
 
+	// poolers
+	poolers    []pooler.Pooler
+	poolErr    error
+	poolCursor int
+	poolType   int
+	poolMode   int
+
+	// upgrade: target, method (in place or import), archive server name
+	version  *cluster.VersionInfo
+	verErr   error
+	upIn     textinput.Model
+	serverIn textinput.Model
+	upField  int
+	upImport bool
 	// config editing
 	config     *cluster.Config
 	cfgErr     error
@@ -182,6 +216,28 @@ func (m Model) updateOperate(msg tea.Msg) (tea.Model, tea.Cmd) {
 			o.cursor = max(0, min(o.cursor, len(o.detail.Instances)-1))
 		}
 		return m, nil
+	case poolersMsg:
+		if msg.key != key(o.src) {
+			return m, nil
+		}
+		o.poolErr = msg.err
+		if msg.err == nil {
+			o.poolers = msg.items
+			if o.poolers == nil {
+				o.poolers = []pooler.Pooler{}
+			}
+			o.poolCursor = max(0, min(o.poolCursor, len(o.poolers)-1))
+		}
+		return m, nil
+	case versionsMsg:
+		if msg.key != key(o.src) {
+			return m, nil
+		}
+		o.version, o.verErr = msg.info, msg.err
+		if msg.err == nil && msg.info.Catalog != "" {
+			o.upIn.Placeholder = "major version, such as 18"
+		}
+		return m, nil
 	case opsPlanMsg:
 		if o.stage != oPlanning {
 			return m, nil
@@ -202,10 +258,21 @@ func (m Model) updateOperate(msg tea.Msg) (tea.Model, tea.Cmd) {
 			o.stage, o.err = oReview, msg.err
 			return m, nil
 		}
+		if o.plan.Steps[0].Verb == change.Delete && o.plan.Steps[0].Kind == "Cluster" {
+			title := o.plan.Title
+			m.os = opsScreen{}
+			m.notice = "✓ " + title + ". Kubernetes removes its pods and volumes next."
+			m.loading = true
+			m.tickGen++
+			return m, m.fetch()
+		}
 		o.flash = "✓ " + o.plan.Title + ". The operator carries it out next."
 		back := oMain
-		if o.from == oBackups || o.from == oSchedNew || o.from == oSchedEdit {
+		switch o.from {
+		case oBackups, oSchedNew, oSchedEdit:
 			back = oBackups
+		case oPoolers, oPoolerNew:
+			back = oPoolers
 		}
 		if o.from == oConfig {
 			o.stage, o.plan, o.err = oConfig, nil, nil
@@ -220,6 +287,10 @@ func (m Model) updateOperate(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m2, cmd := m.reloadOperate()
 			m3, cmd2 := m2.readQueryAudit()
 			return m3, tea.Batch(cmd, cmd2)
+		}
+		if back == oPoolers {
+			m2, cmd := m.reloadOperate()
+			return m2, tea.Batch(cmd, m2.loadPoolers())
 		}
 		return m.reloadOperate()
 	case configMsg:
@@ -238,7 +309,7 @@ func (m Model) updateOperate(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		o.logsBusy = false
 		o.logErr = msg.err
-		if msg.err == nil {
+		if msg.res != nil {
 			o.logs = msg.res
 			o.logPod = msg.res.Pod
 		}
@@ -251,6 +322,14 @@ func (m Model) updateOperate(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		return m.readLogs()
+	case reportMsg:
+		o.reporting = false
+		if msg.err != nil {
+			o.flash, o.err = "", fmt.Errorf("diagnostics report: %w", msg.err)
+		} else {
+			o.flash, o.err = "✓ Diagnostics report written to "+msg.path, nil
+		}
+		return m, nil
 	case qaSettingsMsg, qaLogsMsg:
 		return m.updateQueryAudit(msg)
 	case credsMsg:
@@ -288,6 +367,12 @@ func (m Model) operateKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.backupsKeys(msg)
 	case oSchedNew, oSchedEdit:
 		return m.schedFormKeys(msg)
+	case oPoolers:
+		return m.poolersKeys(msg)
+	case oPoolerNew:
+		return m.poolerNewKeys(msg)
+	case oUpgrade:
+		return m.upgradeKeys(msg)
 	case oConfig:
 		return m.configKeys(msg)
 	case oQueryAudit, oQAClasses:
@@ -314,6 +399,18 @@ func (m Model) operateKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		o.flash, o.err = "", nil
 		o.stage = oBackups
 		return m, nil
+	case "P":
+		if m.cfg.Operate.Read == nil {
+			return m, nil
+		}
+		o.flash, o.err = "", nil
+		o.stage = oPoolers
+		return m, m.loadPoolers()
+	case "u":
+		if m.cfg.Operate.Read == nil {
+			return m, nil
+		}
+		return m.startUpgrade()
 	case "e":
 		return m.openConfig()
 	case "b":
@@ -399,9 +496,25 @@ func (m Model) operateKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		o.flash, o.err = "", nil
-		o.stage, o.logs, o.logErr, o.scroll, o.follow = oLogs, nil, nil, 0, false
+		o.stage, o.logs, o.logErr, o.scroll, o.follow, o.logAll = oLogs, nil, nil, 0, false, false
 		o.logPod = o.selectedInstance()
 		return m.readLogs()
+	case "d":
+		s := o.src
+		return m.opsPlan(func(ctx context.Context, c client.Reader) (*change.Plan, error) {
+			return cluster.PlanDelete(ctx, c, cluster.DeleteRequest{Namespace: s.Namespace, Cluster: s.Name})
+		})
+	case "D":
+		if m.cfg.Operate.Report == nil || o.reporting {
+			return m, nil
+		}
+		o.reporting, o.err = true, nil
+		o.flash = "Writing the diagnostics report…"
+		s, write, ctx := o.src, m.cfg.Operate.Report, m.ctx
+		return m, func() tea.Msg {
+			path, err := write(ctx, s.Context, s.Namespace, s.Name)
+			return reportMsg{path: path, err: err}
+		}
 	case "a":
 		return m.openQueryAudit()
 	case "c":
@@ -540,11 +653,35 @@ func (m Model) readLogs() (tea.Model, tea.Cmd) {
 	o.gen++
 	o.logsBusy = true
 	s, gen, pod := o.src, o.gen, o.logPod
-	logs, ctx := m.cfg.Operate.Logs, m.ctx
+	logs, all, ctx := m.cfg.Operate.Logs, m.cfg.Operate.LogsAll, m.ctx
+	if o.logAll && all != nil {
+		return m, func() tea.Msg {
+			res, err := all(ctx, s.Context, podlog.Request{Namespace: s.Namespace, Cluster: s.Name, Tail: 200})
+			if err != nil {
+				return logsMsg{gen: gen, err: err}
+			}
+			// Shown like one log; each line carries its pod. The pod to
+			// go back to stays as it was.
+			return logsMsg{gen: gen, res: &podlog.Result{Pod: pod, Instances: res.Instances, Lines: res.Lines, At: res.At}, err: allErr(res)}
+		}
+	}
 	return m, func() tea.Msg {
 		res, err := logs(ctx, s.Context, podlog.Request{Namespace: s.Namespace, Cluster: s.Name, Instance: pod, Tail: 500})
 		return logsMsg{gen: gen, res: res, err: err}
 	}
+}
+
+// allErr names the instances whose log could not be read, if any.
+func allErr(res *podlog.AllResult) error {
+	if len(res.Errors) == 0 {
+		return nil
+	}
+	pods := make([]string, 0, len(res.Errors))
+	for p := range res.Errors {
+		pods = append(pods, p)
+	}
+	slices.Sort(pods)
+	return fmt.Errorf("could not read %s: %s", strings.Join(pods, ", "), res.Errors[pods[0]])
 }
 
 func (m Model) logHeight() int { return max(3, m.height-8) }
@@ -585,8 +722,15 @@ func (m Model) logsKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				return m.readLogs()
 			}
 		}
+	case "a":
+		if m.cfg.Operate.LogsAll == nil {
+			return m, nil
+		}
+		o.logAll = !o.logAll
+		o.scroll = 0
+		return m.readLogs()
 	case "tab", "right", "left", "shift+tab":
-		if o.logs == nil || len(o.logs.Instances) < 2 {
+		if o.logs == nil || len(o.logs.Instances) < 2 || o.logAll {
 			return m, nil
 		}
 		names := o.logs.Instances
@@ -659,6 +803,10 @@ func (m Model) operateView() string {
 		return b.String() + m.credsView()
 	case oBackups, oSchedNew, oSchedEdit:
 		return b.String() + m.backupsView()
+	case oPoolers, oPoolerNew:
+		return b.String() + m.poolersView()
+	case oUpgrade:
+		return b.String() + m.upgradeView()
 	case oConfig:
 		return b.String() + m.configView()
 	case oQueryAudit, oQAClasses:
@@ -703,6 +851,15 @@ func (m Model) operateView() string {
 		b.WriteString(row("Switching to", d.TargetPrimary))
 	}
 	b.WriteString(row("Backups", d.Backup))
+	if r := d.Support; r != nil {
+		b.WriteString(row("Versions", supportSummary(r)))
+		b.WriteString(row("Certificates", certSummary(r, m.cfg.Now())))
+		for _, f := range r.Findings {
+			if f.Level == support.Warning || f.Level == support.Critical {
+				b.WriteString("  " + labelStyle.Render("") + supportStyles[f.Level].Render("! ") + ansi.Truncate(f.Text, max(20, m.width-20), "…") + "\n")
+			}
+		}
+	}
 	switch {
 	case d.Hibernated:
 		b.WriteString(row("Hibernation", errStyle.Render("hibernated")+dimStyle.Render(" · h to wake up")))
@@ -811,6 +968,12 @@ func (m Model) logsView() string {
 	if o.logPod == "" {
 		head = "Log of the primary"
 	}
+	if o.logAll {
+		head = "Logs of every instance, merged by time"
+		if o.logs != nil {
+			head += " (" + strings.Join(o.logs.Instances, ", ") + ")"
+		}
+	}
 	state := ""
 	switch {
 	case o.follow:
@@ -838,6 +1001,9 @@ func (m Model) logsView() string {
 	start := max(0, end-h)
 	for _, l := range lines[start:end] {
 		text := l.String()
+		if o.logAll && l.Pod != "" {
+			text = l.Pod + " │ " + text
+		}
 		switch strings.ToUpper(l.Level) {
 		case "ERROR", "FATAL", "PANIC":
 			text = errStyle.Render(ansi.Truncate(text, m.width, "…"))
@@ -893,20 +1059,20 @@ func (m Model) operateFooter() string {
 	var keys string
 	switch m.os.stage {
 	case oMain:
-		return dimStyle.Render(ansi.Truncate("↑/↓ instance · b back up now · B backups · w switch over · i scale · l logs · a query audit · c credentials · r reload · esc back", m.width, "…")) + "\n" +
-			dimStyle.Render(ansi.Truncate("e config · x restart instance · X restart cluster · f fence/unfence instance · F fence/unfence all · h hibernate/wake · p promote/demote cluster", m.width, "…"))
+		return dimStyle.Render(ansi.Truncate("↑/↓ instance · b back up now · B backups · w switch over · i scale · l logs · a query audit · c credentials · D report · r reload · esc back", m.width, "…")) + "\n" +
+			dimStyle.Render(ansi.Truncate("e config · x/X restart instance/cluster · f/F fence instance/all · h hibernate · p promote/demote · P poolers · u upgrade · d delete cluster", m.width, "…"))
 	case oScale:
 		keys = "+/- or type · enter check · esc cancel"
 	case oReplica:
 		keys = "type or paste · enter check · tab token/no token · esc cancel"
 	case oReview:
 		if m.os.plan != nil && m.os.plan.Confirm != "" {
-			keys = "type the name, enter to apply · esc cancel"
+			keys = "type " + strconv.Quote(m.os.plan.Confirm) + ", enter to apply · esc cancel"
 		} else {
 			keys = "y apply · n/esc back"
 		}
 	case oLogs:
-		keys = "↑/↓ pgup/pgdn scroll · g/G oldest/newest · tab next instance · f follow · r reload · esc back"
+		keys = "↑/↓ pgup/pgdn scroll · g/G oldest/newest · tab next instance · a all instances · f follow · r reload · esc back"
 	case oCreds:
 		keys = "v show/hide password · s app/superuser · esc back"
 	case oBackups:
@@ -915,6 +1081,12 @@ func (m Model) operateFooter() string {
 		keys = "type the cron (6 fields, seconds first, or @daily) · tab method · enter check · esc cancel"
 	case oSchedEdit:
 		keys = "type the new cron · enter check · esc cancel"
+	case oPoolers:
+		keys = "↑/↓ pooler · n new · p pause/resume · +/- instances · t session/transaction · x delete · r reload · esc back"
+	case oPoolerNew:
+		keys = "type instances · tab type · m pool mode · enter check · esc cancel"
+	case oUpgrade:
+		keys = "tab next field · ←/→ method · enter check · esc back"
 	case oConfig:
 		keys = "type edits · ↑/↓ parameter · tab copy it to the edit line · enter check · ctrl+r reload · esc back"
 	case oQueryAudit:

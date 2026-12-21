@@ -7,7 +7,7 @@ import { LevelBadge } from './Metrics'
 import { ago, shortImage, when } from './format'
 import { useLoad } from './hooks'
 import { href } from './router'
-import { Alert, BackupBadge, Empty, HealthBadge, Spinner } from './ui'
+import { Alert, BackupBadge, Empty, HealthBadge, Spinner, SupportBadge } from './ui'
 import { cn } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -32,11 +32,13 @@ const HEALTHY_PHASE = 'Cluster in healthy state'
 const HEALTHS: Health[] = ['Healthy', 'Working', 'Degraded', 'Unknown']
 const ATTENTION: Health[] = ['Degraded', 'Unknown']
 
-type SortKey = 'context' | 'name' | 'health' | 'instances' | 'lastBackup' | 'backups' | 'metrics' | 'created'
+type SortKey = 'context' | 'name' | 'health' | 'instances' | 'lastBackup' | 'backups' | 'check' | 'metrics' | 'created'
 
 const healthRank: Record<string, number> = { Degraded: 0, Unknown: 1, Working: 2, Healthy: 3 }
 const backupRank: Record<string, number> = { critical: 0, warning: 1, ok: 2 }
 const backupIssue = (c: ClusterSummary) => !!c.backupHealth && c.backupHealth.level !== 'ok'
+const supportRank: Record<string, number> = { critical: 0, warning: 1, unknown: 2, ok: 3 }
+const supportIssue = (c: ClusterSummary) => c.support?.level === 'warning' || c.support?.level === 'critical'
 const metricRank: Record<string, number> = { critical: 0, warning: 1, ok: 2 }
 const LIVE_KEY = 'cnpg-admin.fleetMetrics'
 const COLS_KEY = 'cnpg-admin.fleetColumns'
@@ -48,6 +50,7 @@ const OPTIONAL = {
   image: 'Image',
   lastBackup: 'Last backup',
   backups: 'Backups',
+  check: 'Version check',
   metrics: 'Live metrics',
   created: 'Age',
 } as const
@@ -312,7 +315,8 @@ export function Fleet({ contexts }: { contexts: string[] }) {
   const [auto, setAuto] = useState(true)
   const [query, setQuery] = useState('')
   const [healths, setHealths] = useState<Health[]>([])
-  const [backupsOnly, setBackupsOnly] = useState(false)
+  // A card filter beyond health: clusters with backup or version/certificate issues.
+  const [issues, setIssues] = useState<'' | 'backups' | 'support'>('')
   const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: 'health', desc: false })
   const [live, setLive] = useState(() => localStorage.getItem(LIVE_KEY) !== 'off')
   const [hidden, setHidden] = useState<Col[]>(() => {
@@ -331,6 +335,8 @@ export function Fleet({ contexts }: { contexts: string[] }) {
   const counts = fleet.data?.counts ?? {}
   const backupIssues = all.filter(backupIssue).length
   const backupCritical = all.filter((c) => c.backupHealth?.level === 'critical').length
+  const supportIssues = all.filter(supportIssue).length
+  const supportCritical = all.filter((c) => c.support?.level === 'critical').length
   const attention = ATTENTION.reduce((n, h) => n + (counts[h] ?? 0), 0)
   const instances = all.reduce((n, c) => n + c.instances, 0)
   const multi = (fleet.data?.results.length ?? 0) > 1
@@ -348,7 +354,7 @@ export function Fleet({ contexts }: { contexts: string[] }) {
     const out = all.filter(
       (c) =>
         (healths.length === 0 || healths.includes(c.health)) &&
-        (!backupsOnly || backupIssue(c)) &&
+        (!issues || (issues === 'backups' ? backupIssue(c) : supportIssue(c))) &&
         (!q || [c.context, c.namespace, c.name, c.primary, c.image, c.phase].some((v) => v.toLowerCase().includes(q))),
     )
     const val = (c: ClusterSummary): string | number => {
@@ -357,6 +363,8 @@ export function Fleet({ contexts }: { contexts: string[] }) {
           return (healthRank[c.health] ?? 9) * 10 + (backupRank[c.backupHealth?.level ?? ''] ?? 3)
         case 'backups':
           return backupRank[c.backupHealth?.level ?? ''] ?? 3
+        case 'check':
+          return supportRank[c.support?.level ?? ''] ?? 4
         case 'metrics':
           return metricRank[metricOf(c)?.level ?? ''] ?? 3
         case 'instances':
@@ -375,11 +383,11 @@ export function Fleet({ contexts }: { contexts: string[] }) {
       const d = x < y ? -1 : x > y ? 1 : keyOf(a).localeCompare(keyOf(b))
       return sort.desc ? -d : d
     })
-  }, [all, query, healths, backupsOnly, sort, metrics.data])
+  }, [all, query, healths, issues, sort, metrics.data])
 
   const same = (a: Health[], b: Health[]) => a.length === b.length && a.every((x) => b.includes(x))
   const pick = (hs: Health[]) => {
-    setBackupsOnly(false)
+    setIssues('')
     setHealths((cur) => (same(cur, hs) ? [] : hs))
   }
 
@@ -445,16 +453,16 @@ export function Fleet({ contexts }: { contexts: string[] }) {
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-5">
         <StatCard
           label="Clusters"
           value={all.length}
           badge={<Badge variant="muted">{instances} instances</Badge>}
           footer={`${n} context${n === 1 ? '' : 's'}`}
-          pressed={healths.length === 0 && !backupsOnly}
+          pressed={healths.length === 0 && !issues}
           onClick={() => {
             setHealths([])
-            setBackupsOnly(false)
+            setIssues('')
           }}
         />
         <StatCard
@@ -462,7 +470,7 @@ export function Fleet({ contexts }: { contexts: string[] }) {
           value={counts.Healthy ?? 0}
           badge={all.length > 0 && <Badge variant="success">{Math.round(((counts.Healthy ?? 0) / all.length) * 100)}%</Badge>}
           footer={counts.Working ? `${counts.Working} working on a change` : 'No changes in progress'}
-          pressed={same(healths, ['Healthy']) && !backupsOnly}
+          pressed={same(healths, ['Healthy']) && !issues}
           onClick={() => pick(['Healthy'])}
         />
         <StatCard
@@ -470,7 +478,7 @@ export function Fleet({ contexts }: { contexts: string[] }) {
           value={attention}
           badge={(counts.Degraded ?? 0) > 0 && <Badge variant="danger">{counts.Degraded} degraded</Badge>}
           footer={attention ? `${counts.Degraded ?? 0} degraded · ${counts.Unknown ?? 0} unknown` : 'Nothing degraded'}
-          pressed={same(healths, ATTENTION) && !backupsOnly}
+          pressed={same(healths, ATTENTION) && !issues}
           onClick={() => pick(ATTENTION)}
         />
         <StatCard
@@ -479,10 +487,22 @@ export function Fleet({ contexts }: { contexts: string[] }) {
           badge={backupCritical > 0 ? <Badge variant="danger">{backupCritical} critical</Badge> : backupIssues > 0 ? <Badge variant="warning">warnings</Badge> : <Badge variant="success">all ok</Badge>}
           footer={backupIssues ? 'Stale, failing or unscheduled backups' : 'Every cluster backed up on schedule'}
           title="Clusters whose backups are stale, failing or not scheduled"
-          pressed={backupsOnly}
+          pressed={issues === 'backups'}
           onClick={() => {
             setHealths([])
-            setBackupsOnly((b) => !b)
+            setIssues((v) => (v === 'backups' ? '' : 'backups'))
+          }}
+        />
+        <StatCard
+          label="Version check"
+          value={supportIssues}
+          badge={supportCritical > 0 ? <Badge variant="danger">{supportCritical} critical</Badge> : supportIssues > 0 ? <Badge variant="warning">warnings</Badge> : <Badge variant="success">all ok</Badge>}
+          footer={supportIssues ? 'End-of-life, outdated or expiring' : 'Supported versions, valid certificates'}
+          title="Clusters on an end-of-life or outdated PostgreSQL or operator, or with certificates about to expire"
+          pressed={issues === 'support'}
+          onClick={() => {
+            setHealths([])
+            setIssues((v) => (v === 'support' ? '' : 'support'))
           }}
         />
       </div>
@@ -554,7 +574,7 @@ export function Fleet({ contexts }: { contexts: string[] }) {
             options={HEALTHS.map((h) => ({ value: h, count: counts[h] ?? 0 }))}
             selected={healths}
             onChange={(v) => {
-              setBackupsOnly(false)
+              setIssues('')
               setHealths(v)
             }}
           />
@@ -566,14 +586,14 @@ export function Fleet({ contexts }: { contexts: string[] }) {
               onChange={(v) => setSelected([...v].sort())}
             />
           )}
-          {(healths.length > 0 || backupsOnly || selected.length > 0 || query) && (
+          {(healths.length > 0 || issues || selected.length > 0 || query) && (
             <Button
               variant="ghost"
               size="sm"
               className="h-9"
               onClick={() => {
                 setHealths([])
-                setBackupsOnly(false)
+                setIssues('')
                 setSelected([])
                 setQuery('')
               }}
@@ -625,6 +645,7 @@ export function Fleet({ contexts }: { contexts: string[] }) {
                   {shown('image') && <TableHead>Image</TableHead>}
                   {shown('lastBackup') && th('lastBackup', 'Last backup')}
                   {shown('backups') && th('backups', 'Backups')}
+                  {shown('check') && th('check', 'Check')}
                   {shown('metrics') && th('metrics', 'Live metrics')}
                   {shown('created') && th('created', 'Age')}
                 </TableRow>
@@ -666,6 +687,11 @@ export function Fleet({ contexts }: { contexts: string[] }) {
                       {shown('backups') && (
                         <TableCell>
                           <BackupBadge health={c.backupHealth} />
+                        </TableCell>
+                      )}
+                      {shown('check') && (
+                        <TableCell>
+                          <SupportBadge report={c.support} />
                         </TableCell>
                       )}
                       {shown('metrics') && (

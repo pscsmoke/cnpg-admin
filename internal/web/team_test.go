@@ -30,6 +30,7 @@ import (
 	"github.com/pscsmoke/cnpg-admin/internal/core/cluster"
 	"github.com/pscsmoke/cnpg-admin/internal/core/fleet"
 	"github.com/pscsmoke/cnpg-admin/internal/core/kube"
+	"github.com/pscsmoke/cnpg-admin/internal/core/metrics"
 )
 
 const ext = "https://cnpg.example.com"
@@ -383,7 +384,14 @@ func TestTeamMetricsCollectorsPerPerson(t *testing.T) {
 		return withIdentity(httptest.NewRequest("GET", ext+"/", nil), &Identity{User: user, Source: SourceOIDC})
 	}
 	c := &kube.Clients{Context: "prod"}
-	a1, a2, b := h.srv.collector(req("alice"), c), h.srv.collector(req("alice"), c), h.srv.collector(req("bob"), c)
+	get := func(user string) *metrics.Collector {
+		col, err := h.srv.collector(req(user), c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return col
+	}
+	a1, a2, b := get("alice"), get("alice"), get("bob")
 	if a1 != a2 || a1 == b {
 		t.Fatalf("collectors: alice %p %p, bob %p", a1, a2, b)
 	}
