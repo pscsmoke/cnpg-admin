@@ -49,6 +49,7 @@ import { CatalogsCard } from './Catalogs'
 import { MaintenanceCard } from './Maintenance'
 import { SchedulingCard } from './Scheduling'
 import { SlotsCard } from './Slots'
+import { ExtensionsCard } from './Extensions'
 import { DeleteBackupsButton, failedCount, planBackupDelete, RetentionCard, SyncReplicationCard } from './SyncReplication'
 import { MonitoringCard } from './Monitoring'
 import { LogExportCard, PgbenchForm, PoolerInsights, ReplicaCreateForm } from './Extras'
@@ -301,6 +302,7 @@ export function ClusterPage({ context, namespace, name, tab }: { context: string
         />
       )}
       {d && tab === 'databases' && <MaintenanceCard base={base} access={a} bump={bump} onPlanned={planned} />}
+      {d && tab === 'databases' && <ExtensionsCard base={base} access={a} bump={bump} onPlanned={planned} />}
       {d && tab === 'roles' && (
         <Roles
           base={base}

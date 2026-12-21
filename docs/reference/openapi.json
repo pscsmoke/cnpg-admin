@@ -438,6 +438,27 @@
         },
         "type": "object"
       },
+      "ClusterDatabaseExtensions": {
+        "properties": {
+          "database": {
+            "type": "string"
+          },
+          "extensions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "object": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "database",
+          "object"
+        ],
+        "type": "object"
+      },
       "ClusterDetail": {
         "properties": {
           "appSecret": {
@@ -665,6 +686,177 @@
         ],
         "type": "object"
       },
+      "ClusterExtensionInfo": {
+        "properties": {
+          "binPath": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "controlPath": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "env": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "image": {
+            "type": "string"
+          },
+          "ldLibraryPath": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "libraryPath": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "mountPath": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "pullPolicy": {
+            "type": "string"
+          },
+          "resolved": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "mountPath",
+          "name",
+          "source"
+        ],
+        "type": "object"
+      },
+      "ClusterExtensionRequest": {
+        "properties": {
+          "binPath": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "controlPath": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "create": {
+            "type": "string"
+          },
+          "database": {
+            "type": "string"
+          },
+          "image": {
+            "type": "string"
+          },
+          "ldLibraryPath": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "libraryPath": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "name": {
+            "type": "string"
+          },
+          "preload": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "pullPolicy": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "ClusterExtensions": {
+        "properties": {
+          "catalog": {
+            "type": "string"
+          },
+          "cluster": {
+            "type": "string"
+          },
+          "databases": {
+            "items": {
+              "$ref": "#/components/schemas/ClusterDatabaseExtensions"
+            },
+            "type": "array"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ClusterExtensionInfo"
+            },
+            "type": "array"
+          },
+          "major": {
+            "type": "integer"
+          },
+          "namespace": {
+            "type": "string"
+          },
+          "offered": {
+            "items": {
+              "$ref": "#/components/schemas/ClusterExtensionInfo"
+            },
+            "type": "array"
+          },
+          "preload": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "requirements": {
+            "type": "string"
+          },
+          "supported": {
+            "type": "boolean"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "cluster",
+          "items",
+          "namespace",
+          "requirements",
+          "supported"
+        ],
+        "type": "object"
+      },
       "ClusterInstance": {
         "properties": {
           "fenced": {
@@ -826,6 +1018,20 @@
         "required": [
           "name",
           "promotable"
+        ],
+        "type": "object"
+      },
+      "ClusterRemoveExtensionRequest": {
+        "properties": {
+          "keepPreload": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
         ],
         "type": "object"
       },
@@ -3824,6 +4030,205 @@
         "summary": "Check a change with the API server (dry run) and return it as a plan to apply",
         "tags": [
           "cluster destroy"
+        ]
+      }
+    },
+    "/api/v1/clusters/{ctx}/{ns}/{name}/extensions": {
+      "get": {
+        "operationId": "getClustersExtensions",
+        "parameters": [
+          {
+            "description": "kubeconfig context",
+            "in": "path",
+            "name": "ctx",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "namespace",
+            "in": "path",
+            "name": "ns",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "CNPG cluster",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClusterExtensions"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "error"
+          }
+        },
+        "tags": [
+          "cluster extensions"
+        ]
+      }
+    },
+    "/api/v1/clusters/{ctx}/{ns}/{name}/extensions/plan": {
+      "post": {
+        "operationId": "postClustersExtensionsPlan",
+        "parameters": [
+          {
+            "description": "kubeconfig context",
+            "in": "path",
+            "name": "ctx",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "namespace",
+            "in": "path",
+            "name": "ns",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "CNPG cluster",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClusterExtensionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "error"
+          }
+        },
+        "summary": "Check a change with the API server (dry run) and return it as a plan to apply",
+        "tags": [
+          "cluster extensions"
+        ]
+      }
+    },
+    "/api/v1/clusters/{ctx}/{ns}/{name}/extensions/remove/plan": {
+      "post": {
+        "operationId": "postClustersExtensionsRemovePlan",
+        "parameters": [
+          {
+            "description": "kubeconfig context",
+            "in": "path",
+            "name": "ctx",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "namespace",
+            "in": "path",
+            "name": "ns",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "CNPG cluster",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClusterRemoveExtensionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "error"
+          }
+        },
+        "summary": "Check a change with the API server (dry run) and return it as a plan to apply",
+        "tags": [
+          "cluster extensions"
         ]
       }
     },

@@ -117,3 +117,30 @@ func TestTuningAPI(t *testing.T) {
 		t.Fatalf("advice: %d %s", w.Code, w.Body)
 	}
 }
+
+func TestExtensionsAPI(t *testing.T) {
+	cl := pgCluster()
+	cl.Spec.ImageName = "ghcr.io/cloudnative-pg/postgresql:18.1-minimal-trixie"
+	h := newHarness(t, cl)
+	base := "/api/clusters/prod/db/pg/extensions"
+	w := h.do("GET", base, nil)
+	if x := decodeBody[cluster.Extensions](t, w); w.Code != 200 || !x.Supported || x.Major != 18 {
+		t.Fatalf("get: %d %s", w.Code, w.Body)
+	}
+	w = h.do("POST", base+"/plan", map[string]any{"name": "pgvector", "image": "ghcr.io/cloudnative-pg/pgvector:0.8.1-18-trixie"})
+	p := decodeBody[planView](t, w)
+	if w.Code != 200 || p.Kind != "cluster.extension.set" {
+		t.Fatalf("plan: %d %s", w.Code, w.Body)
+	}
+	if w := h.do("POST", "/api/plans/"+p.ID+"/apply", map[string]string{}); w.Code != 200 {
+		t.Fatalf("apply: %d %s", w.Code, w.Body)
+	}
+	w = h.do("GET", base, nil)
+	if x := decodeBody[cluster.Extensions](t, w); len(x.Items) != 1 || x.Items[0].Name != "pgvector" {
+		t.Fatalf("after: %s", w.Body)
+	}
+	w = h.do("POST", base+"/remove/plan", map[string]any{"name": "pgvector"})
+	if p := decodeBody[planView](t, w); w.Code != 200 || p.Kind != "cluster.extension.remove" {
+		t.Fatalf("remove: %d %s", w.Code, w.Body)
+	}
+}

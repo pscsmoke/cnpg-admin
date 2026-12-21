@@ -187,3 +187,33 @@ func (s *Server) clusterTuning(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, a)
 }
+
+// clusterExtensions returns the cluster's image volume extensions.
+func (s *Server) clusterExtensions(w http.ResponseWriter, r *http.Request) {
+	c, ok := s.connect(w, r)
+	if !ok {
+		return
+	}
+	ctx, cancel := readCtx(r)
+	defer cancel()
+	x, err := cluster.GetExtensions(ctx, c.Client, r.PathValue("ns"), r.PathValue("name"))
+	if err != nil {
+		writeErr(w, err, http.StatusBadGateway)
+		return
+	}
+	writeJSON(w, http.StatusOK, x)
+}
+
+// planExtension plans adding or changing an extension image.
+func (s *Server) planExtension(w http.ResponseWriter, r *http.Request) {
+	lifecyclePlan(s, w, r, "cluster.extension.set",
+		func(q *cluster.ExtensionRequest, ns, name string) { q.Namespace, q.Cluster = ns, name },
+		cluster.PlanExtension)
+}
+
+// planRemoveExtension plans removing an extension image.
+func (s *Server) planRemoveExtension(w http.ResponseWriter, r *http.Request) {
+	lifecyclePlan(s, w, r, "cluster.extension.remove",
+		func(q *cluster.RemoveExtensionRequest, ns, name string) { q.Namespace, q.Cluster = ns, name },
+		cluster.PlanRemoveExtension)
+}

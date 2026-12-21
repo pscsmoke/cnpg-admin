@@ -62,6 +62,7 @@ var (
 		clusterGet("tuning"):     cluster.Advice{},
 		clusterGet("forecast"):   forecast.Result{},
 		clusterGet("slots"):      cluster.Slots{},
+		clusterGet("extensions"): cluster.Extensions{},
 		clusterGet("services"):   cluster.ServiceSet{},
 		clusterGet("scheduling"): cluster.Scheduling{},
 		clusterGet("db-maintenance"): struct {
@@ -73,6 +74,8 @@ var (
 		"POST /api/contexts/{ctx}/namespaces/{ns}/clusters/plan": provision.Request{},
 		clusterPost("config/plan"):                               cluster.ConfigRequest{},
 		clusterPost("slots/plan"):                                cluster.SlotsRequest{},
+		clusterPost("extensions/plan"):                           cluster.ExtensionRequest{},
+		clusterPost("extensions/remove/plan"):                    cluster.RemoveExtensionRequest{},
 		clusterPost("services/plan"):                             cluster.ServiceRequest{},
 		clusterPost("scheduling/plan"):                           cluster.SchedulingRequest{},
 		clusterPost("db-maintenance/plan"):                       maintenance.Request{},

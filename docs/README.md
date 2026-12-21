@@ -20,7 +20,7 @@ People who look after PostgreSQL clusters day to day.
   - [Backups and restore](user/backups-and-restore.md): on-demand and scheduled backups, backup health, restore and point-in-time recovery
   - [Databases and roles](user/databases-and-roles.md)
   - [Logical replication and foreign data](user/logical-replication-and-fdw.md): publications, subscriptions, FDWs, foreign servers
-  - [Configuration, poolers and upgrades](user/configuration.md): PostgreSQL parameters, resources, volumes, PgBouncer and pooler stats, minor and major upgrades
+  - [Configuration, poolers and upgrades](user/configuration.md): PostgreSQL parameters, resources, volumes, extensions from images, PgBouncer and pooler stats, minor and major upgrades
   - [Health, metrics, logs and reports](user/monitoring.md): version and certificate checks, live metrics, logs, log export, diagnostics reports
   - [Database maintenance](user/maintenance.md): VACUUM, ANALYZE and REINDEX as Jobs, now or on a schedule
   - [Benchmarks](user/benchmarks.md): pgbench and fio as Jobs
