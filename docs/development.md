@@ -16,6 +16,23 @@ make docs               # regenerate docs/reference/cli.md from the commands
 CI runs `lint`, `test`, `build`, `docs-check`, `web-check` and the
 integration tests against CNPG 1.30 and 1.31.
 
+The Build workflow (`.github/workflows/build.yml`) runs on pull requests,
+pushes to `main`, `v*` tags and by hand (Actions, Build, Run workflow). It
+uploads one artifact per build, on the run's summary page:
+
+- `cnpg-admin-<version>-<os>-<arch>` for linux, darwin and windows on amd64
+  and arm64: the binary, `.spdx.json` and `.cdx.json` SBOMs (Syft, read from
+  the Go build info), `.sha256` checksums and `.build.log` (toolchain, `go
+  env`, `go mod verify`, `go build -v`, the embedded build info and the SBOM
+  table).
+- `cnpg-admin-source-sbom`: SPDX and CycloneDX SBOMs of the source tree,
+  which add the npm packages of the embedded web frontend.
+- `cnpg-admin-<version>-image`: the team-mode image as an OCI archive (not
+  pushed) with BuildKit's SBOM and provenance attestations, Syft SBOMs of the
+  image, checksums and the plain-progress `docker buildx` log.
+
+The build log is uploaded even when the build fails.
+
 ## Rules of the codebase
 
 - `internal/core` holds all Kubernetes and CNPG logic. `internal/cli`,
