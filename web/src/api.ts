@@ -979,3 +979,24 @@ export interface SyncInfo {
   domains?: FailureDomain[]
   warnings?: string[]
 }
+
+export interface ServiceStatus {
+  name: string
+  selector: 'rw' | 'r' | 'ro'
+  default: boolean
+  enabled: boolean
+  type: string
+  updateStrategy?: string
+  annotations?: Record<string, string>
+  sourceRanges?: string[]
+  exists: boolean
+  addresses?: string[]
+  pending?: boolean
+}
+
+export interface ServiceSet {
+  namespace: string
+  cluster: string
+  services: ServiceStatus[]
+  warnings?: string[]
+}

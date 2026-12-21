@@ -42,6 +42,7 @@ import { ago, duration, when } from './format'
 import { useLoad } from './hooks'
 import { ForeignDataTab, LogicalTab } from './Logical'
 import { MetricsTab } from './Metrics'
+import { ServicesCard } from './Services'
 import { DeleteBackupsButton, failedCount, planBackupDelete, RetentionCard, SyncReplicationCard } from './SyncReplication'
 import { MonitoringCard } from './Monitoring'
 import { LogExportCard, PgbenchForm, PoolerInsights, ReplicaCreateForm } from './Extras'
@@ -303,6 +304,7 @@ export function ClusterPage({ context, namespace, name, tab }: { context: string
       {d && tab === 'inspect' && <InspectCard key={`inspect#${bump}`} base={base} access={a} />}
       {d && tab === 'console' && <ConsoleCard base={base} cluster={d} access={a} onPlanned={planned} />}
       {d && tab === 'certs' && <ClientCertsCard base={base} cluster={name} access={a} bump={bump} onPlanned={planned} />}
+      {d && tab === 'config' && <ServicesCard base={base} cluster={name} access={a} bump={bump} onPlanned={planned} />}
       {d && tab === 'config' && <SyncReplicationCard base={base} access={a} bump={bump} onPlanned={planned} />}
       {d && tab === 'config' && <ConfigEditor base={base} access={a} bump={bump} onPlanned={planned} />}
       {d && tab === 'config' && (

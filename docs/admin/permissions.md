@@ -50,7 +50,7 @@ All CNPG resources are in API group `postgresql.cnpg.io`.
 | Database and schema permissions | `patch` `databases` |
 | Backup schedules | `create`, `patch`, `delete` `scheduledbackups` |
 | Switch over, restart primary | `patch` `clusters/status` |
-| Scale, hibernate, fence, rolling restart, configuration, query audit, replica clusters, minor/major upgrade in place | `patch` `clusters` |
+| Scale, hibernate, fence, rolling restart, configuration, Services, query audit, replica clusters, minor/major upgrade in place | `patch` `clusters` |
 | Restart one replica | `delete` `pods` |
 | Destroy an instance | `delete` `pods`, `jobs` (group `batch`) and `persistentvolumeclaims`; `patch` `persistentvolumeclaims` with `--keep-pvc` |
 | Node maintenance window | `patch` `clusters` |
