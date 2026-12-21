@@ -45,6 +45,9 @@ All CNPG resources are in API group `postgresql.cnpg.io`.
 | Operator version check | `list` `deployments` (group `apps`) in any namespace; without it, the version is read from instance pods |
 | Backups | `list` `backups`, `scheduledbackups`; `get` `objectstores` (`barmancloud.cnpg.io`) for the recovery window |
 | Back up now | `create` `backups` |
+| Backup targets | `list`, `create`, `patch`, `delete` `objectstores` (`barmancloud.cnpg.io`); `create` `secrets` for new credentials (`update` to rotate a cnpg-admin Secret); `patch` `clusters` and `scheduledbackups` to attach or migrate |
+| Reload | `patch` `clusters` |
+| Database and schema permissions | `patch` `databases` |
 | Backup schedules | `create`, `patch`, `delete` `scheduledbackups` |
 | Switch over, restart primary | `patch` `clusters/status` |
 | Scale, hibernate, fence, rolling restart, configuration, query audit, replica clusters, minor/major upgrade in place | `patch` `clusters` |

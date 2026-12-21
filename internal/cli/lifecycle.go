@@ -141,6 +141,29 @@ the cluster or instance name; --yes skips the question.`,
 	})
 }
 
+func newReloadCommand(g *globalOptions) *cobra.Command {
+	var (
+		namespace string
+		fl        changeFlags
+	)
+	cmd := &cobra.Command{
+		Use:   "reload CLUSTER",
+		Short: "Have the operator reconcile the cluster and reload its configuration",
+		Long: `Reload a cluster, as "kubectl cnpg reload" does: set the cnpg.io/reloadedAt
+annotation. The operator reconciles the cluster and each instance rereads
+its configuration, Secrets and ConfigMaps (for example a rotated
+certificate or a changed pg_hba or LDAP setting). Nothing restarts;
+parameters that need a restart stay pending.
+
+The API server checks the change first (dry run).`,
+		Example: `  cnpg-admin cluster reload pg-main -n db`,
+		Args:    cobra.ExactArgs(1),
+	}
+	return clusterChange(g, cmd, &namespace, &fl, "changing", func(ctx context.Context, c *kube.Clients, ns, name string, _ []string) (*change.Plan, error) {
+		return cluster.PlanReload(ctx, c.Client, cluster.ReloadRequest{Namespace: ns, Cluster: name}, time.Now())
+	})
+}
+
 func newReplicaCommand(g *globalOptions) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "replica",

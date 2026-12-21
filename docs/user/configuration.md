@@ -48,6 +48,23 @@ changed since they were read.
 - **Web:** the **Config** tab edits parameters in place (with autocomplete
   and restart markers), CPU, memory and volume sizes.
 
+### In-place resize and reload
+
+```sh
+cnpg-admin cluster config set orders --resources-update-strategy inPlace --cpu-request 4   # resize running pods
+cnpg-admin cluster reload orders -n db        # as kubectl cnpg reload: reread Secrets and ConfigMaps
+```
+
+With `resourcesUpdateStrategy: inPlace` (CNPG 1.31 or later, on Kubernetes
+1.33 or later) CPU and memory changes are marked **in-place resize**: the
+running pods are resized and only recreated when their node cannot fit the
+new size. On older operators the plan is refused with that explanation.
+
+`cluster reload` sets the `cnpg.io/reloadedAt` annotation, so the operator
+reconciles the cluster and each instance rereads its configuration, Secrets
+and ConfigMaps. Nothing restarts. TUI: `O` then `R`; web: **Reload…** on the
+Config tab.
+
 | Config tab | The checked plan |
 | --- | --- |
 | ![Config tab](../images/web/cluster-config.png) | ![Config plan](../images/web/plan-config.png) |

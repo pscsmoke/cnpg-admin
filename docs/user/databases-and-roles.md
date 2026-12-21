@@ -61,6 +61,22 @@ connections; the operator retries until they close.
 
 ![Drop database plan](../images/web/plan-drop-database.png)
 
+## Database and schema permissions
+
+```sh
+cnpg-admin database grant orders -c pg-main --privilege connect,temporary --role orders_app
+cnpg-admin database revoke orders -c pg-main --privilege connect --role public
+cnpg-admin database grant orders -c pg-main --schema sales --privilege usage --role readers
+cnpg-admin database grants orders -c pg-main           # what the resource grants and revokes
+```
+
+Grants and revokes are written to the `Database` resource
+(`spec.permissions` and `spec.schemas[].permissions`, CNPG 1.31 or later) and
+the operator runs the SQL. Database privileges are `connect`, `create`,
+`temporary` and `all`; schema privileges are `usage` and `create`. A revoke
+asks you to type the database name. On the web use **Permissions…** on the
+Databases tab.
+
 ## Client certificates (passwordless login)
 
 A role can sign in with a TLS client certificate instead of a password.

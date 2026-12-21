@@ -137,7 +137,8 @@ started](README.md#every-change-is-a-plan).
 | `u` | upgrade |
 | `D` | write a diagnostics report to the current directory |
 | `d` | delete the cluster |
-| `r` | reload |
+| `r` | refresh |
+| `R` | reload the cluster (reread Secrets and ConfigMaps) |
 | `esc` | back |
 
 Inside the operate screen:
@@ -160,6 +161,9 @@ Inside the operate screen:
 | `s` | suspend or resume |
 | `x` | delete the schedule |
 | `b` | back up now |
+| `a` | archive to a backup target (ObjectStore) |
+| `A` | stop archiving |
+| `m` | migrate in-core Barman Cloud to the plugin |
 
 ### Databases and roles (`D`)
 

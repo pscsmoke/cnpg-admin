@@ -148,6 +148,7 @@ func (m Model) configView() string {
 	b.WriteString(row("Storage", st))
 	b.WriteString(row("WAL storage", or(c.WALStorageSize, "on the data volume")))
 	b.WriteString(row("Primary update", c.PrimaryUpdateStrategy+", "+c.PrimaryUpdateMethod))
+	b.WriteString(row("Resources update", c.ResourcesUpdateStrategy))
 	if c.Sync != "" {
 		b.WriteString(row("Replication", ansi.Truncate(c.Sync, max(20, m.width-22), "…")))
 	}
@@ -182,7 +183,7 @@ func (m Model) configView() string {
 		b.WriteString(errStyle.Render("  ✗ "+o.err.Error()) + "\n")
 	}
 	b.WriteString(headStyle.Render("Edit ") + o.editIn.View() + "\n")
-	b.WriteString(dimStyle.Render("  name=value sets · -name unsets · resources.requests.cpu= resources.limits.memory= (none removes) · storage.size= walStorage.size="))
+	b.WriteString(dimStyle.Render("  name=value sets · -name unsets · resources.requests.cpu= resources.limits.memory= (none removes) · storage.size= walStorage.size= · resourcesUpdateStrategy=inPlace"))
 	b.WriteString("\n" + dimStyle.Render("  sync.number=1 sync.method=any|first sync.durability=required|preferred sync.failoverQuorum=true sync.podKeys=topology.kubernetes.io/zone sync.nodeKeys=none · sync=off"))
 	return b.String()
 }

@@ -66,7 +66,8 @@ resources with what PostgreSQL has, and run read-only SQL.`,
 	}
 	cmd.AddCommand(newDatabaseListCommand(g), newDatabaseCreateCommand(g), newDatabaseDropCommand(g),
 		newDatabaseInspectCommand(g), newDatabaseShowCommand(g), newDatabaseDriftCommand(g),
-		newDatabaseQueryCommand(g), newDatabaseConsoleSetupCommand(g))
+		newDatabaseQueryCommand(g), newDatabaseConsoleSetupCommand(g),
+		newDatabaseGrantCommand(g, false), newDatabaseGrantCommand(g, true), newDatabaseGrantsCommand(g))
 	return cmd
 }
 
@@ -216,6 +217,125 @@ the database name; --yes skips the question. Use --dry-run to see it only.`,
 	f.StringVarP(&req.Cluster, "cluster", "c", "", "CNPG cluster the database is on (required)")
 	f.BoolVar(&req.KeepData, "keep-data", false, "delete the resource only; leave the database in PostgreSQL")
 	fl.register(cmd, "dropping")
+	_ = cmd.MarkFlagRequired("cluster")
+	return cmd
+}
+
+func newDatabaseGrantCommand(g *globalOptions, revoke bool) *cobra.Command {
+	var (
+		req       database.PermissionRequest
+		namespace string
+		fl        changeFlags
+	)
+	cmd := &cobra.Command{
+		Use:   "grant DATABASE --cluster CLUSTER --privilege PRIV --role ROLE",
+		Short: "Grant database or schema privileges to roles (CNPG 1.31+)",
+		Long: `Declare privileges in a CNPG Database resource (spec.permissions, or
+spec.schemas[].permissions with --schema); the operator runs the GRANT.
+
+Database privileges: connect, create, temporary, all.
+Schema privileges:   usage, create (the schema must be declared in the
+                     Database resource).
+--role public targets every role.
+
+An entry for the same role and privilege changes from revoke to grant.
+Removing an entry later does not undo it in PostgreSQL; revoke instead.`,
+		Example: `  cnpg-admin database grant orders --cluster pg-main --privilege connect,temporary --role orders_app -n db
+  cnpg-admin database grant orders --cluster pg-main --schema sales --privilege usage --role reporting`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			req.Database, req.Revoke = args[0], revoke
+			return runChange(cmd, g, namespace, fl, func(ctx context.Context, c *kube.Clients, ns string) (*change.Plan, error) {
+				r := req
+				r.Namespace = ns
+				return database.PlanPermissions(ctx, c.Client, r)
+			})
+		},
+	}
+	verb := "changing"
+	if revoke {
+		cmd.Use = "revoke DATABASE --cluster CLUSTER --privilege PRIV --role ROLE"
+		cmd.Short = "Revoke database or schema privileges from roles (CNPG 1.31+)"
+		cmd.Long = `Declare a revoke in a CNPG Database resource; the operator runs the REVOKE.
+A revoke removes only what was granted to the role itself: privileges it
+holds through PUBLIC or another role stay. PostgreSQL grants CONNECT and
+TEMPORARY on every database to PUBLIC by default, so to lock a database
+down revoke from public as well.
+
+You are asked to type the database name; --yes skips the question.`
+		cmd.Example = `  cnpg-admin database revoke orders --cluster pg-main --privilege connect --role public -n db
+  cnpg-admin database revoke orders --cluster pg-main --schema sales --privilege create --role app`
+		verb = "revoking"
+	}
+	f := cmd.Flags()
+	f.StringVarP(&namespace, "namespace", "n", "", "namespace of the cluster (default: the context's namespace)")
+	f.StringVarP(&req.Cluster, "cluster", "c", "", "CNPG cluster the database is on (required)")
+	f.StringVar(&req.Schema, "schema", "", "a schema declared in the Database resource, instead of the database itself")
+	f.StringSliceVarP(&req.Privileges, "privilege", "p", nil, "privileges, comma-separated (required)")
+	f.StringSliceVarP(&req.Roles, "role", "r", nil, "roles, comma-separated; public for every role (required)")
+	_ = cmd.MarkFlagRequired("cluster")
+	_ = cmd.MarkFlagRequired("privilege")
+	_ = cmd.MarkFlagRequired("role")
+	fl.register(cmd, verb)
+	return cmd
+}
+
+type grantTable []database.Grant
+
+func (t grantTable) Headers() []string { return []string{"ON", "PRIVILEGE", "ROLE", "TYPE"} }
+
+func (t grantTable) Rows() [][]string {
+	rows := make([][]string, 0, len(t))
+	for _, g := range t {
+		on := "database"
+		if g.Schema != "" {
+			on = "schema " + g.Schema
+		}
+		rows = append(rows, []string{on, g.Privilege, g.Role, g.Type})
+	}
+	return rows
+}
+
+func newDatabaseGrantsCommand(g *globalOptions) *cobra.Command {
+	var namespace, clusterName string
+	cmd := &cobra.Command{
+		Use:     "grants DATABASE --cluster CLUSTER",
+		Aliases: []string{"permissions"},
+		Short:   "List the privileges a Database resource grants and revokes",
+		Args:    cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			f, err := g.format()
+			if err != nil {
+				return err
+			}
+			kc, err := singleContext(g, cmd.CommandPath())
+			if err != nil {
+				return err
+			}
+			clients, ns, err := connectNamespace(g.loader(), kc, namespace)
+			if err != nil {
+				return err
+			}
+			d, err := database.Find(cmd.Context(), clients.Client, ns, clusterName, args[0])
+			if err != nil {
+				return err
+			}
+			gs := database.Grants(d)
+			if f != output.Table {
+				if gs == nil {
+					gs = []database.Grant{}
+				}
+				return output.Render(cmd.OutOrStdout(), f, gs)
+			}
+			if len(gs) == 0 {
+				cmd.PrintErrln("No permissions declared; PostgreSQL defaults apply (CONNECT and TEMPORARY to PUBLIC, everything to the owner).")
+				return nil
+			}
+			return output.Render(cmd.OutOrStdout(), f, grantTable(gs))
+		},
+	}
+	cmd.Flags().StringVarP(&namespace, "namespace", "n", "", "namespace of the cluster (default: the context's namespace)")
+	cmd.Flags().StringVarP(&clusterName, "cluster", "c", "", "CNPG cluster the database is on (required)")
 	_ = cmd.MarkFlagRequired("cluster")
 	return cmd
 }

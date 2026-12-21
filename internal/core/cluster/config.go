@@ -48,6 +48,10 @@ type Config struct {
 	// primary when a change needs a restart.
 	PrimaryUpdateStrategy string `json:"primaryUpdateStrategy"`
 	PrimaryUpdateMethod   string `json:"primaryUpdateMethod"`
+	// ResourcesUpdateStrategy says how CPU and memory changes reach the
+	// pods: recreate (default, rolling update) or inPlace (CNPG 1.31+,
+	// Kubernetes 1.33+).
+	ResourcesUpdateStrategy string `json:"resourcesUpdateStrategy"`
 	// Sync says in words what a commit waits for (synchronous replication).
 	Sync string `json:"sync,omitempty"`
 	// Catalog lists the parameters this major version knows, with whether
@@ -201,6 +205,10 @@ func describeConfig(cl *cnpgv1.Cluster) *Config {
 	if cfg.PrimaryUpdateMethod == "" {
 		cfg.PrimaryUpdateMethod = string(cnpgv1.PrimaryUpdateMethodRestart)
 	}
+	cfg.ResourcesUpdateStrategy = string(s.ResourcesUpdateStrategy)
+	if cfg.ResourcesUpdateStrategy == "" {
+		cfg.ResourcesUpdateStrategy = string(cnpgv1.ResourcesUpdateStrategyRecreate)
+	}
 	return cfg
 }
 
@@ -239,6 +247,9 @@ type ConfigRequest struct {
 	Limits         ResourceEdit `json:"limits,omitempty"`
 	StorageSize    string       `json:"storageSize,omitempty"`
 	WALStorageSize string       `json:"walStorageSize,omitempty"`
+	// ResourcesUpdateStrategy sets how CPU and memory changes reach the
+	// pods: recreate or inPlace. Empty keeps it.
+	ResourcesUpdateStrategy string `json:"resourcesUpdateStrategy,omitempty"`
 }
 
 var paramName = regexp.MustCompile(`^[a-z_][a-z0-9_]*(\.[a-z_][a-z0-9_]*)*$`)
@@ -283,10 +294,41 @@ func PlanConfig(ctx context.Context, c client.Reader, req ConfigRequest) (*chang
 		}
 	}
 
+	// How CPU and memory changes reach the pods.
+	resStrategy := cl.Spec.ResourcesUpdateStrategy
+	if s := req.ResourcesUpdateStrategy; s != "" {
+		if s != string(cnpgv1.ResourcesUpdateStrategyRecreate) && s != string(cnpgv1.ResourcesUpdateStrategyInPlace) {
+			return nil, fmt.Errorf("resources update strategy must be recreate or inPlace, not %q", s)
+		}
+		cur := orDefault(string(cl.Spec.ResourcesUpdateStrategy), string(cnpgv1.ResourcesUpdateStrategyRecreate))
+		if s != cur {
+			resStrategy = cnpgv1.ResourcesUpdateStrategy(s)
+			after.Spec.ResourcesUpdateStrategy = resStrategy
+			d := change.FieldChange{Field: "resourcesUpdateStrategy", To: s, Note: "applies to later CPU and memory changes"}
+			if cl.Spec.ResourcesUpdateStrategy != "" {
+				d.From = cur
+				ops = append(ops,
+					jsonPatchOp{Op: "test", Path: "/spec/resourcesUpdateStrategy", Value: cur},
+					jsonPatchOp{Op: "replace", Path: "/spec/resourcesUpdateStrategy", Value: s})
+			} else {
+				ops = append(ops, jsonPatchOp{Op: "add", Path: "/spec/resourcesUpdateStrategy", Value: s})
+			}
+			diff = append(diff, d)
+			if resStrategy == cnpgv1.ResourcesUpdateStrategyInPlace {
+				warnings = append(warnings, "inPlace needs Kubernetes 1.33 or later (in-place pod resize); on older clusters the API server or operator refuses it. A node that cannot fit the new size still gets its pod recreated.")
+			}
+		}
+	}
+
 	// CPU and memory.
 	rdiff, res, err := planResources(cl.Spec.Resources, req)
 	if err != nil {
 		return nil, err
+	}
+	if resStrategy == cnpgv1.ResourcesUpdateStrategyInPlace {
+		for i := range rdiff {
+			rdiff[i].Effect = change.InPlace
+		}
 	}
 	if len(rdiff) > 0 {
 		diff = append(diff, rdiff...)
@@ -383,6 +425,14 @@ func PlanConfig(ctx context.Context, c client.Reader, req ConfigRequest) (*chang
 		warnings = append(warnings, fmt.Sprintf("The cluster is not healthy right now (%q).", cl.Status.Phase))
 	}
 	p.Warnings = append(p.Warnings, warnings...)
+	if resStrategy != cl.Spec.ResourcesUpdateStrategy {
+		p.Explain = func(err error) error {
+			if strings.Contains(err.Error(), `unknown field "spec.resourcesUpdateStrategy"`) {
+				return fmt.Errorf("this CNPG version does not support resourcesUpdateStrategy (in-place resize needs CNPG 1.31 or later): %w", err)
+			}
+			return err
+		}
+	}
 	return p, nil
 }
 
@@ -416,6 +466,9 @@ func takesEffect(cl *cnpgv1.Cluster, effects map[change.Effect]bool) string {
 		parts = append(parts, fmt.Sprintf("rolling update of all %d instance(s)", cl.Spec.Instances))
 	case effects[change.Reload]:
 		parts = append(parts, "configuration reload, no restart")
+	}
+	if effects[change.InPlace] {
+		parts = append(parts, "CPU and memory resized on the running pods (a pod is recreated only if its node cannot resize it)")
 	}
 	if effects[change.Resize] {
 		parts = append(parts, "volumes grow online")
@@ -675,4 +728,11 @@ func (r ResourceEdit) MarshalJSON() ([]byte, error) {
 		m["memory"] = *r.Memory
 	}
 	return json.Marshal(m)
+}
+
+func orDefault(s, d string) string {
+	if s == "" {
+		return d
+	}
+	return s
 }

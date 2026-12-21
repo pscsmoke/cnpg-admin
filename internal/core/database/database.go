@@ -35,19 +35,21 @@ const ManagedBy = "cnpg-admin"
 
 // Summary is one Database resource.
 type Summary struct {
-	Context    string    `json:"context,omitempty"`
-	Namespace  string    `json:"namespace"`
-	Resource   string    `json:"resource"`
-	Cluster    string    `json:"cluster"`
-	Name       string    `json:"name"`
-	Owner      string    `json:"owner"`
-	Ensure     string    `json:"ensure"`
-	Reclaim    string    `json:"reclaimPolicy"`
-	Status     string    `json:"status"`
-	Message    string    `json:"message,omitempty"`
-	Extensions []string  `json:"extensions,omitempty"`
-	Schemas    []string  `json:"schemas,omitempty"`
-	Created    time.Time `json:"created"`
+	Context    string   `json:"context,omitempty"`
+	Namespace  string   `json:"namespace"`
+	Resource   string   `json:"resource"`
+	Cluster    string   `json:"cluster"`
+	Name       string   `json:"name"`
+	Owner      string   `json:"owner"`
+	Ensure     string   `json:"ensure"`
+	Reclaim    string   `json:"reclaimPolicy"`
+	Status     string   `json:"status"`
+	Message    string   `json:"message,omitempty"`
+	Extensions []string `json:"extensions,omitempty"`
+	Schemas    []string `json:"schemas,omitempty"`
+	// Grants are the declared database and schema permissions (CNPG 1.31+).
+	Grants  []Grant   `json:"grants,omitempty"`
+	Created time.Time `json:"created"`
 }
 
 // Status values.
@@ -128,6 +130,7 @@ func Summarize(d *cnpgv1.Database) Summary {
 		s.Reclaim = string(cnpgv1.DatabaseReclaimRetain)
 	}
 	s.Status = status(d.Status.Applied, d.Status.ObservedGeneration, d.Generation)
+	s.Grants = Grants(d)
 	for _, e := range d.Spec.Extensions {
 		if e.Ensure != cnpgv1.EnsureAbsent {
 			s.Extensions = append(s.Extensions, e.Name)

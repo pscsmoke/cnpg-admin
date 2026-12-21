@@ -11,6 +11,7 @@ import {
   type Pooler,
   type Role,
   type Schedule,
+  type StoreInfo,
   type SupportReport,
   headline,
   supportHeadline,
@@ -31,6 +32,7 @@ import {
 } from './Operations'
 import { ClusterAdminAudit, QueryAuditCard, StatementsCard } from './QueryAudit'
 import { BackupHealthCard, ScheduleForm, SchedulesCard } from './Schedules'
+import { AttachForm, BackupTargetCard, PermissionsForm, ReloadForm, StoreForm } from './Targets'
 import { PoolerForm, PoolersCard, UpgradeCard } from './Poolers'
 import { ConfigEditor } from './Config'
 import { ConsoleCard, InspectCard } from './Inspect'
@@ -91,6 +93,11 @@ type Dialog =
   | { kind: 'poolerEdit'; pooler: Pooler }
   | { kind: 'replicaCreate' }
   | { kind: 'pgbench' }
+  | { kind: 'storeCreate' }
+  | { kind: 'storeEdit'; store: StoreInfo }
+  | { kind: 'attach'; stores: string[]; store?: string }
+  | { kind: 'reload' }
+  | { kind: 'permissions'; db: Database }
 
 export function ClusterPage({ context, namespace, name, tab }: { context: string; namespace: string; name: string; tab: string }) {
   const base = clusterPath(context, namespace, name)
@@ -235,6 +242,19 @@ export function ClusterPage({ context, namespace, name, tab }: { context: string
       {d && tab === 'audit' && <StatementsCard base={base} cluster={d} access={a} />}
       {d && tab === 'audit' && <ClusterAdminAudit context={context} namespace={namespace} name={name} bump={bump} />}
       {d && tab === 'backups' && d.backupHealth && <BackupHealthCard h={d.backupHealth} />}
+      {d && tab === 'backups' && (
+        <BackupTargetCard
+          base={base}
+          cluster={name}
+          current={d.backupHealth?.objectStore?.name}
+          access={a}
+          bump={bump}
+          onCreate={() => setDialog({ kind: 'storeCreate' })}
+          onEdit={(store) => setDialog({ kind: 'storeEdit', store })}
+          onAttach={(stores, store) => setDialog({ kind: 'attach', stores, store })}
+          onPlanned={planned}
+        />
+      )}
       {d && tab === 'backups' && d.backupHealth && (
         <SchedulesCard
           base={base}
@@ -268,6 +288,7 @@ export function ClusterPage({ context, namespace, name, tab }: { context: string
           bump={bump}
           onCreate={() => setDialog({ kind: 'createDatabase' })}
           onDrop={(db) => setDialog({ kind: 'dropDatabase', db })}
+          onPermissions={(db) => setDialog({ kind: 'permissions', db })}
         />
       )}
       {d && tab === 'roles' && (
@@ -284,6 +305,22 @@ export function ClusterPage({ context, namespace, name, tab }: { context: string
       {d && tab === 'certs' && <ClientCertsCard base={base} cluster={name} access={a} bump={bump} onPlanned={planned} />}
       {d && tab === 'config' && <SyncReplicationCard base={base} access={a} bump={bump} onPlanned={planned} />}
       {d && tab === 'config' && <ConfigEditor base={base} access={a} bump={bump} onPlanned={planned} />}
+      {d && tab === 'config' && (
+        <section className="card">
+          <div className="card-head">
+            <div>
+              <h2>Reload</h2>
+              <p className="muted">
+                Have the operator reconcile the cluster and each instance reread its configuration, Secrets and ConfigMaps, as{' '}
+                <code>kubectl cnpg reload</code> does. Nothing restarts.
+              </p>
+            </div>
+            <ActionButton access={a?.lifecycle} onClick={() => setDialog({ kind: 'reload' })}>
+              Reload…
+            </ActionButton>
+          </div>
+        </section>
+      )}
       {d && tab === 'restore' && (
         <section className="card">
           <h2>Restore into a new cluster</h2>
@@ -329,6 +366,31 @@ export function ClusterPage({ context, namespace, name, tab }: { context: string
       {dialog?.kind === 'scheduleEdit' && d?.backupHealth && (
         <Modal title={`Edit schedule ${dialog.schedule.name}`} onClose={() => setDialog(undefined)} wide>
           <ScheduleForm base={base} cluster={name} h={d.backupHealth} edit={dialog.schedule} onPlanned={planned} />
+        </Modal>
+      )}
+      {dialog?.kind === 'storeCreate' && (
+        <Modal title="New backup target" onClose={() => setDialog(undefined)} wide>
+          <StoreForm base={base} onPlanned={planned} />
+        </Modal>
+      )}
+      {dialog?.kind === 'storeEdit' && (
+        <Modal title={`Edit backup target ${dialog.store.name}`} onClose={() => setDialog(undefined)} wide>
+          <StoreForm base={base} edit={dialog.store} onPlanned={planned} />
+        </Modal>
+      )}
+      {dialog?.kind === 'attach' && (
+        <Modal title={`Archive ${name} to a backup target`} onClose={() => setDialog(undefined)}>
+          <AttachForm base={base} cluster={name} stores={dialog.stores} initial={dialog.store} onPlanned={planned} />
+        </Modal>
+      )}
+      {dialog?.kind === 'reload' && (
+        <Modal title={`Reload ${name}`} onClose={() => setDialog(undefined)}>
+          <ReloadForm base={base} cluster={name} onPlanned={planned} />
+        </Modal>
+      )}
+      {dialog?.kind === 'permissions' && (
+        <Modal title={`Permissions on ${dialog.db.name}`} onClose={() => setDialog(undefined)} wide>
+          <PermissionsForm base={base} db={dialog.db} onPlanned={planned} />
         </Modal>
       )}
       {dialog?.kind === 'poolerCreate' && (
@@ -846,12 +908,14 @@ function Databases({
   bump,
   onCreate,
   onDrop,
+  onPermissions,
 }: {
   base: string
   access?: Access
   bump: number
   onCreate: () => void
   onDrop: (db: Database) => void
+  onPermissions: (db: Database) => void
 }) {
   const list = useLoad(() => api<Database[]>(`${base}/databases`), `${base}#${bump}`, REFRESH_MS)
   return (
@@ -901,7 +965,10 @@ function Databases({
                 <td>{db.extensions?.join(', ') || '–'}</td>
                 <td>{db.reclaimPolicy}</td>
                 <td className="mono">{db.resource}</td>
-                <td className="right">
+                <td className="right row-actions">
+                  <ActionButton small access={access?.editDatabase} onClick={() => onPermissions(db)}>
+                    Permissions…
+                  </ActionButton>
                   <ActionButton small danger access={access?.dropDatabase} onClick={() => onDrop(db)}>
                     Drop…
                   </ActionButton>

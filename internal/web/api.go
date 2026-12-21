@@ -51,6 +51,13 @@ func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+c+"/backup-health", s.backupHealth)
 	mux.HandleFunc("POST "+c+"/schedules/plan", s.planScheduleCreate)
 	mux.HandleFunc("POST "+c+"/schedules/{schedule}/plan", s.planScheduleChange)
+	mux.HandleFunc("GET "+c+"/targets", s.targets)
+	mux.HandleFunc("POST "+c+"/targets/plan", s.planTargetCreate)
+	mux.HandleFunc("POST "+c+"/targets/{store}/plan", s.planTargetChange)
+	mux.HandleFunc("POST "+c+"/target/attach/plan", s.planTargetAttach)
+	mux.HandleFunc("POST "+c+"/target/detach/plan", s.planTargetDetach)
+	mux.HandleFunc("POST "+c+"/target/migrate/plan", s.planTargetMigrate)
+	mux.HandleFunc("POST "+c+"/reload/plan", s.planReload)
 	mux.HandleFunc("POST "+c+"/switchover/plan", s.planSwitchover)
 	mux.HandleFunc("POST "+c+"/scale/plan", s.planScale)
 	mux.HandleFunc("GET "+c+"/config", s.clusterConfig)
@@ -359,9 +366,10 @@ func (s *Server) planRestore(w http.ResponseWriter, r *http.Request) {
 
 // databaseRequest is a create or a drop.
 type databaseRequest struct {
-	Action string                  `json:"action"` // create or drop
-	Create *database.CreateRequest `json:"create,omitempty"`
-	Drop   *database.DropRequest   `json:"drop,omitempty"`
+	Action      string                      `json:"action"` // create, drop or permissions
+	Create      *database.CreateRequest     `json:"create,omitempty"`
+	Drop        *database.DropRequest       `json:"drop,omitempty"`
+	Permissions *database.PermissionRequest `json:"permissions,omitempty"`
 }
 
 func (s *Server) planDatabase(w http.ResponseWriter, r *http.Request) {
@@ -383,8 +391,14 @@ func (s *Server) planDatabase(w http.ResponseWriter, r *http.Request) {
 		dr := *req.Drop
 		dr.Namespace, dr.Cluster = ns, name
 		build = func(ctx context.Context, c client.Reader) (*change.Plan, error) { return database.PlanDrop(ctx, c, dr) }
+	case req.Action == "permissions" && req.Permissions != nil:
+		pr := *req.Permissions
+		pr.Namespace, pr.Cluster = ns, name
+		build = func(ctx context.Context, c client.Reader) (*change.Plan, error) {
+			return database.PlanPermissions(ctx, c, pr)
+		}
 	default:
-		writeJSON(w, http.StatusBadRequest, apiError{Error: `action must be "create" with create, or "drop" with drop`})
+		writeJSON(w, http.StatusBadRequest, apiError{Error: `action must be "create" with create, "drop" with drop, or "permissions" with permissions`})
 		return
 	}
 	s.planChange(w, r, "database."+req.Action, build)

@@ -29,7 +29,7 @@ function resOf(c: ClusterConfig, k: ResKey): string {
 
 export function EffectBadge({ effect }: { effect?: Effect }) {
   if (!effect) return null
-  const tone = effect === 'restart' || effect === 'rolling update' ? 'bad' : effect === 'volume resize' ? 'neutral' : 'ok'
+  const tone = effect === 'restart' || effect === 'rolling update' ? 'bad' : effect === 'volume resize' || effect === 'in-place resize' ? 'neutral' : 'ok'
   return <span className={`pill pill-${tone}`}>{effect === 'reload' ? 'reload' : effect}</span>
 }
 
@@ -74,6 +74,7 @@ export function ConfigEditor({ base, access, bump, onPlanned }: { base: string; 
   const [res, setRes] = useState<Record<ResKey, string>>({ 'requests.cpu': '', 'requests.memory': '', 'limits.cpu': '', 'limits.memory': '' })
   const [storage, setStorage] = useState('')
   const [wal, setWal] = useState('')
+  const [strategy, setStrategy] = useState('recreate')
   const [filter, setFilter] = useState('')
   const [allowUnknown, setAllowUnknown] = useState(false)
   const { busy, error, submit } = usePlanSubmit(onPlanned)
@@ -91,6 +92,7 @@ export function ConfigEditor({ base, access, bump, onPlanned }: { base: string; 
     })
     setStorage(c.storageSize ?? '')
     setWal(c.walStorageSize ?? '')
+    setStrategy(c.resourcesUpdateStrategy ?? 'recreate')
     setAllowUnknown(false)
   }
   useEffect(reset, [c])
@@ -121,7 +123,10 @@ export function ConfigEditor({ base, access, bump, onPlanned }: { base: string; 
   for (const a of added) {
     if (a.name.trim()) pending.push({ field: a.name.trim(), effect: restartOf(a.name.trim()) ? 'restart' : 'reload' })
   }
-  for (const [k] of RES_KEYS) if (res[k].trim() !== resOf(c, k)) pending.push({ field: 'resources.' + k, effect: 'rolling update' })
+  const inPlace = strategy === 'inPlace'
+  if (strategy !== (c.resourcesUpdateStrategy || 'recreate')) pending.push({ field: 'resourcesUpdateStrategy', effect: '' })
+  for (const [k] of RES_KEYS)
+    if (res[k].trim() !== resOf(c, k)) pending.push({ field: 'resources.' + k, effect: inPlace ? 'in-place resize' : 'rolling update' })
   if (storage.trim() && storage.trim() !== (c.storageSize ?? '')) pending.push({ field: 'storage.size', effect: 'volume resize' })
   if (wal.trim() && wal.trim() !== (c.walStorageSize ?? '')) pending.push({ field: 'walStorage.size', effect: 'volume resize' })
   const restarts = pending.filter((p) => p.effect === 'restart' || p.effect === 'rolling update').length
@@ -141,6 +146,7 @@ export function ConfigEditor({ base, access, bump, onPlanned }: { base: string; 
     const body: Record<string, unknown> = { set, unset: [...unset], requests, limits, allowUnknown }
     if (storage.trim() !== (c.storageSize ?? '')) body.storageSize = storage.trim()
     if (wal.trim() !== (c.walStorageSize ?? '')) body.walStorageSize = wal.trim()
+    if (strategy !== (c.resourcesUpdateStrategy || 'recreate')) body.resourcesUpdateStrategy = strategy
     submit(`${base}/config/plan`, body)
   }
 
@@ -268,13 +274,33 @@ export function ConfigEditor({ base, access, bump, onPlanned }: { base: string; 
       <div className="grid-2">
         <section className="card">
           <h2>CPU and memory</h2>
-          <p className="muted">Per instance. Changing these recreates the pods one at a time (a rolling update).</p>
+          <p className="muted">
+            Per instance.{' '}
+            {inPlace
+              ? 'Changes resize the running pods in place; a pod is recreated only if its node cannot fit the new size.'
+              : 'Changing these recreates the pods one at a time (a rolling update).'}
+          </p>
           <div className="row">
             {RES_KEYS.map(([k, label, hint]) => (
               <Field key={k} label={label} hint={res[k] !== resOf(c, k) ? `was ${resOf(c, k) || 'not set'}` : hint}>
                 <input value={res[k]} disabled={!!denied} onChange={(e) => setRes({ ...res, [k]: e.target.value })} spellCheck={false} />
               </Field>
             ))}
+          </div>
+          <div className="row">
+            <Field
+              label="How changes reach the pods"
+              hint={
+                strategy !== (c.resourcesUpdateStrategy || 'recreate')
+                  ? `was ${c.resourcesUpdateStrategy || 'recreate'}`
+                  : 'resourcesUpdateStrategy. In place needs CNPG 1.31 or later on Kubernetes 1.33 or later.'
+              }
+            >
+              <select value={strategy} disabled={!!denied} onChange={(e) => setStrategy(e.target.value)}>
+                <option value="recreate">Recreate pods one by one (rolling update)</option>
+                <option value="inPlace">Resize running pods in place</option>
+              </select>
+            </Field>
           </div>
         </section>
         <section className="card">
