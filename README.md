@@ -341,7 +341,8 @@ sizes, and the plan dialog shows the diff.
 ```sh
 cnpg-admin audit log --since 24h                     # every change and password reveal, newest first
 cnpg-admin audit log --cluster db/orders --result failed -o json
-cnpg-admin audit verify                              # check the hash chain (exit 3 if broken)
+cnpg-admin audit verify                              # check the chain and signatures (exit 3 if broken)
+cnpg-admin audit verify --events                     # and compare with the Events on the clusters
 cnpg-admin audit events -A                           # Events cnpg-admin wrote, from every admin
 
 cnpg-admin cluster query-audit show orders -n db
@@ -359,8 +360,29 @@ result and error. A failed change is recorded too. Records go to
 `--audit-log` or `$CNPG_ADMIN_AUDIT_LOG`, or turn it off with `off`). Each line
 carries the SHA-256 of the line before it, so `audit verify` finds edited,
 removed or inserted lines; it prints the last hash so you can keep it
-elsewhere and notice lines cut from the end. If the log cannot be written,
-the change is refused before it runs.
+elsewhere and notice lines cut from the end.
+
+Each action is two lines under one ID. The first (`started`) is written
+before the change runs, and if it cannot be written the change is refused.
+The second is the outcome. So nothing takes effect unrecorded, even if
+cnpg-admin is killed half way; `audit verify` lists actions that were
+started and have no outcome.
+
+The hash chain alone only shows careless edits, because someone who can
+write the file can change a record and recompute every hash after it. Two
+things close that gap:
+
+- **A signing key.** Put at least 16 random bytes in a file and pass
+  `--audit-key-file` (or `$CNPG_ADMIN_AUDIT_KEY_FILE`, or the key itself in
+  `$CNPG_ADMIN_AUDIT_KEY`). Every record then carries an HMAC-SHA256, and
+  `audit verify` with the key finds any record that was changed, forged or
+  written without it. Keep the key where the log's writers cannot read it,
+  such as a Kubernetes Secret or a root-owned file.
+- **Events as anchors.** Each Event carries a hash of the file as it stood
+  when the action began. `audit verify --events` compares the file with the
+  Events on your clusters, so a file that was rewritten or shortened does
+  not match. This covers the last hour or so unless you ship Events
+  elsewhere.
 
 With `--audit-events` (on by default) each record is also a Kubernetes Event
 on the PostgreSQL cluster (reason such as `AdminDatabaseDropApplied`,
@@ -495,7 +517,8 @@ cnpg-admin's audit lines carry `user=`. Single-user mode stays the default.
 CNPG_ADMIN_OIDC_CLIENT_SECRET=... cnpg-admin serve --auth oidc --in-cluster \
   --addr :8484 --external-url https://cnpg-admin.example.com \
   --oidc-issuer https://login.example.com --oidc-client-id cnpg-admin \
-  --oidc-groups-prefix oidc: --oidc-allowed-groups dba,platform
+  --oidc-username-prefix oidc: --oidc-groups-prefix oidc: \
+  --oidc-scopes profile,email,offline_access --oidc-allowed-groups dba,platform
 ```
 
 - Register `<external-url>/auth/callback` as the client's redirect URI.
@@ -507,6 +530,12 @@ CNPG_ADMIN_OIDC_CLIENT_SECRET=... cnpg-admin serve --auth oidc --in-cluster \
   object IDs as your bindings do; on EKS, match your access entries or
   OIDC identity provider config. Identities that map to a `system:` user or
   group are refused.
+- `--oidc-username-prefix` and `--oidc-groups-prefix` are required. The
+  server can act as anyone, so without a prefix a name that the identity
+  provider controls could match a user or group that already has rights in
+  the cluster. Pass `-` for no prefix, as for the API server, once you have
+  checked that cannot happen. The groups prefix is not needed with
+  `--oidc-groups-claim -`.
 - `--oidc-allowed-groups` admits only members of those groups.
 - cnpg-admin's own credentials (the pod's service account with `--in-cluster`,
   or a kubeconfig) need only `impersonate` on users and groups:
@@ -514,8 +543,15 @@ CNPG_ADMIN_OIDC_CLIENT_SECRET=... cnpg-admin serve --auth oidc --in-cluster \
   act as anyone, so guard the service account like a cluster-admin
   credential. [`deploy/team-mode/deployment.yaml`](deploy/team-mode/deployment.yaml)
   runs it (build the image with the `Dockerfile`); put HTTPS in front.
-- Sessions live in memory for `--session-ttl` (default 8h): run one replica,
-  and a restart signs everyone out. Group changes apply at the next sign-in.
+- Sessions live in memory for at most `--session-ttl` (default 8h): run one
+  replica, and a restart signs everyone out.
+- Every `--session-recheck` (default 15m) a session is checked again with
+  the provider, using its refresh token. Someone removed there, or from the
+  allowed groups, is signed out, and group changes take effect. Add
+  `offline_access` to `--oidc-scopes` so the provider gives a refresh token
+  (Google uses `access_type=offline` instead and is not covered). Without
+  one a sign-in lasts at most one hour, and signing in again is the check.
+  If the provider is unreachable a session carries on for up to an hour.
   A plan can only be viewed and applied by the person who made it.
 - The audit log is one file on the server, so point `--audit-log` at a
   volume that outlives the pod (the Deployment mounts one). Kubernetes RBAC

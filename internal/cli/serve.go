@@ -54,8 +54,12 @@ audit log names them. The server's credentials (kubeconfig, or the pod's
 service account with --in-cluster) only need the right to impersonate
 users and groups; see deploy/team-mode. Map claims the way your API server
 does (--oidc-username-claim, --oidc-*-prefix) so RoleBindings match.
+Both prefixes are required ("-" for none), because the server can act as
+anyone and a name from the provider must not match an existing user or group.
 The client secret is read from CNPG_ADMIN_OIDC_CLIENT_SECRET. Sessions are
-kept in memory: run one replica, and a restart signs everyone out.`,
+kept in memory: run one replica, and a restart signs everyone out. Each
+session is checked again with the provider every --session-recheck, so
+removing someone there ends their session and group changes take effect.`,
 		Example: `  cnpg-admin serve
   cnpg-admin serve --context prod-eu,prod-us -n databases
   cnpg-admin serve --addr 127.0.0.1:9000
@@ -64,7 +68,8 @@ kept in memory: run one replica, and a restart signs everyone out.`,
   CNPG_ADMIN_OIDC_CLIENT_SECRET=... cnpg-admin serve --auth oidc --in-cluster \
     --addr :8484 --external-url https://cnpg-admin.example.com \
     --oidc-issuer https://login.example.com --oidc-client-id cnpg-admin \
-    --oidc-groups-prefix oidc: --oidc-allowed-groups dba,platform`,
+    --oidc-username-prefix oidc: --oidc-groups-prefix oidc: \
+    --oidc-scopes profile,email,offline_access --oidc-allowed-groups dba,platform`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			l := g.loader()
@@ -148,13 +153,14 @@ kept in memory: run one replica, and a restart signs everyone out.`,
 	f.StringVar(&team.ExternalURL, "external-url", "", "team mode: the https address people open; the OIDC redirect URI is this plus /auth/callback")
 	f.StringVar(&team.Issuer, "oidc-issuer", "", "team mode: OIDC issuer URL")
 	f.StringVar(&team.ClientID, "oidc-client-id", "", "team mode: OIDC client id (secret from CNPG_ADMIN_OIDC_CLIENT_SECRET)")
-	f.StringSliceVar(&team.Scopes, "oidc-scopes", []string{"profile", "email"}, "team mode: scopes to request besides openid (add groups if your provider needs it)")
+	f.StringSliceVar(&team.Scopes, "oidc-scopes", []string{"profile", "email"}, "team mode: scopes to request besides openid (add groups if your provider needs it, and offline_access so sessions can be re-checked)")
 	f.StringVar(&team.UsernameClaim, "oidc-username-claim", "email", "team mode: ID token claim used as the Kubernetes user name")
 	f.StringVar(&team.GroupsClaim, "oidc-groups-claim", "groups", "team mode: ID token claim holding groups (- for none)")
-	f.StringVar(&team.UsernamePrefix, "oidc-username-prefix", "", "team mode: prefix added to user names, as the API server's --oidc-username-prefix")
-	f.StringVar(&team.GroupsPrefix, "oidc-groups-prefix", "", "team mode: prefix added to group names, as the API server's --oidc-groups-prefix")
+	f.StringVar(&team.UsernamePrefix, "oidc-username-prefix", "", "team mode, required: prefix added to user names, as the API server's --oidc-username-prefix (- for none)")
+	f.StringVar(&team.GroupsPrefix, "oidc-groups-prefix", "", "team mode, required unless groups are off: prefix added to group names, as the API server's --oidc-groups-prefix (- for none)")
 	f.StringSliceVar(&team.AllowedGroups, "oidc-allowed-groups", nil, "team mode: only admit people in one of these groups (claim values, before the prefix)")
-	f.DurationVar(&team.SessionTTL, "session-ttl", 8*time.Hour, "team mode: how long a sign-in lasts")
+	f.DurationVar(&team.SessionTTL, "session-ttl", 8*time.Hour, "team mode: the longest a sign-in lasts (one hour at most when the provider gives no refresh token)")
+	f.DurationVar(&team.SessionRecheck, "session-recheck", 15*time.Minute, "team mode: how often a session is checked again with the provider (needs a refresh token; add offline_access to --oidc-scopes)")
 	return cmd
 }
 

@@ -23,12 +23,15 @@ const (
 	actionLabel  = "cnpg-admin.io/action"
 	resultLabel  = "cnpg-admin.io/result"
 	maxEventNote = 1024 // the API server's limit on an Event note
+	// chainAnnotation holds the hash of the action's Started line in the
+	// audit file: a copy of the chain's state outside the file.
+	chainAnnotation = "cnpg-admin.io/audit-chain"
 )
 
 // emitEvent writes the record as an Event on its PostgreSQL cluster, so it
 // shows in kubectl describe cluster and kubectl events. A failed action is
 // a Warning.
-func emitEvent(ctx context.Context, clients *kube.Clients, rec Record) error {
+func emitEvent(ctx context.Context, clients *kube.Clients, rec Record, chain string) error {
 	if clients.Kubernetes == nil {
 		return fmt.Errorf("no Kubernetes client")
 	}
@@ -69,6 +72,9 @@ func emitEvent(ctx context.Context, clients *kube.Clients, rec Record) error {
 		Regarding:           ref,
 		Note:                note,
 		Type:                typ,
+	}
+	if chain != "" {
+		ev.Annotations[chainAnnotation] = chain
 	}
 	_, err := clients.Kubernetes.EventsV1().Events(rec.Namespace).Create(ctx, ev, metav1.CreateOptions{})
 	return err
@@ -125,6 +131,18 @@ type ClusterEvent struct {
 	Actor     string    `json:"actor"`
 	Note      string    `json:"note"`
 	ID        string    `json:"id"`
+	// Chain is the hash of the action's first line in the writer's audit
+	// file, for CheckAnchors.
+	Chain string `json:"chain,omitempty"`
+}
+
+// Anchors turns Events into what CheckAnchors compares with a file.
+func Anchors(events []ClusterEvent) []Anchor {
+	out := make([]Anchor, 0, len(events))
+	for _, e := range events {
+		out = append(out, Anchor{ID: e.ID, Chain: e.Chain, Where: fmt.Sprintf("the Event on %s/%s at %s", e.Namespace, e.Cluster, e.Time.Format(time.RFC3339))})
+	}
+	return out
 }
 
 // ListEvents reads cnpg-admin audit Events in a namespace ("" = all). They
@@ -144,7 +162,7 @@ func ListEvents(ctx context.Context, clients *kube.Clients, namespace string) ([
 		out = append(out, ClusterEvent{
 			Time: t.UTC(), Context: clients.Context, Namespace: e.Namespace, Cluster: e.Regarding.Name,
 			Action: e.Labels[actionLabel], Result: e.Labels[resultLabel], Actor: e.Annotations["cnpg-admin.io/actor"],
-			Note: e.Note, ID: e.Annotations["cnpg-admin.io/audit-id"],
+			Note: e.Note, ID: e.Annotations["cnpg-admin.io/audit-id"], Chain: e.Annotations[chainAnnotation],
 		})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Time.After(out[j].Time) })
