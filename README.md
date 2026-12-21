@@ -19,7 +19,9 @@ binary, and act as you: Kubernetes RBAC decides what you can do.
   scheduled backups; **delete** them with a clear account of what stays.
 - **Backups and restore**: schedules, backup health grading, restore to a
   new cluster to the latest point or any point in time.
-- **Databases and roles** as CNPG `Database` and `DatabaseRole` resources.
+- **Databases and roles** as CNPG `Database` and `DatabaseRole` resources;
+  read-only **inspection** of every database (sizes, connections, unmanaged
+  databases), **drift** detection and a read-only **SQL console**.
 - **Configuration**: PostgreSQL parameters with restart awareness, CPU,
   memory and volume sizes; **PgBouncer poolers**; **minor and major
   upgrades**.

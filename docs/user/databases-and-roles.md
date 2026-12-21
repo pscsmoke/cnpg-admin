@@ -1,7 +1,9 @@
 # Databases and roles
 
-cnpg-admin manages databases and roles declaratively and never connects to
-PostgreSQL: it writes CNPG resources and the operator runs the SQL.
+cnpg-admin manages databases and roles declaratively and never writes to
+PostgreSQL: it writes CNPG resources and the operator runs the SQL. It can
+also read PostgreSQL itself, read-only, to [inspect databases, find drift
+and run read-only queries](#inspect-databases-find-drift-run-read-only-sql).
 
 | What | Declared as |
 | ---- | ----------- |
@@ -92,11 +94,48 @@ rule.
 Reading a key (`get`, or **Files…** in the web) is written to the audit
 log as `clientcert.reveal`. `list` needs `list` on Secrets in the namespace.
 
+## Inspect databases, find drift, run read-only SQL
+
+These commands read PostgreSQL itself, never write to it, and work for
+databases no `Database` resource declares:
+
+```sh
+cnpg-admin database inspect -c pg-main -n db       # every database: size, connections, XID age, who manages it, drift
+cnpg-admin database inspect -c pg-main --unmanaged # only databases nothing declares
+cnpg-admin database show orders -c pg-main         # who is connected, extensions, schemas, largest tables, cache hits
+cnpg-admin database drift -c pg-main               # resources vs PostgreSQL; exits 3 on drift (CI, cron)
+
+cnpg-admin database console-setup -c pg-main       # once per cluster: the console's read-only role
+cnpg-admin database query -c pg-main --db orders "SELECT status, count(*) FROM orders GROUP BY 1"
+```
+
+`inspect`, `show` and `drift` run a fixed set of `SELECT` queries with psql
+inside an instance pod, as `kubectl cnpg psql` does, in a session opened with
+`default_transaction_read_only=on` and a statement timeout. They need
+`create` on `pods/exec`; no password is involved. Drift compares every field a
+`Database` resource sets (owner, connection limit, encoding and locale,
+tablespace, extensions and schemas) and every attribute and membership of
+roles in `DatabaseRole` resources and `spec.managed.roles`.
+
+`query` (the web **Console** tab) runs one statement you type, and is
+read-only by construction, not by parsing the SQL: it logs in as
+`cnpgadmin_readonly`, a role that is not a superuser and is only a member of
+`pg_read_all_data` and `pg_read_all_stats`; the session is read-only and the
+statement runs in `BEGIN READ ONLY` and is rolled back; only one statement is
+accepted (extended query protocol); and it runs on a replica when there is
+one. `console-setup` declares that role in the Cluster's `spec.managed.roles`
+with a generated password in Secret `CLUSTER-cnpg-admin-readonly`. The
+connection goes through `pods/portforward`, so the console needs `create` on
+that and `get` on the Secret. Every statement, with its SQL, is written to
+the audit log as `console.query`.
+
 ## Where
 
 - **TUI:** select a cluster, `D`: `n` new database, `a` add role, `x` drop
   (type the name), `K` stop managing.
 - **Web:** the cluster's **Databases** and **Roles** tabs.
+- **Inspection and console:** TUI `O` on a cluster, then `I` (`u` only
+  unmanaged); web **Inspect** and **Console** tabs.
 - **Client certificates:** TUI key `C` (`n` new, `R` renew, `x` revoke,
   `X` revoke and remove the pg_hba rule); web **Certificates** tab.
 

@@ -20,6 +20,7 @@ import (
 	"github.com/pscsmoke/cnpg-admin/internal/core/credentials"
 	"github.com/pscsmoke/cnpg-admin/internal/core/database"
 	"github.com/pscsmoke/cnpg-admin/internal/core/fleet"
+	"github.com/pscsmoke/cnpg-admin/internal/core/inspect"
 	"github.com/pscsmoke/cnpg-admin/internal/core/kube"
 	"github.com/pscsmoke/cnpg-admin/internal/core/metrics"
 	"github.com/pscsmoke/cnpg-admin/internal/core/podlog"
@@ -290,6 +291,13 @@ func operateHooks(l kube.Loader, rec *audit.Recorder) *tui.OperateConfig {
 				path = abs
 			}
 			return path, nil
+		},
+		Inspect: func(ctx context.Context, kc, ns, name string) (*inspect.Report, error) {
+			c, err := l.Connect(kc)
+			if err != nil {
+				return nil, err
+			}
+			return inspect.Inventory(ctx, c.Client, inspect.NewExec(c.REST, c.Kubernetes), inspect.Options{Namespace: ns, Cluster: name})
 		},
 		Credentials: func(ctx context.Context, kc, ns, name string, u credentials.User, reveal bool) (*credentials.Credentials, error) {
 			c, err := l.Connect(kc)

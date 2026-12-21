@@ -131,11 +131,13 @@ as the person who signed in.
 
 ### It changes resources, not databases
 
-cnpg-admin never connects to PostgreSQL. It creates and edits CNPG
+cnpg-admin never writes to PostgreSQL. It creates and edits CNPG
 resources (`Cluster`, `Database`, `DatabaseRole`, `Backup`,
 `ScheduledBackup`, `Pooler`) and the CNPG operator does the work. That
 means your changes are declarative, visible with `kubectl`, and can be
-exported as YAML to commit to Git instead (`-o yaml --dry-run`).
+exported as YAML to commit to Git instead (`-o yaml --dry-run`). It reads
+PostgreSQL only for [inspection, drift and the read-only
+console](databases-and-roles.md#inspect-databases-find-drift-run-read-only-sql).
 
 ### Everything is audited
 

@@ -12,8 +12,10 @@ Every `cnpg-admin` command, with its flags, as `cnpg-admin <command> --help` pri
   - [`cnpg-admin audit verify`](#cnpg-admin-audit-verify) Check that no audit record was edited, removed or inserted
 - [`cnpg-admin backup`](#cnpg-admin-backup) Work with CloudNativePG backups
   - [`cnpg-admin backup create`](#cnpg-admin-backup-create) Take an on-demand backup by creating a Backup resource
+  - [`cnpg-admin backup delete`](#cnpg-admin-backup-delete) Delete Backup resources, by name or by cluster with --failed or --older-than
   - [`cnpg-admin backup health`](#cnpg-admin-backup-health) Check backup health: last good backup, WAL archiving, failures, schedules, retention
   - [`cnpg-admin backup list`](#cnpg-admin-backup-list) List Backup resources, newest first, to pick one to restore
+  - [`cnpg-admin backup retention`](#cnpg-admin-backup-retention) Set or remove how long object store backups are kept
   - [`cnpg-admin backup schedule`](#cnpg-admin-backup-schedule) Manage ScheduledBackup resources (list, create, edit, suspend, resume, delete)
     - [`cnpg-admin backup schedule create`](#cnpg-admin-backup-schedule-create) Create a ScheduledBackup for a cluster
     - [`cnpg-admin backup schedule delete`](#cnpg-admin-backup-schedule-delete) Delete a backup schedule (its Backups stay unless it owns them)
@@ -59,16 +61,24 @@ Every `cnpg-admin` command, with its flags, as `cnpg-admin <command> --help` pri
   - [`cnpg-admin cluster restore`](#cnpg-admin-cluster-restore) Create a new cluster from a backup, optionally to a point in time
   - [`cnpg-admin cluster scale`](#cnpg-admin-cluster-scale) Change the number of instances (primary plus replicas)
   - [`cnpg-admin cluster switchover`](#cnpg-admin-cluster-switchover) Make a replica the primary (planned switchover)
+  - [`cnpg-admin cluster sync`](#cnpg-admin-cluster-sync) Show or change synchronous replication (spec.postgresql.synchronous)
+    - [`cnpg-admin cluster sync set`](#cnpg-admin-cluster-sync-set) Change synchronous replication after a cluster is created
+    - [`cnpg-admin cluster sync show`](#cnpg-admin-cluster-sync-show) Show what a commit waits for, and how failure-domain labels split the instances
   - [`cnpg-admin cluster unfence`](#cnpg-admin-cluster-unfence) Start PostgreSQL again in a fenced instance
   - [`cnpg-admin cluster upgrade`](#cnpg-admin-cluster-upgrade) Move a cluster to another PostgreSQL minor or major version
   - [`cnpg-admin cluster version`](#cnpg-admin-cluster-version) Show the PostgreSQL version a cluster runs and where its image comes from
   - [`cnpg-admin cluster wake`](#cnpg-admin-cluster-wake) Bring a hibernated cluster back up
 - [`cnpg-admin context`](#cnpg-admin-context) Work with kubeconfig contexts
   - [`cnpg-admin context list`](#cnpg-admin-context-list) List kubeconfig contexts
-- [`cnpg-admin database`](#cnpg-admin-database) Manage PostgreSQL databases through CNPG Database resources
+- [`cnpg-admin database`](#cnpg-admin-database) Manage PostgreSQL databases through CNPG Database resources, and inspect them
+  - [`cnpg-admin database console-setup`](#cnpg-admin-database-console-setup) Declare the read-only role the query console logs in as
   - [`cnpg-admin database create`](#cnpg-admin-database-create) Create a database by declaring a Database resource
+  - [`cnpg-admin database drift`](#cnpg-admin-database-drift) Compare Database and role resources with PostgreSQL; exit 3 on drift
   - [`cnpg-admin database drop`](#cnpg-admin-database-drop) Drop a database, or stop managing it with --keep-data
+  - [`cnpg-admin database inspect`](#cnpg-admin-database-inspect) List every database in PostgreSQL with size, connections and drift
   - [`cnpg-admin database list`](#cnpg-admin-database-list) List databases declared as Database resources
+  - [`cnpg-admin database query`](#cnpg-admin-database-query) Run one read-only SQL statement (the query console)
+  - [`cnpg-admin database show`](#cnpg-admin-database-show) Show one database: size, connections, extensions, largest tables, drift
 - [`cnpg-admin metrics`](#cnpg-admin-metrics) Show live metrics: lag, connections, TPS, WAL archiving, slots, wraparound
 - [`cnpg-admin monitoring`](#cnpg-admin-monitoring) Get CNPG metrics into Prometheus, Azure Monitor or Amazon Managed Prometheus, and check they arrive
   - [`cnpg-admin monitoring check`](#cnpg-admin-monitoring-check) Check that the metrics backend has every instance's metrics
@@ -259,8 +269,10 @@ Also takes the [global flags](#cnpg-admin).
 Subcommands:
 
 - [`cnpg-admin backup create`](#cnpg-admin-backup-create) Take an on-demand backup by creating a Backup resource
+- [`cnpg-admin backup delete`](#cnpg-admin-backup-delete) Delete Backup resources, by name or by cluster with --failed or --older-than
 - [`cnpg-admin backup health`](#cnpg-admin-backup-health) Check backup health: last good backup, WAL archiving, failures, schedules, retention
 - [`cnpg-admin backup list`](#cnpg-admin-backup-list) List Backup resources, newest first, to pick one to restore
+- [`cnpg-admin backup retention`](#cnpg-admin-backup-retention) Set or remove how long object store backups are kept
 - [`cnpg-admin backup schedule`](#cnpg-admin-backup-schedule) Manage ScheduledBackup resources (list, create, edit, suspend, resume, delete)
 
 <a id="cnpg-admin-backup-create"></a>
@@ -298,6 +310,49 @@ Flags:
       --online[=true|false]    volume snapshots: take a hot snapshot
       --plugin string          backup plugin for --method plugin (default: the cluster's WAL archiver plugin)
   -t, --target string          primary or prefer-standby (default: the cluster's setting)
+  -y, --yes[=true|false]       skip the confirmation question
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
+<a id="cnpg-admin-backup-delete"></a>
+
+## cnpg-admin backup delete
+
+Delete Backup resources. The plan says, for each one, what goes with it:
+
+  - Barman Cloud (plugin or in-core): only the record in Kubernetes. The
+    base backup stays in the object store until retention removes it.
+  - Volume snapshots: the VolumeSnapshots go too when the Backup owns them
+    (snapshotOwnerReference: backup); otherwise they stay.
+
+With --cluster, --failed picks failed backups and --older-than picks
+backups older than a duration (such as 720h). Picking by filter never
+selects the cluster's newest completed backup, nor one still running.
+Type the backup name (or "delete N backups") to apply (--yes skips that).
+
+```
+cnpg-admin backup delete [BACKUP ...] [flags]
+```
+
+Aliases: `rm`
+
+Examples:
+
+```sh
+  cnpg-admin backup delete pg-main-20261201020000 -n db
+  cnpg-admin backup delete --cluster pg-main --failed
+  cnpg-admin backup delete --cluster pg-main --older-than 2160h --dry-run
+```
+
+Flags:
+
+```
+      --cluster string         pick backups of this cluster (with --failed or --older-than)
+      --dry-run[=true|false]   check the change with the API server and print it without deleting anything
+      --failed[=true|false]    pick failed backups
+  -n, --namespace string       namespace (default: the context's namespace)
+      --older-than duration    pick backups older than this, such as 720h
   -y, --yes[=true|false]       skip the confirmation question
 ```
 
@@ -364,6 +419,48 @@ Flags:
   -A, --all-namespaces[=true|false]   list backups in every namespace
       --cluster string                only backups of this cluster
   -n, --namespace string              namespace to list (default: the context's namespace)
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
+<a id="cnpg-admin-backup-retention"></a>
+
+## cnpg-admin backup retention
+
+Set the retention policy, a recovery window such as 30d, 4w or 6m: every
+base backup and WAL file needed to restore to any point in that window is
+kept, and older ones are deleted from the object store at the next
+retention run.
+
+For a cluster on the Barman Cloud plugin this patches spec.retentionPolicy
+on its ObjectStore (every cluster sharing that store is affected; the plan
+names them). For a cluster on deprecated in-core Barman Cloud it patches
+the cluster's spec.backup.retentionPolicy. Volume snapshots have no
+retention policy; delete old ones with "backup delete --older-than".
+
+The plan says roughly how many base backups expire. Type the store (or
+cluster) name to apply (--yes skips that).
+
+```
+cnpg-admin backup retention CLUSTER [POLICY] [flags]
+```
+
+Examples:
+
+```sh
+  cnpg-admin backup retention pg-main 30d -n db
+  cnpg-admin backup retention --object-store shared-store 4w
+  cnpg-admin backup retention pg-main --remove
+```
+
+Flags:
+
+```
+      --dry-run[=true|false]   check the change with the API server and print it without changing anything
+  -n, --namespace string       namespace (default: the context's namespace)
+      --object-store string    change this Barman Cloud plugin ObjectStore instead of naming a cluster
+      --remove[=true|false]    remove the policy, so backups are kept until deleted by hand
+  -y, --yes[=true|false]       skip the confirmation question
 ```
 
 Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
@@ -849,6 +946,7 @@ Subcommands:
 - [`cnpg-admin cluster restore`](#cnpg-admin-cluster-restore) Create a new cluster from a backup, optionally to a point in time
 - [`cnpg-admin cluster scale`](#cnpg-admin-cluster-scale) Change the number of instances (primary plus replicas)
 - [`cnpg-admin cluster switchover`](#cnpg-admin-cluster-switchover) Make a replica the primary (planned switchover)
+- [`cnpg-admin cluster sync`](#cnpg-admin-cluster-sync) Show or change synchronous replication (spec.postgresql.synchronous)
 - [`cnpg-admin cluster unfence`](#cnpg-admin-cluster-unfence) Start PostgreSQL again in a fenced instance
 - [`cnpg-admin cluster upgrade`](#cnpg-admin-cluster-upgrade) Move a cluster to another PostgreSQL minor or major version
 - [`cnpg-admin cluster version`](#cnpg-admin-cluster-version) Show the PostgreSQL version a cluster runs and where its image comes from
@@ -1910,6 +2008,101 @@ Flags:
 
 Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
 
+<a id="cnpg-admin-cluster-sync"></a>
+
+## cnpg-admin cluster sync
+
+Show or change synchronous replication (spec.postgresql.synchronous).
+
+Aliases: `synchronous`
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
+Subcommands:
+
+- [`cnpg-admin cluster sync set`](#cnpg-admin-cluster-sync-set) Change synchronous replication after a cluster is created
+- [`cnpg-admin cluster sync show`](#cnpg-admin-cluster-sync-show) Show what a commit waits for, and how failure-domain labels split the instances
+
+<a id="cnpg-admin-cluster-sync-set"></a>
+
+## cnpg-admin cluster sync set
+
+Edit spec.postgresql.synchronous: how many standbys each commit waits for
+(--number), quorum or priority (--method any|first), whether writes stop
+or carry on when too few standbys answer (--durability required|preferred),
+a quorum check before failover (--failover-quorum), and failure-domain
+keys, so synchronous standbys are picked from other zones or nodes than
+the primary's (--pod-failure-domain-keys reads pod labels,
+--node-failure-domain-keys reads node labels; one or the other).
+
+A cluster that still uses the deprecated minSyncReplicas/maxSyncReplicas
+(removed in CloudNativePG 1.33) is moved to spec.postgresql.synchronous in
+the same patch. --disable makes replication asynchronous.
+
+Changes reach PostgreSQL by reload (synchronous_standby_names); nothing
+restarts. The API server and CloudNativePG's webhook check the change
+first; then you type the cluster name (--yes skips that). Lists take
+"none" to clear them.
+
+```
+cnpg-admin cluster sync set CLUSTER [flags]
+```
+
+Examples:
+
+```sh
+  cnpg-admin cluster sync set pg-main --number 1 -n db
+  cnpg-admin cluster sync set pg-main --pod-failure-domain-keys topology.kubernetes.io/zone
+  cnpg-admin cluster sync set pg-main --number 2 --durability preferred --failover-quorum
+  cnpg-admin cluster sync set pg-main --pod-failure-domain-keys none
+  cnpg-admin cluster sync set pg-main --disable
+```
+
+Flags:
+
+```
+      --disable[=true|false]                 turn synchronous replication off
+      --dry-run[=true|false]                 check the change with the API server and print it without changing anything
+      --durability string                    required (writes stop when too few standbys answer) or preferred (they carry on)
+      --failover-quorum[=true|false]         promote only a replica a quorum confirms has every commit (--failover-quorum=false turns it off)
+      --max-standby-names-from-cluster int   most cluster pods to list in synchronous_standby_names (-1 removes the cap)
+      --method string                        any (quorum) or first (priority)
+  -n, --namespace string                     namespace of the cluster (default: the context's namespace)
+      --node-failure-domain-keys strings     node label keys that define failure domains (none clears)
+      --number int                           how many standbys each commit waits for
+      --pod-failure-domain-keys strings      pod label keys that define failure domains, such as topology.kubernetes.io/zone (none clears)
+      --standby-names-post strings           application names listed after the cluster's pods (none clears)
+      --standby-names-pre strings            application names listed before the cluster's pods (none clears)
+  -y, --yes[=true|false]                     skip the confirmation question
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
+<a id="cnpg-admin-cluster-sync-show"></a>
+
+## cnpg-admin cluster sync show
+
+Show what a commit waits for, and how failure-domain labels split the instances.
+
+```
+cnpg-admin cluster sync show CLUSTER [flags]
+```
+
+Examples:
+
+```sh
+  cnpg-admin cluster sync show pg-main -n db
+  cnpg-admin cluster sync show pg-main -o json
+```
+
+Flags:
+
+```
+  -n, --namespace string   namespace of the cluster (default: the context's namespace)
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
 <a id="cnpg-admin-cluster-unfence"></a>
 
 ## cnpg-admin cluster unfence
@@ -2083,7 +2276,11 @@ Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
 
 Manage PostgreSQL databases declaratively, through CloudNativePG Database
 resources. cnpg-admin writes the resources; the operator creates, changes and
-drops the databases. It never connects to PostgreSQL itself.
+drops the databases. cnpg-admin never writes to PostgreSQL itself.
+
+inspect, show, drift and query read PostgreSQL directly, read-only: they list
+databases no resource declares, show sizes and connections, compare the
+resources with what PostgreSQL has, and run read-only SQL.
 
 Aliases: `databases`, `db`
 
@@ -2091,9 +2288,46 @@ Also takes the [global flags](#cnpg-admin).
 
 Subcommands:
 
+- [`cnpg-admin database console-setup`](#cnpg-admin-database-console-setup) Declare the read-only role the query console logs in as
 - [`cnpg-admin database create`](#cnpg-admin-database-create) Create a database by declaring a Database resource
+- [`cnpg-admin database drift`](#cnpg-admin-database-drift) Compare Database and role resources with PostgreSQL; exit 3 on drift
 - [`cnpg-admin database drop`](#cnpg-admin-database-drop) Drop a database, or stop managing it with --keep-data
+- [`cnpg-admin database inspect`](#cnpg-admin-database-inspect) List every database in PostgreSQL with size, connections and drift
 - [`cnpg-admin database list`](#cnpg-admin-database-list) List databases declared as Database resources
+- [`cnpg-admin database query`](#cnpg-admin-database-query) Run one read-only SQL statement (the query console)
+- [`cnpg-admin database show`](#cnpg-admin-database-show) Show one database: size, connections, extensions, largest tables, drift
+
+<a id="cnpg-admin-database-console-setup"></a>
+
+## cnpg-admin database console-setup
+
+Declare cnpgadmin_readonly on a cluster, the role "database query" and the
+web Console log in as: a login role in the Cluster's spec.managed.roles that
+is a member of pg_read_all_data and pg_read_all_stats and nothing else, with
+a generated password in Secret CLUSTER-cnpg-admin-readonly. The operator
+creates the role. This is a change to the Cluster and is checked by the API
+server first.
+
+```
+cnpg-admin database console-setup --cluster CLUSTER [flags]
+```
+
+Examples:
+
+```sh
+  cnpg-admin database console-setup --cluster pg-main -n db
+```
+
+Flags:
+
+```
+  -c, --cluster string         CNPG cluster (required)
+      --dry-run[=true|false]   check the change with the API server and print it without setting up anything
+  -n, --namespace string       namespace of the cluster (default: the context's namespace)
+  -y, --yes[=true|false]       skip the confirmation question
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
 
 <a id="cnpg-admin-database-create"></a>
 
@@ -2141,6 +2375,43 @@ Flags:
 
 Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
 
+<a id="cnpg-admin-database-drift"></a>
+
+## cnpg-admin database drift
+
+Compare what the Database, DatabaseRole and Cluster (spec.managed.roles)
+resources declare with what PostgreSQL has: databases, their owner, limits
+and locale, their extensions and schemas, and roles with their attributes and
+memberships. Exits with status 3 when anything differs, for CI and cron.
+
+It reads PostgreSQL directly but never changes it: a fixed set of SELECT
+queries runs with psql inside an instance pod (as "kubectl cnpg psql" does),
+in a session opened read-only with a statement timeout. It needs "create" on
+pods/exec in the cluster's namespace; Kubernetes RBAC decides who may.
+
+```
+cnpg-admin database drift --cluster CLUSTER [flags]
+```
+
+Examples:
+
+```sh
+  cnpg-admin database drift --cluster pg-main -n db
+  cnpg-admin database drift -c pg-main -o json
+```
+
+Flags:
+
+```
+  -c, --cluster string              CNPG cluster to read (required)
+      --instance string             instance pod to read databases and roles from (default: the primary)
+  -n, --namespace string            namespace of the cluster (default: the context's namespace)
+      --roles[=true|false]          also compare roles (--roles=false for databases only) (default true)
+      --skip-objects[=true|false]   do not read extensions and schemas inside databases (one exec per database with a Database resource that declares some)
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
 <a id="cnpg-admin-database-drop"></a>
 
 ## cnpg-admin database drop
@@ -2179,6 +2450,46 @@ Flags:
 
 Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
 
+<a id="cnpg-admin-database-inspect"></a>
+
+## cnpg-admin database inspect
+
+List every database that exists in a cluster's PostgreSQL, including ones no
+Database resource declares, with its size, connections (counted on every
+instance) and transaction ID age, and where it differs from what the
+Database, DatabaseRole and Cluster resources declare.
+
+It reads PostgreSQL directly but never changes it: a fixed set of SELECT
+queries runs with psql inside an instance pod (as "kubectl cnpg psql" does),
+in a session opened read-only with a statement timeout. It needs "create" on
+pods/exec in the cluster's namespace; Kubernetes RBAC decides who may.
+
+```
+cnpg-admin database inspect --cluster CLUSTER [flags]
+```
+
+Aliases: `live`
+
+Examples:
+
+```sh
+  cnpg-admin database inspect --cluster pg-main -n db
+  cnpg-admin database inspect -c pg-main --unmanaged
+  cnpg-admin database inspect -c pg-main -o json | jq '.databases[] | select(.managedBy == "")'
+```
+
+Flags:
+
+```
+  -c, --cluster string              CNPG cluster to read (required)
+      --instance string             instance pod to read databases and roles from (default: the primary)
+  -n, --namespace string            namespace of the cluster (default: the context's namespace)
+      --skip-objects[=true|false]   do not read extensions and schemas inside databases (one exec per database with a Database resource that declares some)
+      --unmanaged[=true|false]      only databases no resource, bootstrap or PostgreSQL itself declares
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
 <a id="cnpg-admin-database-list"></a>
 
 ## cnpg-admin database list
@@ -2197,6 +2508,89 @@ Flags:
   -A, --all-namespaces[=true|false]   list in every namespace
   -c, --cluster string                only this cluster's databases
   -n, --namespace string              namespace (default: the context's namespace)
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
+<a id="cnpg-admin-database-query"></a>
+
+## cnpg-admin database query
+
+Run one SQL statement against a database and print the rows. The console
+only reads:
+
+  - it logs in as cnpgadmin_readonly, a role that is not a superuser
+    and only has pg_read_all_data and pg_read_all_stats;
+  - the session is read-only and the statement runs in BEGIN READ ONLY,
+    then the transaction is rolled back;
+  - exactly one statement is accepted;
+  - it runs on a replica when the cluster has one.
+
+Set the role up once per cluster with "cnpg-admin database console-setup".
+The connection goes through the API server's pods/portforward and the
+password comes from the role's Secret, so it needs "create" on
+pods/portforward and "get" on that Secret. Every statement is written to the
+audit log, with the SQL.
+
+```
+cnpg-admin database query [SQL] --cluster CLUSTER --db DATABASE [flags]
+```
+
+Examples:
+
+```sh
+  cnpg-admin database query -c pg-main --db orders "SELECT status, count(*) FROM orders GROUP BY 1"
+  cnpg-admin database query -c pg-main --db orders -f report.sql -o json
+  echo "SELECT now()" | cnpg-admin database query -c pg-main --db app -f -
+```
+
+Flags:
+
+```
+  -c, --cluster string     CNPG cluster (required)
+  -d, --db string          database to query (required)
+  -f, --file string        read the statement from a file, or - for stdin
+      --instance string    instance pod to run on (default: a replica, else the primary)
+      --max-rows int       stop after this many rows (at most 5000) (default 200)
+  -n, --namespace string   namespace of the cluster (default: the context's namespace)
+      --timeout duration   statement timeout (at most 5m0s) (default 30s)
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
+<a id="cnpg-admin-database-show"></a>
+
+## cnpg-admin database show
+
+Show one database as PostgreSQL has it: size, owner, locale, limits,
+transaction ID age, who is connected on each instance, its extensions and
+schemas, its ten largest tables, cache hit ratio, and any drift from its
+Database resource. Works for databases without a resource too.
+
+It reads PostgreSQL directly but never changes it: a fixed set of SELECT
+queries runs with psql inside an instance pod (as "kubectl cnpg psql" does),
+in a session opened read-only with a statement timeout. It needs "create" on
+pods/exec in the cluster's namespace; Kubernetes RBAC decides who may.
+
+```
+cnpg-admin database show NAME --cluster CLUSTER [flags]
+```
+
+Aliases: `describe`
+
+Examples:
+
+```sh
+  cnpg-admin database show orders --cluster pg-main -n db
+```
+
+Flags:
+
+```
+  -c, --cluster string              CNPG cluster to read (required)
+      --instance string             instance pod to read databases and roles from (default: the primary)
+  -n, --namespace string            namespace of the cluster (default: the context's namespace)
+      --skip-objects[=true|false]   do not read extensions and schemas inside databases (one exec per database with a Database resource that declares some)
 ```
 
 Also takes the flags of its parent commands and the [global flags](#cnpg-admin).

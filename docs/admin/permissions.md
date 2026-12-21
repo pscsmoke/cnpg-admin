@@ -28,7 +28,7 @@ aggregated ClusterRoles. Each includes the ones above it.
 | ---- | --- |
 | `cnpg-admin-viewer` | See the fleet, clusters, backups, schedules, databases, roles, poolers, events, versions, live metrics and logs. |
 | `cnpg-admin-operator` | Viewer, plus back up now, switch over, scale, restart, fence, hibernate, replica cluster promote/demote, PostgreSQL configuration, query audit settings, backup schedules and poolers. |
-| `cnpg-admin-dba` | Operator, plus databases and roles, connection credentials, creating and restoring clusters, upgrades by import, destroying instances, and deleting clusters. |
+| `cnpg-admin-dba` | Operator, plus databases and roles, connection credentials, creating and restoring clusters, upgrades by import, destroying instances, deleting clusters, database inspection and the read-only SQL console. |
 
 Kubernetes' built-in `view`, `edit` and `admin` roles do **not** cover CNPG
 resources unless CNPG's own aggregated roles are installed; use these or
@@ -58,6 +58,9 @@ All CNPG resources are in API group `postgresql.cnpg.io`.
 | Roles | `list`, `create`, `patch`, `delete` `databaseroles`; `patch` `clusters` for roles in `spec.managed.roles` |
 | Poolers | `list`, `create`, `patch`, `delete` `poolers` |
 | Client certificates | `list` `secrets` to list; `create`, `update`, `delete` `secrets` to issue, renew, revoke; `patch` `databaseroles` for operator issuance; `patch` `clusters` for `--add-hba` / `--remove-hba` |
+| Inspect databases, drift (`database inspect`, `show`, `drift`) | `create` `pods/exec` |
+| Read-only query console | `create` `pods/portforward`; `get` `secrets` (Secret `CLUSTER-cnpg-admin-readonly`) |
+| Console setup | `create` `secrets`; `patch` `clusters` |
 | Logs, query audit records, diagnostics report logs | `get` `pods/log` |
 | Live metrics (exporter) | `get` `pods/proxy` |
 | Connection credentials | `get` `secrets` (the cluster's app Secret; the superuser Secret for `--superuser`) |
