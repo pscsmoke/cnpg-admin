@@ -214,6 +214,7 @@ export interface Plan {
   kind: string
   title: string
   details: { label: string; value: string }[]
+  diff?: FieldChange[]
   steps: PlanStep[]
   warnings: string[]
   destructive: boolean
@@ -223,11 +224,63 @@ export interface Plan {
   done: string
 }
 
+export interface Preset {
+  name: string
+  title: string
+  description: string
+  instances: number
+  storageSize: string
+  walSize?: string
+  antiAffinity: string
+  syncReplicas?: number
+  switchoverOnUpdate: boolean
+}
+
+export interface Choice {
+  name: string
+  default?: boolean
+  detail?: string
+}
+
+// CreateOptions mirrors provision.Options: what the new cluster form can
+// offer in one namespace.
+export interface CreateOptions {
+  namespace: string
+  presets: Preset[]
+  storageClasses: Choice[]
+  snapshotClasses: Choice[]
+  objectStores: Choice[]
+  postgresMajors: number[]
+  access: Access
+  notes?: string[]
+}
+
+export interface Identity {
+  user: string
+  groups?: string[]
+  email?: string
+  name?: string
+  source: 'oidc' | 'kubeconfig'
+}
+
 export interface Session {
   version: string
   contexts: string[]
   planTTL: number
   auditLog: string
+  // single: one person's kubeconfig. team: OIDC sign-in, each person impersonated.
+  mode: 'single' | 'team'
+  identity?: Identity
+}
+
+// loginURL starts team-mode sign-in and comes back to this page.
+export function loginURL(): string {
+  return '/auth/login?next=' + encodeURIComponent(window.location.pathname + window.location.hash)
+}
+
+export async function signOut(): Promise<void> {
+  await api<void>('/auth/logout', { method: 'POST' })
+  window.location.assign('/')
 }
 
 export class ApiError extends Error {
@@ -263,6 +316,10 @@ export async function api<T>(path: string, init?: { method?: string; body?: unkn
   }
   if (!res.ok) {
     const e = data as { error?: string; code?: string } | undefined
+    // Team mode: the sign-in expired mid-session. Sign in again and come back.
+    if (res.status === 401 && e?.code === 'login' && path !== '/api/session') {
+      window.location.assign(loginURL())
+    }
     throw new ApiError(res.status, e?.error ?? (text || res.statusText), e?.code)
   }
   return data as T
@@ -362,6 +419,45 @@ export interface VersionInfo {
   upgrading: boolean
   targetImage?: string
   note?: string
+}
+
+
+export type Effect = 'reload' | 'restart' | 'rolling update' | 'volume resize' | ''
+
+export interface FieldChange {
+  field: string
+  from?: string
+  to?: string
+  removed?: boolean
+  effect?: Effect
+  note?: string
+}
+
+export interface ParameterInfo {
+  name: string
+  restart?: boolean
+  managed?: string
+}
+
+export interface Resources {
+  cpu?: string
+  memory?: string
+}
+
+export interface ClusterConfig {
+  namespace: string
+  cluster: string
+  majorVersion?: number
+  instances: number
+  parameters: Record<string, string>
+  requests: Resources
+  limits: Resources
+  storageSize?: string
+  storageClass?: string
+  walStorageSize?: string
+  primaryUpdateStrategy: string
+  primaryUpdateMethod: string
+  catalog?: ParameterInfo[]
 }
 
 export interface AuditRecord {

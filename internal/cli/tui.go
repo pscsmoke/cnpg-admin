@@ -21,6 +21,7 @@ import (
 	"github.com/pscsmoke/cnpg-admin/internal/core/kube"
 	"github.com/pscsmoke/cnpg-admin/internal/core/metrics"
 	"github.com/pscsmoke/cnpg-admin/internal/core/podlog"
+	"github.com/pscsmoke/cnpg-admin/internal/core/provision"
 	"github.com/pscsmoke/cnpg-admin/internal/core/restore"
 	"github.com/pscsmoke/cnpg-admin/internal/core/role"
 	"github.com/pscsmoke/cnpg-admin/internal/tui"
@@ -59,6 +60,7 @@ that cannot be reached is listed below the table and never hides the others.`,
 				Manage:  manageHooks(g.loader(), rec),
 				Operate: operateHooks(g.loader(), rec),
 				Metrics: metricsHooks(g.loader()),
+				Create:  createHooks(g.loader(), rec),
 				Audit:   auditHooks(rec),
 				Fetch: func(ctx context.Context, now time.Time) fleet.Snapshot {
 					return fleet.Fetch(ctx, contexts, list, fleet.Options{Timeout: timeout}, now)
@@ -173,6 +175,22 @@ func manageHooks(l kube.Loader, rec *audit.Recorder) *tui.ManageConfig {
 	}
 }
 
+// createHooks connects the TUI's new cluster screen to the core.
+func createHooks(l kube.Loader, rec *audit.Recorder) *tui.CreateConfig {
+	mh := manageHooks(l, rec)
+	return &tui.CreateConfig{
+		Options: func(ctx context.Context, kc, ns string) (provision.Options, error) {
+			c, err := l.Connect(kc)
+			if err != nil {
+				return provision.Options{}, err
+			}
+			return provision.ReadOptions(ctx, c.Client, ns), nil
+		},
+		Plan:  mh.Plan,
+		Apply: mh.Apply,
+	}
+}
+
 // metricsHooks connects the TUI's metrics screen to the core, with one
 // collector, and so one history, per context.
 func metricsHooks(l kube.Loader) *tui.MetricsConfig {
@@ -223,6 +241,13 @@ func operateHooks(l kube.Loader, rec *audit.Recorder) *tui.OperateConfig {
 		},
 		Plan:  mh.Plan,
 		Apply: mh.Apply,
+		Config: func(ctx context.Context, kc, ns, name string) (*cluster.Config, error) {
+			c, err := l.Connect(kc)
+			if err != nil {
+				return nil, err
+			}
+			return cluster.GetConfig(ctx, c.Client, ns, name)
+		},
 		Logs: func(ctx context.Context, kc string, req podlog.Request) (*podlog.Result, error) {
 			c, err := l.Connect(kc)
 			if err != nil {
