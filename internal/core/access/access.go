@@ -50,6 +50,9 @@ func ClusterChecks(namespace, cluster, appSecret, superuserSecret string) []Chec
 		{Key: "createSchedule", Verb: "create", Group: cnpgGroup, Resource: "scheduledbackups", Namespace: namespace},
 		{Key: "editSchedule", Verb: "patch", Group: cnpgGroup, Resource: "scheduledbackups", Namespace: namespace},
 		{Key: "deleteSchedule", Verb: "delete", Group: cnpgGroup, Resource: "scheduledbackups", Namespace: namespace},
+		{Key: "deleteBackup", Verb: "delete", Group: cnpgGroup, Resource: "backups", Namespace: namespace},
+		// Retention on the Barman Cloud plugin is set on the ObjectStore.
+		{Key: "editObjectStore", Verb: "patch", Group: "barmancloud.cnpg.io", Resource: "objectstores", Namespace: namespace},
 		{Key: "switchover", Verb: "patch", Group: cnpgGroup, Resource: "clusters/status", Namespace: namespace, Name: cluster},
 		{Key: "scale", Verb: "patch", Group: cnpgGroup, Resource: "clusters", Namespace: namespace, Name: cluster},
 		// Hibernation, fencing, the rolling restart and replica cluster

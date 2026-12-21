@@ -1,0 +1,7 @@
+# Context "staging": a smaller fleet with an older operator.
+{{template "operator" (dict "version" "1.30.3" "node" "127.0.200.2")}}
+{{template "namespace" "dev"}}
+{{template "objectstore" (dict "ns" "dev" "name" "s3-staging" "servers" (list "orders-db"))}}
+{{template "cluster" (dict "ns" "dev" "name" "orders-db" "net" 21 "instances" 2 "ready" 2 "pg" "18.6" "phase" "Cluster in healthy state" "primary" 1 "store" "s3-staging" "backupAgo" "8h" "certIn" "2000h" "failed" 0 "storage" "20Gi")}}
+{{template "cluster" (dict "ns" "dev" "name" "scratch" "net" 22 "instances" 1 "ready" 1 "pg" "16.16" "phase" "Cluster in healthy state" "primary" 1 "store" "" "backupAgo" "" "certIn" "2000h" "failed" 0 "storage" "5Gi")}}
+{{template "backup" (dict "ns" "dev" "cluster" "orders-db" "name" "orders-db-20261220-1800" "ago" "8h5m" "stopped" "8h" "phase" "completed" "id" "20261220T180000" "wal" "11")}}
