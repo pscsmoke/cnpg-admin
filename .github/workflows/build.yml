@@ -128,6 +128,46 @@ jobs:
           path: sbom/
           if-no-files-found: error
 
+  # The Headlamp plugin as the tarball Headlamp installs (headlamp-cnpg-admin/
+  # with main.js and package.json), with its own SBOM of the npm tree.
+  headlamp-plugin:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: plugins/headlamp-cnpg-admin
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: plugins/headlamp-cnpg-admin/package-lock.json
+      - uses: anchore/sbom-action/download-syft@v0.24.4
+        id: syft
+        with:
+          syft-version: ${{ env.SYFT_VERSION }}
+      - name: Package
+        env:
+          SYFT: ${{ steps.syft.outputs.cmd }}
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          {
+            npm ci --no-audit --no-fund
+            npm run package
+          } 2>&1 | tee out/headlamp-cnpg-admin.build.log
+          mv headlamp-cnpg-admin-*.tar.gz out/
+          (cd out && sha256sum headlamp-cnpg-admin-*.tar.gz > headlamp-cnpg-admin.sha256)
+          "$SYFT" scan dir:. --exclude ./out --source-name headlamp-cnpg-admin \
+            -o spdx-json=out/headlamp-cnpg-admin.spdx.json \
+            -o cyclonedx-json=out/headlamp-cnpg-admin.cdx.json
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: headlamp-cnpg-admin
+          path: plugins/headlamp-cnpg-admin/out/
+          if-no-files-found: error
+
   # The team-mode container image (Dockerfile). Built, not pushed: the OCI
   # archive carries BuildKit's own SBOM and provenance attestations, and Syft
   # writes standalone SBOM files of the image next to it.

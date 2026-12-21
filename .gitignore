@@ -2,3 +2,6 @@
 /.cache/
 /dist/
 /web/node_modules/
+/plugins/headlamp-cnpg-admin/node_modules/
+/plugins/headlamp-cnpg-admin/dist/
+/plugins/headlamp-cnpg-admin/.eslintcache
