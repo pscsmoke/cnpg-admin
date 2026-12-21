@@ -18,6 +18,12 @@ import (
 // plans again, so they never apply a change checked against stale state.
 const PlanTTL = 10 * time.Minute
 
+// maxPlansPerOwner bounds the plans one person can have waiting. Each holds
+// the objects it would write, so without a bound one signed-in person could
+// fill the server's memory by planning in a loop. Past it, their oldest
+// plan is dropped; a person works on one or two at a time.
+const maxPlansPerOwner = 20
+
 // stepView is one API call of a plan.
 type stepView struct {
 	Verb      string `json:"verb"`
@@ -91,6 +97,19 @@ func (s *planStore) put(p *pending) (planView, error) {
 		if now.After(old.view.ExpiresAt) {
 			delete(s.plans, id)
 		}
+	}
+	mine, oldest := 0, ""
+	for id, old := range s.plans {
+		if old.owner != p.owner {
+			continue
+		}
+		mine++
+		if oldest == "" || old.view.ExpiresAt.Before(s.plans[oldest].view.ExpiresAt) {
+			oldest = id
+		}
+	}
+	if mine >= maxPlansPerOwner {
+		delete(s.plans, oldest)
 	}
 	p.view.ID = hex.EncodeToString(b)
 	p.view.ExpiresAt = now.Add(PlanTTL)
