@@ -9,6 +9,7 @@ import (
 
 	"github.com/pscsmoke/cnpg-admin/internal/core/change"
 	"github.com/pscsmoke/cnpg-admin/internal/core/kube"
+	"github.com/pscsmoke/cnpg-admin/internal/core/otel"
 	"github.com/pscsmoke/cnpg-admin/internal/core/output"
 	"github.com/pscsmoke/cnpg-admin/internal/core/pooler"
 )
@@ -51,7 +52,7 @@ Every change is checked by the API server first (dry run); pause, scaling
 down and delete ask you to type the pooler's name (--yes skips the question).`,
 	}
 	cmd.AddCommand(newPoolerListCommand(g), newPoolerCreateCommand(g), newPoolerEditCommand(g),
-		newPoolerPauseCommand(g, true), newPoolerPauseCommand(g, false), newPoolerDeleteCommand(g))
+		newPoolerPauseCommand(g, true), newPoolerPauseCommand(g, false), newPoolerDeleteCommand(g), newOTelCommand(g, otel.KindPooler))
 	return cmd
 }
 
