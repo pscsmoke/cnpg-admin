@@ -72,3 +72,28 @@ func TestSlotsAPI(t *testing.T) {
 		t.Fatalf("slots = %+v", got.Spec.ReplicationSlots)
 	}
 }
+
+func TestSchedulingAPI(t *testing.T) {
+	cl := opsCluster()
+	cl.Spec.Instances = 3
+	h := newHarness(t, cl)
+	w := h.do("GET", "/api/clusters/prod/db/pg/scheduling", nil)
+	if s := decodeBody[cluster.Scheduling](t, w); w.Code != 200 || s.AntiAffinity != "preferred" || !s.PDB {
+		t.Fatalf("scheduling: %d %s", w.Code, w.Body)
+	}
+	w = h.do("POST", "/api/clusters/prod/db/pg/scheduling/plan", map[string]any{"antiAffinity": "required", "zoneSpread": "preferred"})
+	p := decodeBody[planView](t, w)
+	if w.Code != 200 || p.Kind != "cluster.scheduling" || p.Confirm != "pg" || len(p.Diff) != 2 {
+		t.Fatalf("plan: %d %s", w.Code, w.Body)
+	}
+	if w := h.do("POST", "/api/plans/"+p.ID+"/apply", map[string]string{"confirm": "pg"}); w.Code != 200 {
+		t.Fatalf("apply: %d %s", w.Code, w.Body)
+	}
+	var got cnpgv1.Cluster
+	if err := h.c.Get(context.Background(), types.NamespacedName{Namespace: "db", Name: "pg"}, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Spec.Affinity.PodAntiAffinityType != cnpgv1.PodAntiAffinityTypeRequired || len(got.Spec.TopologySpreadConstraints) != 1 {
+		t.Fatalf("spec = %+v %+v", got.Spec.Affinity, got.Spec.TopologySpreadConstraints)
+	}
+}

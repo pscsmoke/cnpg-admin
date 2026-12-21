@@ -98,6 +98,36 @@ after checking it is still where it was read. Needs CNPG 1.24 or later.
 
 Web: the **Services** card on the Config tab. The TUI does not have it yet.
 
+## Scheduling and topology
+
+`cluster scheduling` shows where each instance runs (node and zone) and edits
+the settings that decide it: pod anti-affinity between instances, a zone
+spread, node selector, tolerations, priority class, the PodDisruptionBudget,
+and whether updates reach the primary by restart or switchover.
+
+```sh
+cnpg-admin cluster scheduling show pg-main -n db     # placement, matching nodes, warnings
+cnpg-admin cluster scheduling set pg-main --anti-affinity required --zone-spread preferred
+cnpg-admin cluster scheduling set pg-main --node-selector pool=db \
+  --toleration dedicated=postgres:NoSchedule
+cnpg-admin cluster scheduling set pg-main --primary-update-method switchover
+cnpg-admin cluster scheduling set pg-main --primary-update-strategy supervised
+```
+
+`show` warns when instances share a node or a zone, when fewer nodes match
+than there are instances, and when the PodDisruptionBudget is off. Changes to
+affinity, node selector, tolerations, spread or priority class change the pod
+template, so the operator rolls the instances one at a time; every change asks
+you to type the cluster name. `--zone-spread` manages one topology spread
+constraint on `topology.kubernetes.io/zone` and leaves constraints you set by
+hand alone. Node affinity and extra pod affinity rules set in YAML are kept
+and shown as present, but edited only in YAML. `required` anti-affinity or
+zone spread leaves an instance Pending when no node fits, so check the
+matching node count first.
+
+Web: the **Scheduling and topology** card on the Config tab. The TUI does not
+have it yet.
+
 ## Connection poolers (PgBouncer)
 
 ```sh

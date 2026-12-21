@@ -89,6 +89,9 @@ Every `cnpg-admin` command, with its flags, as `cnpg-admin <command> --help` pri
   - [`cnpg-admin cluster restart`](#cnpg-admin-cluster-restart) Restart every instance (rolling), or one instance
   - [`cnpg-admin cluster restore`](#cnpg-admin-cluster-restore) Create a new cluster from a backup, optionally to a point in time
   - [`cnpg-admin cluster scale`](#cnpg-admin-cluster-scale) Change the number of instances (primary plus replicas)
+  - [`cnpg-admin cluster scheduling`](#cnpg-admin-cluster-scheduling) Show or change where instances run: anti-affinity, node selector, tolerations, zone spread, PDB
+    - [`cnpg-admin cluster scheduling set`](#cnpg-admin-cluster-scheduling-set) Change where instances run and how updates reach the primary
+    - [`cnpg-admin cluster scheduling show`](#cnpg-admin-cluster-scheduling-show) Show the scheduling settings and which node and zone each instance is on
   - [`cnpg-admin cluster service`](#cnpg-admin-cluster-service) List a cluster's Services, add a LoadBalancer or NodePort, turn default ones off
     - [`cnpg-admin cluster service add`](#cnpg-admin-cluster-service-add) Add a Service (LoadBalancer by default), or change one added before
     - [`cnpg-admin cluster service disable`](#cnpg-admin-cluster-service-disable) Turn off the default r or ro Service (asks you to type its name)
@@ -1711,6 +1714,7 @@ Subcommands:
 - [`cnpg-admin cluster restart`](#cnpg-admin-cluster-restart) Restart every instance (rolling), or one instance
 - [`cnpg-admin cluster restore`](#cnpg-admin-cluster-restore) Create a new cluster from a backup, optionally to a point in time
 - [`cnpg-admin cluster scale`](#cnpg-admin-cluster-scale) Change the number of instances (primary plus replicas)
+- [`cnpg-admin cluster scheduling`](#cnpg-admin-cluster-scheduling) Show or change where instances run: anti-affinity, node selector, tolerations, zone spread, PDB
 - [`cnpg-admin cluster service`](#cnpg-admin-cluster-service) List a cluster's Services, add a LoadBalancer or NodePort, turn default ones off
 - [`cnpg-admin cluster slots`](#cnpg-admin-cluster-slots) Show or change replication slots: standby slots and logical slot sync for failover
 - [`cnpg-admin cluster switchover`](#cnpg-admin-cluster-switchover) Make a replica the primary (planned switchover)
@@ -2961,6 +2965,95 @@ Flags:
       --instances int          number of instances, primary included (required)
   -n, --namespace string       namespace of the cluster (default: the context's namespace)
   -y, --yes[=true|false]       skip the confirmation question
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
+<a id="cnpg-admin-cluster-scheduling"></a>
+
+## cnpg-admin cluster scheduling
+
+Show or change where instances run: anti-affinity, node selector, tolerations, zone spread, PDB.
+
+Aliases: `placement`, `topology`
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
+Subcommands:
+
+- [`cnpg-admin cluster scheduling set`](#cnpg-admin-cluster-scheduling-set) Change where instances run and how updates reach the primary
+- [`cnpg-admin cluster scheduling show`](#cnpg-admin-cluster-scheduling-show) Show the scheduling settings and which node and zone each instance is on
+
+<a id="cnpg-admin-cluster-scheduling-set"></a>
+
+## cnpg-admin cluster scheduling set
+
+Change a cluster's scheduling after it is created:
+
+  --anti-affinity off|preferred|required   keep instances on different nodes (or --topology-key domains)
+  --node-selector key=value                 only nodes with these labels (repeatable; none clears)
+  --toleration key=value:Effect             tolerate a taint (repeatable; none clears)
+  --zone-spread off|preferred|required      spread instances evenly across zones
+  --priority-class NAME                     pod priority ("" clears)
+  --pdb=false                               turn off the PodDisruptionBudget
+  --primary-update-strategy unsupervised|supervised
+  --primary-update-method restart|switchover
+
+Pod placement changes make the operator recreate the instances one at a
+time (replicas first). The plan says how many nodes fit, and you type the
+cluster name to apply.
+
+```
+cnpg-admin cluster scheduling set CLUSTER [flags]
+```
+
+Examples:
+
+```sh
+  cnpg-admin cluster scheduling set pg-main --anti-affinity required --zone-spread preferred -n db
+  cnpg-admin cluster scheduling set pg-main --node-selector pool=db --toleration dedicated=postgres:NoSchedule
+  cnpg-admin cluster scheduling set pg-main --primary-update-method switchover
+```
+
+Flags:
+
+```
+      --anti-affinity string             off, preferred or required
+      --dry-run[=true|false]             check the change with the API server and print it without changing anything
+  -n, --namespace string                 namespace of the cluster (default: the context's namespace)
+      --node-selector stringArray        key=value node label (repeatable; none clears)
+      --pdb[=true|false]                 keep the PodDisruptionBudget (--pdb=false turns it off) (default true)
+      --primary-update-method string     restart (in place) or switchover (to an updated replica)
+      --primary-update-strategy string   unsupervised (operator updates the primary itself) or supervised (waits for you)
+      --priority-class string            PriorityClass of the instance pods ("" clears)
+      --toleration stringArray           key=value:Effect, key:Effect or key (repeatable; none clears)
+      --topology-key string              node label that anti-affinity spreads over (default kubernetes.io/hostname)
+  -y, --yes[=true|false]                 skip the confirmation question
+      --zone-spread string               off, preferred or required: spread instances across topology.kubernetes.io/zone
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
+<a id="cnpg-admin-cluster-scheduling-show"></a>
+
+## cnpg-admin cluster scheduling show
+
+Show the scheduling settings and which node and zone each instance is on.
+
+```
+cnpg-admin cluster scheduling show CLUSTER [flags]
+```
+
+Examples:
+
+```sh
+  cnpg-admin cluster scheduling show pg-main -n db
+```
+
+Flags:
+
+```
+  -n, --namespace string   namespace of the cluster (default: the context's namespace)
 ```
 
 Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
