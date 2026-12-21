@@ -46,3 +46,29 @@ func TestServicesAPI(t *testing.T) {
 		t.Fatalf("disable rw: %d %s", w.Code, w.Body)
 	}
 }
+
+func TestSlotsAPI(t *testing.T) {
+	cl := opsCluster()
+	cl.Spec.Instances = 3
+	cl.Spec.ImageName = "ghcr.io/cloudnative-pg/postgresql:17.5"
+	h := newHarness(t, cl)
+	w := h.do("GET", "/api/clusters/prod/db/pg/slots", nil)
+	if s := decodeBody[cluster.Slots](t, w); w.Code != 200 || !s.HighAvailability || s.Major != 17 {
+		t.Fatalf("slots: %d %s", w.Code, w.Body)
+	}
+	w = h.do("POST", "/api/clusters/prod/db/pg/slots/plan", map[string]any{"synchronizeLogicalDecoding": true})
+	p := decodeBody[planView](t, w)
+	if w.Code != 200 || p.Kind != "cluster.slots" || len(p.Diff) != 2 {
+		t.Fatalf("plan: %d %s", w.Code, w.Body)
+	}
+	if w := h.do("POST", "/api/plans/"+p.ID+"/apply", map[string]string{}); w.Code != 200 {
+		t.Fatalf("apply: %d %s", w.Code, w.Body)
+	}
+	var got cnpgv1.Cluster
+	if err := h.c.Get(context.Background(), types.NamespacedName{Namespace: "db", Name: "pg"}, &got); err != nil {
+		t.Fatal(err)
+	}
+	if !got.Spec.ReplicationSlots.HighAvailability.SynchronizeLogicalDecoding {
+		t.Fatalf("slots = %+v", got.Spec.ReplicationSlots)
+	}
+}

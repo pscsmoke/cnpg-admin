@@ -63,6 +63,30 @@ Two things logical replication does not do:
   `subscription sync-sequences` does this with SQL; cnpg-admin does not run
   SQL, so it leaves this out.
 
+## Keeping logical replication through a failover
+
+A logical replication slot lives on the primary. Without slot sync, a
+failover or switchover leaves subscribers without their slot, and they must
+be set up again. `cluster slots` edits `spec.replicationSlots`:
+
+```sh
+cnpg-admin cluster slots show pg-main -n db                 # does logical replication survive a failover?
+cnpg-admin cluster slots set pg-main --logical-sync         # copy logical slots to the standbys
+cnpg-admin cluster slots set pg-main --sync-replicas --exclude '^tmp_'   # copy user physical slots too
+cnpg-admin cluster slots set pg-main --logical-sync=false   # asks you to type the cluster name
+```
+
+Logical slot sync needs PostgreSQL 17, or the `pg_failover_slots` extension in
+`shared_preload_libraries` before 17 (otherwise the plan is refused). On 17
+the plan also sets `hot_standby_feedback = on`, which PostgreSQL needs to copy
+slots (`--no-feedback` leaves it), and warns that only slots created with
+`failover = true` are copied: create subscriptions with the `failover: "true"`
+parameter. It needs the operator's standby slots, which are on by default;
+turning those off (`--ha=false`) asks for the cluster name. Changes take
+effect by reload.
+
+Web: the **Replication slots** card on the Config tab.
+
 ## Dropping
 
 ```sh
