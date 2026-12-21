@@ -9,6 +9,9 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/types"
 
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/pscsmoke/cnpg-admin/internal/core/cluster"
 	"github.com/pscsmoke/cnpg-admin/internal/core/podlog"
 	"github.com/pscsmoke/cnpg-admin/internal/core/support"
 )
@@ -99,5 +102,19 @@ func TestOperateLogsOfAllInstancesAndReport(t *testing.T) {
 	m = pressExec(m, "D")
 	if wrote != "db/billing" || !strings.Contains(screen(m), "Diagnostics report written to /tmp/cnpg-report-db-billing.md") {
 		t.Fatalf("report %q:\n%s", wrote, screen(m))
+	}
+}
+
+func TestReplicationSummary(t *testing.T) {
+	if got := replicationSummary(nil); got != "-" {
+		t.Fatalf("nil = %q", got)
+	}
+	r := &cluster.Replication{Level: cluster.ReplCritical, Diverged: []cluster.Diverged{{Instance: "pg-2"}},
+		Quorum: &cluster.Quorum{Found: true, R: 0, W: 1, N: 2}, Problems: []string{"automatic failover is blocked"}}
+	got := ansi.Strip(replicationSummary(r))
+	for _, want := range []string{"critical", "failover blocked (R0+W1 ≤ N2)", "diverged pg-2", "automatic failover is blocked"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("summary %q lacks %q", got, want)
+		}
 	}
 }

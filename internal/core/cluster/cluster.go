@@ -44,6 +44,9 @@ type Summary struct {
 	// Support grades the operator and PostgreSQL versions and the TLS
 	// certificates; nil when not assessed.
 	Support *support.Report `json:"support,omitempty"`
+	// Replication covers diverged instances and the failover quorum; nil
+	// when not assessed.
+	Replication *Replication `json:"replication,omitempty"`
 }
 
 // ListOptions narrows a list. An empty Namespace means all namespaces.
@@ -71,6 +74,7 @@ func List(ctx context.Context, c client.Client, kubeContext string, opts ListOpt
 		for i := range list.Items {
 			out[i].Support = support.CheckCluster(&list.Items[i], &op, now)
 		}
+		assessReplication(ctx, c, opts.Namespace, list.Items, out)
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].Namespace != out[j].Namespace {
@@ -167,5 +171,31 @@ func assessBackups(ctx context.Context, c client.Reader, namespace string, clust
 			v := *t
 			out[i].LastBackup = &v
 		}
+	}
+}
+
+// assessReplication fills Replication for every listed cluster, reading
+// the FailoverQuorums in one list when any cluster has the check on.
+func assessReplication(ctx context.Context, c client.Reader, namespace string, clusters []cnpgv1.Cluster, out []Summary) {
+	var quorums map[string]*cnpgv1.FailoverQuorum
+	var qerr error
+	for i := range clusters {
+		if QuorumEnabled(&clusters[i]) {
+			quorums, qerr = ListQuorums(ctx, c, namespace)
+			break
+		}
+	}
+	for i := range clusters {
+		cl := &clusters[i]
+		out[i].applyReplication(AssessReplication(cl, quorums[cl.Namespace+"/"+cl.Name], qerr))
+	}
+}
+
+// applyReplication sets Replication and marks a cluster the operator calls
+// healthy as degraded when its standbys cannot all take over.
+func (s *Summary) applyReplication(r *Replication) {
+	s.Replication = r
+	if r.HasReplicationProblem() && s.Health == Healthy {
+		s.Health = Degraded
 	}
 }

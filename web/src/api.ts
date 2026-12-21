@@ -16,6 +16,58 @@ export interface ClusterSummary {
   created: string
   backupHealth?: BackupHealth
   support?: SupportReport
+  replication?: Replication
+}
+
+// Diverged instances and failover quorum (internal/core/cluster/replication.go).
+export type ReplicationLevel = 'ok' | 'warning' | 'critical'
+
+export interface Replication {
+  sync?: { method: string; number: number; dataDurability?: string; failoverQuorum: boolean }
+  diverged: DivergedInstance[]
+  noPromotable?: boolean
+  quorum?: FailoverQuorum
+  level: ReplicationLevel
+  problems: string[]
+}
+
+export interface DivergedInstance {
+  instance: string
+  timeline: number
+  primaryTimeline: number
+  forkLSN?: string
+  replayLSN: string
+  detectedAt?: string
+  parked: boolean
+  pvcUID?: string
+  extraWALBytes: number
+  state?: string
+}
+
+export interface FailoverQuorum {
+  found: boolean
+  error?: string
+  method?: string
+  standbyNames: string[]
+  primary?: string
+  n: number
+  w: number
+  r: number
+  standbys: { name: string; promotable: boolean; reason?: string }[]
+  empty: boolean
+  stale: boolean
+  failoverAllowed: boolean
+  spare: number
+  verdict: string
+}
+
+// quorumHeadline mirrors Quorum.Headline in Go.
+export function quorumHeadline(q?: FailoverQuorum): string {
+  if (!q) return 'off'
+  if (q.error) return 'unknown'
+  if (q.empty) return 'failover blocked (quorum not filled in yet)'
+  if (!q.failoverAllowed) return `failover blocked (R${q.r}+W${q.w} ≤ N${q.n})`
+  return `failover allowed (R${q.r}+W${q.w} > N${q.n})`
 }
 
 // Versions and certificates (internal/core/support).
@@ -196,6 +248,7 @@ export interface ClusterDetail extends ClusterSummary {
   hibernated: boolean
   fenced: string[]
   fencedError?: string
+  maintenance: { inProgress: boolean; reusePVC: boolean }
   events: KubeEvent[]
   eventsError?: string
   backupHealth?: BackupHealth

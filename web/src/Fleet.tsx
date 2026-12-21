@@ -7,7 +7,7 @@ import { LevelBadge } from './Metrics'
 import { ago, shortImage, when } from './format'
 import { useLoad } from './hooks'
 import { href } from './router'
-import { Alert, BackupBadge, Empty, HealthBadge, Spinner, SupportBadge } from './ui'
+import { Alert, BackupBadge, Empty, HealthBadge, ReplicationBadge, Spinner, SupportBadge } from './ui'
 import { cn } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -32,7 +32,7 @@ const HEALTHY_PHASE = 'Cluster in healthy state'
 const HEALTHS: Health[] = ['Healthy', 'Working', 'Degraded', 'Unknown']
 const ATTENTION: Health[] = ['Degraded', 'Unknown']
 
-type SortKey = 'context' | 'name' | 'health' | 'instances' | 'lastBackup' | 'backups' | 'check' | 'metrics' | 'created'
+type SortKey = 'context' | 'name' | 'health' | 'instances' | 'lastBackup' | 'backups' | 'check' | 'failover' | 'metrics' | 'created'
 
 const healthRank: Record<string, number> = { Degraded: 0, Unknown: 1, Working: 2, Healthy: 3 }
 const backupRank: Record<string, number> = { critical: 0, warning: 1, ok: 2 }
@@ -51,6 +51,7 @@ const OPTIONAL = {
   lastBackup: 'Last backup',
   backups: 'Backups',
   check: 'Version check',
+  failover: 'Failover',
   metrics: 'Live metrics',
   created: 'Age',
 } as const
@@ -365,6 +366,8 @@ export function Fleet({ contexts }: { contexts: string[] }) {
           return backupRank[c.backupHealth?.level ?? ''] ?? 3
         case 'check':
           return supportRank[c.support?.level ?? ''] ?? 4
+        case 'failover':
+          return supportRank[c.replication?.level ?? ''] ?? 4
         case 'metrics':
           return metricRank[metricOf(c)?.level ?? ''] ?? 3
         case 'instances':
@@ -646,6 +649,7 @@ export function Fleet({ contexts }: { contexts: string[] }) {
                   {shown('lastBackup') && th('lastBackup', 'Last backup')}
                   {shown('backups') && th('backups', 'Backups')}
                   {shown('check') && th('check', 'Check')}
+                  {shown('failover') && th('failover', 'Failover')}
                   {shown('metrics') && th('metrics', 'Live metrics')}
                   {shown('created') && th('created', 'Age')}
                 </TableRow>
@@ -692,6 +696,11 @@ export function Fleet({ contexts }: { contexts: string[] }) {
                       {shown('check') && (
                         <TableCell>
                           <SupportBadge report={c.support} />
+                        </TableCell>
+                      )}
+                      {shown('failover') && (
+                        <TableCell>
+                          <ReplicationBadge r={c.replication} />
                         </TableCell>
                       )}
                       {shown('metrics') && (
