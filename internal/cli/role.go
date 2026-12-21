@@ -179,6 +179,7 @@ The API server checks the change (dry run) before anything is written.`,
 	f.StringVar(&req.PasswordSecret, "password-secret", "", "kubernetes.io/basic-auth Secret holding the password")
 	f.BoolVar(&req.GeneratePassword, "generate-password", false, "have the operator generate the password (DatabaseRole only; default for --login)")
 	f.BoolVar(&req.NoPassword, "no-password", false, "disable password login for the role")
+	f.BoolVar(&req.ClientCert, "client-cert", false, "have the operator issue and renew a TLS client certificate for the role (DatabaseRole, CNPG 1.31+; needs --login)")
 	f.StringVar(&req.Reclaim, "reclaim", "", "what deleting the DatabaseRole does: retain (default, keep the role) or delete (drop it)")
 	fl.register(cmd, "creating")
 	_ = cmd.MarkFlagRequired("cluster")

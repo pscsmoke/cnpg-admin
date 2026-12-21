@@ -185,3 +185,30 @@ func TestPlanDrop(t *testing.T) {
 		t.Fatal("expected not declared")
 	}
 }
+
+func TestPlanCreateClientCert(t *testing.T) {
+	c := newClient(t, cluster())
+	ctx := context.Background()
+	p, err := PlanCreate(ctx, c, CreateRequest{Namespace: "db", Cluster: "pg", Name: "alice", Login: true, ClientCert: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := p.Steps[0].Object.(*cnpgv1.DatabaseRole)
+	if d.Spec.ClientCertificate == nil || !*d.Spec.ClientCertificate.Enabled {
+		t.Fatalf("clientCertificate not set: %+v", d.Spec)
+	}
+	if err := p.Explain(errors.New(`unknown field "spec.clientCertificate"`)); !strings.Contains(err.Error(), "1.31") {
+		t.Errorf("explain: %v", err)
+	}
+	if err := p.Explain(errors.New(`unknown field "spec.password"`)); !strings.Contains(err.Error(), "generate role passwords") {
+		t.Errorf("explain password: %v", err)
+	}
+	for _, bad := range []CreateRequest{
+		{Namespace: "db", Cluster: "pg", Name: "bob", ClientCert: true},
+		{Namespace: "db", Cluster: "pg", Name: "bob", Login: true, ClientCert: true, InClusterSpec: true, PasswordSecret: "x"},
+	} {
+		if _, err := PlanCreate(ctx, c, bad); err == nil {
+			t.Errorf("%+v accepted", bad)
+		}
+	}
+}
