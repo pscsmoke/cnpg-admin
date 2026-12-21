@@ -168,6 +168,9 @@ type Clients struct {
 	// Kubernetes is the typed clientset, for what controller-runtime cannot
 	// do, such as streaming pod logs.
 	Kubernetes kubernetes.Interface
+	// REST is the context's REST config, for what needs its own connection,
+	// such as pods/exec.
+	REST *rest.Config
 }
 
 // Connect builds clients for a context ("" = current).
@@ -210,5 +213,5 @@ func (l Loader) ConnectAs(context string, as *Impersonation) (*Clients, error) {
 	if err != nil {
 		return nil, fmt.Errorf("context %q: %w", context, err)
 	}
-	return &Clients{Context: context, Client: c, Discovery: dc, Kubernetes: cs}, nil
+	return &Clients{Context: context, Client: c, Discovery: dc, Kubernetes: cs, REST: rc}, nil
 }

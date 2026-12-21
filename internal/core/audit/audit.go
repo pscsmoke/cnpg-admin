@@ -41,6 +41,8 @@ const (
 	Applied  = "applied"
 	Failed   = "failed"
 	Revealed = "revealed"
+	// Queried is a read-only console statement that ran.
+	Queried = "queried"
 )
 
 // EnvPath names the audit log file, or "off" to turn the log off.
@@ -274,8 +276,11 @@ func (r *Recorder) Do(ctx context.Context, clients *kube.Clients, actor Actor, e
 	}
 	runErr := run(ctx)
 	rec.Result = Applied
-	if strings.HasSuffix(e.Action, ".reveal") {
+	switch {
+	case strings.HasSuffix(e.Action, ".reveal"):
 		rec.Result = Revealed
+	case e.Action == "console.query":
+		rec.Result = Queried
 	}
 	if runErr != nil {
 		rec.Result, rec.Error = Failed, runErr.Error()

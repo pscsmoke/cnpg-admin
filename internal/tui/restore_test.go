@@ -75,7 +75,7 @@ func execCmd(m Model, cmd tea.Cmd) Model {
 	}
 	switch msg.(type) {
 	case backupsMsg, planMsg, createdMsg, snapshotMsg, inventoryMsg, changePlanMsg, appliedMsg,
-		opsDetailMsg, opsPlanMsg, opsAppliedMsg, logsMsg, credsMsg, poolersMsg, certsMsg, versionsMsg, configMsg, reportMsg:
+		opsDetailMsg, opsPlanMsg, opsAppliedMsg, logsMsg, credsMsg, inspectMsg, poolersMsg, certsMsg, logicalMsg, versionsMsg, configMsg, reportMsg:
 		next, cmd := m.Update(msg)
 		m = next.(Model)
 		if _, isSnap := msg.(snapshotMsg); isSnap {

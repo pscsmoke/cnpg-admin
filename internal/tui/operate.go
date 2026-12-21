@@ -18,6 +18,7 @@ import (
 	"github.com/pscsmoke/cnpg-admin/internal/core/clientcert"
 	"github.com/pscsmoke/cnpg-admin/internal/core/cluster"
 	"github.com/pscsmoke/cnpg-admin/internal/core/credentials"
+	"github.com/pscsmoke/cnpg-admin/internal/core/inspect"
 	"github.com/pscsmoke/cnpg-admin/internal/core/podlog"
 	"github.com/pscsmoke/cnpg-admin/internal/core/pooler"
 	"github.com/pscsmoke/cnpg-admin/internal/core/support"
@@ -52,6 +53,9 @@ type OperateConfig struct {
 	// Config reads a cluster's parameters, resources and volume sizes for
 	// the config screen (key e). Nil hides it.
 	Config func(ctx context.Context, kubeContext, namespace, name string) (*cluster.Config, error)
+	// Inspect reads PostgreSQL read-only for the inspect stage (key I):
+	// databases, sizes, connections and drift. Nil hides it.
+	Inspect func(ctx context.Context, kubeContext, namespace, name string) (*inspect.Report, error)
 	// QueryAudit turns on the query audit stage (key a). Nil hides it.
 	QueryAudit *QueryAuditConfig
 	// LogRefresh is how often a followed log is read again; zero means 3s.
@@ -72,12 +76,15 @@ const (
 	oBackups
 	oSchedNew
 	oSchedEdit
+	oRetention
 	oPoolers
 	oPoolerNew
 	oUpgrade
 	oConfig
 	oQueryAudit
 	oQAClasses
+	oLogical
+	oInspect
 	oCerts
 	oCertNew
 )
@@ -183,6 +190,14 @@ type opsScreen struct {
 	qaLogs   *podlog.AuditResult
 	qaLogErr error
 	qaIn     textinput.Model
+
+	// logical replication and foreign data (key L)
+	lg logicalState
+	// inspection
+	insp          *inspect.Report
+	inspErr       error
+	inspScroll    int
+	inspUnmanaged bool
 
 	// credentials
 	user   credentials.User
@@ -293,10 +308,12 @@ func (m Model) updateOperate(msg tea.Msg) (tea.Model, tea.Cmd) {
 		o.flash = "✓ " + o.plan.Title + ". The operator carries it out next."
 		back := oMain
 		switch o.from {
-		case oBackups, oSchedNew, oSchedEdit:
+		case oBackups, oSchedNew, oSchedEdit, oRetention:
 			back = oBackups
 		case oPoolers, oPoolerNew:
 			back = oPoolers
+		case oLogical:
+			back = oLogical
 		case oCerts, oCertNew:
 			back = oCerts
 		}
@@ -317,6 +334,10 @@ func (m Model) updateOperate(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if back == oPoolers {
 			m2, cmd := m.reloadOperate()
 			return m2, tea.Batch(cmd, m2.loadPoolers())
+		}
+		if back == oLogical {
+			o.lg.form = nil
+			return m, m.loadLogical()
 		}
 		if back == oCerts {
 			m2, cmd := m.reloadOperate()
@@ -360,8 +381,16 @@ func (m Model) updateOperate(msg tea.Msg) (tea.Model, tea.Cmd) {
 			o.flash, o.err = "✓ Diagnostics report written to "+msg.path, nil
 		}
 		return m, nil
+	case logicalMsg:
+		return m.updateLogical(msg)
 	case qaSettingsMsg, qaLogsMsg:
 		return m.updateQueryAudit(msg)
+	case inspectMsg:
+		if msg.gen != o.gen || o.stage != oInspect {
+			return m, nil
+		}
+		o.insp, o.inspErr = msg.rep, msg.err
+		return m, nil
 	case credsMsg:
 		if msg.gen != o.gen || o.stage != oCreds {
 			return m, nil
@@ -393,14 +422,20 @@ func (m Model) operateKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.logsKeys(msg)
 	case oCreds:
 		return m.credsKeys(msg)
+	case oInspect:
+		return m.inspectKeys(msg)
 	case oBackups:
 		return m.backupsKeys(msg)
 	case oSchedNew, oSchedEdit:
 		return m.schedFormKeys(msg)
+	case oRetention:
+		return m.retentionKeys(msg)
 	case oPoolers:
 		return m.poolersKeys(msg)
 	case oPoolerNew:
 		return m.poolerNewKeys(msg)
+	case oLogical:
+		return m.logicalKeys(msg)
 	case oCerts:
 		return m.certsKeys(msg)
 	case oCertNew:
@@ -445,6 +480,11 @@ func (m Model) operateKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		return m.startUpgrade()
+	case "L":
+		if m.cfg.Operate.Read == nil {
+			return m, nil
+		}
+		return m.startLogical()
 	case "C":
 		if m.cfg.Operate.Read == nil {
 			return m, nil
@@ -586,6 +626,8 @@ func (m Model) operateKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 	case "a":
 		return m.openQueryAudit()
+	case "I":
+		return m.openInspect()
 	case "c":
 		if m.cfg.Operate.Credentials == nil {
 			return m, nil
@@ -870,10 +912,14 @@ func (m Model) operateView() string {
 		return b.String() + m.logsView()
 	case oCreds:
 		return b.String() + m.credsView()
-	case oBackups, oSchedNew, oSchedEdit:
+	case oInspect:
+		return b.String() + m.inspectView()
+	case oBackups, oSchedNew, oSchedEdit, oRetention:
 		return b.String() + m.backupsView()
 	case oPoolers, oPoolerNew:
 		return b.String() + m.poolersView()
+	case oLogical:
+		return b.String() + m.logicalView()
 	case oCerts, oCertNew:
 		return b.String() + m.certsView()
 	case oUpgrade:
@@ -1139,7 +1185,8 @@ func (m Model) operateFooter() string {
 	case oMain:
 		return dimStyle.Render(ansi.Truncate("↑/↓ instance · b back up now · B backups · w switch over · i scale · l logs · a query audit · c credentials · D report · r reload · esc back", m.width, "…")) + "\n" +
 			dimStyle.Render(ansi.Truncate("e config · x/X restart one/all · f/F fence one/all · h hibernate · p promote/demote · P poolers · C certs · u upgrade · d delete cluster", m.width, "…")) + "\n" +
-			dimStyle.Render(ansi.Truncate("z/Z destroy instance, keep/delete its volumes · m start/end node maintenance window · M with reusePVC off/flip reusePVC", m.width, "…"))
+			dimStyle.Render(ansi.Truncate("z/Z destroy instance, keep/delete its volumes · m start/end node maintenance window · M with reusePVC off/flip reusePVC · I inspect", m.width, "…")) + "\n" +
+			dimStyle.Render(ansi.Truncate("L logical replication & foreign data", m.width, "…"))
 	case oScale:
 		keys = "+/- or type · enter check · esc cancel"
 	case oReplica:
@@ -1154,12 +1201,16 @@ func (m Model) operateFooter() string {
 		keys = "↑/↓ pgup/pgdn scroll · g/G oldest/newest · tab next instance · a all instances · f follow · r reload · esc back"
 	case oCreds:
 		keys = "v show/hide password · s app/superuser · esc back"
+	case oInspect:
+		keys = "↑/↓ pgup/pgdn scroll · u unmanaged only · r reload · esc back"
 	case oBackups:
-		keys = "↑/↓ schedule · n new schedule · e edit cron · s suspend/resume · x delete · b back up now · r reload · esc back"
+		keys = "↑/↓ schedule · n new schedule · e edit cron · s suspend/resume · x delete · b back up now · t retention · X delete failed backups · r reload · esc back"
 	case oSchedNew:
 		keys = "type the cron (6 fields, seconds first, or @daily) · tab method · enter check · esc cancel"
 	case oSchedEdit:
 		keys = "type the new cron · enter check · esc cancel"
+	case oRetention:
+		keys = "type a recovery window such as 30d, 4w or 6m, or none to remove it · enter check · esc cancel"
 	case oPoolers:
 		keys = "↑/↓ pooler · n new · p pause/resume · +/- instances · t session/transaction · x delete · r reload · esc back"
 	case oCerts:
@@ -1168,6 +1219,12 @@ func (m Model) operateFooter() string {
 		keys = "type the user and days · tab next field · ←/→ change issuer or pg_hba · enter check · esc cancel"
 	case oPoolerNew:
 		keys = "type instances · tab type · m pool mode · enter check · esc cancel"
+	case oLogical:
+		if m.os.lg.form != nil {
+			keys = "type · tab/↑/↓ field · enter check · esc cancel"
+		} else {
+			keys = "↑/↓ select · n publication · s subscription · f wrapper · v server · x drop · K drop resource, keep object · r reload · esc back"
+		}
 	case oUpgrade:
 		keys = "tab next field · ←/→ method · enter check · esc back"
 	case oConfig:

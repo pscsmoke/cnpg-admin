@@ -16,7 +16,7 @@ func main() {
 	defer stop()
 	if err := cli.NewRootCommand(os.Stdout, os.Stderr).ExecuteContext(ctx); err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
-		if errors.Is(err, cli.ErrHealth) || errors.Is(err, cli.ErrMetrics) || errors.Is(err, cli.ErrMonitoring) || errors.Is(err, cli.ErrAuditBroken) {
+		if errors.Is(err, cli.ErrHealth) || errors.Is(err, cli.ErrMetrics) || errors.Is(err, cli.ErrMonitoring) || errors.Is(err, cli.ErrAuditBroken) || errors.Is(err, cli.ErrDrift) {
 			os.Exit(3)
 		}
 		os.Exit(1)

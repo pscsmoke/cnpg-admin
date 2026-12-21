@@ -25,7 +25,9 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 
 	"github.com/pscsmoke/cnpg-admin/internal/core/audit"
+	"github.com/pscsmoke/cnpg-admin/internal/core/console"
 	"github.com/pscsmoke/cnpg-admin/internal/core/fleet"
+	"github.com/pscsmoke/cnpg-admin/internal/core/inspect"
 	"github.com/pscsmoke/cnpg-admin/internal/core/kube"
 	"github.com/pscsmoke/cnpg-admin/internal/core/metrics"
 )
@@ -71,6 +73,12 @@ type Config struct {
 	// MetricsSource picks where a context's metrics come from: a query
 	// backend or, when nil, each pod's exporter through the pod proxy.
 	MetricsSource func(context.Context, *kube.Clients) (metrics.Source, error)
+	// Inspect returns how read-only inspection queries reach PostgreSQL;
+	// nil means psql over pods/exec.
+	Inspect func(*kube.Clients) inspect.Runner
+	// Tunnel returns how the query console reaches PostgreSQL; nil means
+	// pods/portforward.
+	Tunnel func(*kube.Clients) console.Tunnel
 }
 
 // Server is the web interface.

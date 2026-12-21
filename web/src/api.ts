@@ -804,3 +804,136 @@ export interface MonitoringCheck {
   ok: boolean
   hints: string[]
 }
+
+// Read-only inspection (internal/core/inspect).
+export interface LiveConnections {
+  total: number
+  active: number
+  idle: number
+  idleInTransaction: number
+  waitingOnLock: number
+  oldestXactSeconds: number
+  byInstance?: Record<string, number>
+}
+
+export interface LiveDatabase {
+  name: string
+  owner: string
+  sizeBytes: number | null
+  encoding: string
+  collate: string
+  ctype: string
+  localeProvider?: string
+  locale?: string
+  connectionLimit: number
+  allowConnections: boolean
+  isTemplate: boolean
+  tablespace: string
+  xidAge: number
+  exists: boolean
+  managedBy: '' | 'Database' | 'bootstrap' | 'system'
+  resource?: string
+  resourceStatus?: string
+  connections: LiveConnections
+  drift: number
+}
+
+export interface LiveRole {
+  name: string
+  superuser: boolean
+  login: boolean
+  inRoles: string[]
+  exists: boolean
+  managedBy: string
+  resource?: string
+  drift: number
+}
+
+export interface Drift {
+  kind: 'database' | 'role' | 'extension' | 'schema'
+  database?: string
+  name: string
+  resource: string
+  problem: 'missing' | 'unexpected' | 'mismatch'
+  field?: string
+  declared?: string
+  actual?: string
+  note?: string
+}
+
+export interface InspectReport {
+  context?: string
+  namespace: string
+  cluster: string
+  instance: string
+  primary: boolean
+  version: string
+  maxConnections: number
+  collectedAt: string
+  instances: { pod: string; primary: boolean; connections: number; error?: string }[]
+  databases: LiveDatabase[]
+  roles: LiveRole[]
+  drift: Drift[]
+  warnings?: string[]
+}
+
+export interface DatabaseDetail {
+  namespace: string
+  cluster: string
+  instance: string
+  database: LiveDatabase
+  drift: Drift[]
+  sessions: { instance: string; user: string; application: string; state: string; count: number; waitingOnLock: number; oldestXactSeconds: number }[]
+  extensions: { name: string; version: string; schema: string }[]
+  schemas: { name: string; owner: string }[]
+  tables: { schema: string; name: string; totalBytes: number; tableBytes: number; estimatedRows: number }[]
+  stats?: { commits: number; rollbacks: number; blocksHit: number; blocksRead: number; deadlocks: number; tempBytes: number; statsReset?: string }
+  warnings?: string[]
+}
+
+// Read-only query console (internal/core/console).
+export interface ConsoleResult {
+  instance: string
+  primary: boolean
+  database: string
+  role: string
+  columns: { name: string; type: string }[]
+  rows: (string | null)[][]
+  truncated: boolean
+  command: string
+  durationMs: number
+}
+
+export interface SyncConfig {
+  method: 'any' | 'first'
+  number: number
+  maxStandbyNamesFromCluster?: number
+  standbyNamesPre?: string[]
+  standbyNamesPost?: string[]
+  dataDurability?: '' | 'required' | 'preferred'
+  failoverQuorum: boolean
+  podFailureDomainKeys?: string[]
+  nodeFailureDomainKeys?: string[]
+}
+
+export interface FailureDomain {
+  key: string
+  source: 'pod' | 'node'
+  values: Record<string, string>
+  missing?: string[]
+  inUse: boolean
+}
+
+export interface SyncInfo {
+  namespace: string
+  cluster: string
+  instances: number
+  primary?: string
+  enabled: boolean
+  summary: string
+  synchronous?: SyncConfig
+  minSyncReplicas?: number
+  maxSyncReplicas?: number
+  domains?: FailureDomain[]
+  warnings?: string[]
+}
