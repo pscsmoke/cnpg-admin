@@ -41,11 +41,17 @@ func currentEnv(t *testing.T) *envtest.Environment {
 
 func startAPIServer(t *testing.T) (client.Client, string) {
 	t.Helper()
+	return startAPIServerWith(t)
+}
+
+// startAPIServerWith also installs the CRD files given.
+func startAPIServerWith(t *testing.T, extra ...string) (client.Client, string) {
+	t.Helper()
 	crds := os.Getenv("CNPG_CRDS")
 	if crds == "" {
 		t.Skip("CNPG_CRDS not set; run `make test-integration`")
 	}
-	paths := []string{crds}
+	paths := append([]string{crds}, extra...)
 	if dir := os.Getenv("PROMOP_CRDS"); dir != "" {
 		paths = append(paths, dir, azureCRD(t, filepath.Join(dir, "podmonitors.yaml")))
 	}

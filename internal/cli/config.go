@@ -124,8 +124,10 @@ func newConfigSetCommand(g *globalOptions) *cobra.Command {
 spec.walStorage.size in one patch. The change is shown as a diff, each line
 marked with what it takes to apply: reload (no restart), restart (the
 parameter is only read at start, so every instance restarts, replicas
-first), rolling update (CPU and memory: pods are recreated one by one) or
-volume resize (volumes grow online).
+first), rolling update (CPU and memory: pods are recreated one by one),
+in-place resize (CPU and memory with --resources-update-strategy inPlace:
+running pods are resized, CNPG 1.31+ on Kubernetes 1.33+) or volume resize
+(volumes grow online).
 
 Parameters the operator manages (archive_command, port, ssl_*, ...) and
 names PostgreSQL does not know are refused, because an unknown parameter
@@ -140,7 +142,8 @@ Needs "patch" on clusters.postgresql.cnpg.io.`,
   cnpg-admin cluster config set pg-main shared_buffers=2GB --memory-request 8Gi --memory-limit 8Gi
   cnpg-admin cluster config set pg-main --unset max_wal_size --dry-run
   cnpg-admin cluster config set pg-main --storage-size 50Gi --wal-storage-size 20Gi
-  cnpg-admin cluster config set pg-main --cpu-limit none   # remove the CPU limit`,
+  cnpg-admin cluster config set pg-main --cpu-limit none   # remove the CPU limit
+  cnpg-admin cluster config set pg-main --resources-update-strategy inPlace --cpu-request 4`,
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			req.Cluster = args[0]
@@ -185,6 +188,7 @@ Needs "patch" on clusters.postgresql.cnpg.io.`,
 	f.StringVar(&memLim, "memory-limit", "", "memory limit (none removes it)")
 	f.StringVar(&req.StorageSize, "storage-size", "", "grow the data volumes to this size, such as 50Gi")
 	f.StringVar(&req.WALStorageSize, "wal-storage-size", "", "grow the WAL volumes to this size")
+	f.StringVar(&req.ResourcesUpdateStrategy, "resources-update-strategy", "", "how CPU and memory changes reach the pods: recreate (rolling update) or inPlace (resize running pods; CNPG 1.31+, Kubernetes 1.33+)")
 	fl.register(cmd, "changing")
 	return cmd
 }
