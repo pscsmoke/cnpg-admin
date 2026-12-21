@@ -2,8 +2,12 @@ package web
 
 import (
 	"context"
+	"crypto/aes"
+	"crypto/cipher"
 	"crypto/rand"
+	"crypto/subtle"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -30,6 +34,11 @@ import (
 // whose random id is the cookie. /auth/logout ends it. Sessions live in
 // memory, so a restart signs everyone out and the server must run as one
 // replica.
+//
+// A sign-in in progress is kept in the browser, not on the server: its
+// state, nonce and PKCE verifier travel in an encrypted cookie. Anyone can
+// call /auth/login without signing in, so keeping them in memory would let
+// a flood of calls fill the table and lock everyone out.
 
 // TeamConfig turns on team mode.
 type TeamConfig struct {
@@ -66,7 +75,6 @@ type TeamConfig struct {
 const (
 	loginCookie   = "cnpg_admin_login"
 	loginTTL      = 10 * time.Minute
-	maxPending    = 10000
 	maxSessions   = 10000
 	callbackPath  = "/auth/callback"
 	defaultTTL    = 8 * time.Hour
@@ -74,11 +82,16 @@ const (
 	defaultGroups = "groups"
 )
 
+// maxNext bounds the post-login path kept in the sign-in cookie.
+const maxNext = 1024
+
+// loginAttempt is a sign-in in progress, sealed into the login cookie.
 type loginAttempt struct {
-	nonce    string
-	verifier string
-	next     string
-	expires  time.Time
+	State    string    `json:"s"`
+	Nonce    string    `json:"n"`
+	Verifier string    `json:"v"`
+	Next     string    `json:"x"`
+	Expires  time.Time `json:"e"`
 }
 
 type session struct {
@@ -95,9 +108,12 @@ type teamAuth struct {
 	now      func() time.Time
 	log      *log.Logger
 
+	// seal encrypts login cookies with a key made at startup, so only
+	// this process can write or read them.
+	seal cipher.AEAD
+
 	mu       sync.Mutex
-	pending  map[string]*loginAttempt // by state
-	sessions map[string]*session      // by cookie value
+	sessions map[string]*session // by cookie value
 }
 
 // newTeamAuth discovers the provider. It fails fast on a wrong issuer.
@@ -130,6 +146,18 @@ func newTeamAuth(ctx context.Context, cfg TeamConfig, now func() time.Time, logg
 	if err != nil {
 		return nil, fmt.Errorf("OIDC issuer %s: %w", cfg.Issuer, err)
 	}
+	key := make([]byte, 32)
+	if _, err := rand.Read(key); err != nil {
+		return nil, err
+	}
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return nil, err
+	}
+	seal, err := cipher.NewGCM(block)
+	if err != nil {
+		return nil, err
+	}
 	scopes := append([]string{oidc.ScopeOpenID}, slices.DeleteFunc(slices.Clone(cfg.Scopes), func(s string) bool { return s == oidc.ScopeOpenID })...)
 	return &teamAuth{
 		cfg: cfg,
@@ -145,7 +173,7 @@ func newTeamAuth(ctx context.Context, cfg TeamConfig, now func() time.Time, logg
 		secure:   ext.Scheme == "https",
 		now:      now,
 		log:      logger,
-		pending:  map[string]*loginAttempt{},
+		seal:     seal,
 		sessions: map[string]*session{},
 	}, nil
 }
@@ -203,6 +231,35 @@ func (t *teamAuth) serveAuth(w http.ResponseWriter, r *http.Request, g *guard) {
 	}
 }
 
+// sealAttempt encrypts a sign-in in progress for the login cookie.
+func (t *teamAuth) sealAttempt(a loginAttempt) (string, error) {
+	plain, err := json.Marshal(a)
+	if err != nil {
+		return "", err
+	}
+	nonce := make([]byte, t.seal.NonceSize())
+	if _, err := rand.Read(nonce); err != nil {
+		return "", err
+	}
+	return base64.RawURLEncoding.EncodeToString(t.seal.Seal(nonce, nonce, plain, []byte(loginCookie))), nil
+}
+
+// openAttempt reads a login cookie this process wrote; ok is false for
+// anything else, including one from before a restart.
+func (t *teamAuth) openAttempt(v string) (loginAttempt, bool) {
+	var a loginAttempt
+	raw, err := base64.RawURLEncoding.DecodeString(v)
+	if err != nil || len(raw) < t.seal.NonceSize() {
+		return a, false
+	}
+	n := t.seal.NonceSize()
+	plain, err := t.seal.Open(nil, raw[:n], raw[n:], []byte(loginCookie))
+	if err != nil || json.Unmarshal(plain, &a) != nil {
+		return a, false
+	}
+	return a, true
+}
+
 // safeNext keeps a post-login redirect on this server.
 func safeNext(next string) string {
 	if next == "" || !strings.HasPrefix(next, "/") || strings.HasPrefix(next, "//") || strings.HasPrefix(next, "/\\") || strings.HasPrefix(next, "/auth/") {
@@ -219,24 +276,19 @@ func (t *teamAuth) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	verifier := oauth2.GenerateVerifier()
-	now := t.now()
-	t.mu.Lock()
-	for k, p := range t.pending {
-		if now.After(p.expires) {
-			delete(t.pending, k)
-		}
+	next := safeNext(r.URL.Query().Get("next"))
+	if len(next) > maxNext {
+		next = "/"
 	}
-	if len(t.pending) >= maxPending {
-		t.mu.Unlock()
-		http.Error(w, "too many sign-ins in progress; try again in a few minutes", http.StatusServiceUnavailable)
+	sealed, err := t.sealAttempt(loginAttempt{State: state, Nonce: nonce, Verifier: verifier, Next: next, Expires: t.now().Add(loginTTL)})
+	if err != nil {
+		http.Error(w, "could not start sign-in", http.StatusInternalServerError)
 		return
 	}
-	t.pending[state] = &loginAttempt{nonce: nonce, verifier: verifier, next: safeNext(r.URL.Query().Get("next")), expires: now.Add(loginTTL)}
-	t.mu.Unlock()
 	// Lax, not Strict: the provider sends the browser back with a
 	// cross-site navigation, and this cookie must come with it. It binds
 	// the callback to the browser that started the sign-in.
-	http.SetCookie(w, &http.Cookie{Name: loginCookie, Value: state, Path: callbackPath, MaxAge: int(loginTTL.Seconds()), HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: t.secure})
+	http.SetCookie(w, &http.Cookie{Name: loginCookie, Value: sealed, Path: callbackPath, MaxAge: int(loginTTL.Seconds()), HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: t.secure})
 	http.Redirect(w, r, t.oauth.AuthCodeURL(state, oauth2.S256ChallengeOption(verifier), oidc.Nonce(nonce)), http.StatusFound)
 }
 
@@ -249,21 +301,22 @@ func (t *teamAuth) callback(w http.ResponseWriter, r *http.Request) {
 	}
 	state := q.Get("state")
 	c, err := r.Cookie(loginCookie)
-	if state == "" || err != nil || c.Value != state {
+	if state == "" || err != nil {
 		t.fail(w, http.StatusBadRequest, "This sign-in was not started in this browser, or it took too long.")
 		return
 	}
-	t.mu.Lock()
-	attempt, ok := t.pending[state]
-	delete(t.pending, state)
-	t.mu.Unlock()
-	if !ok || t.now().After(attempt.expires) {
+	attempt, ok := t.openAttempt(c.Value)
+	if !ok || subtle.ConstantTimeCompare([]byte(attempt.State), []byte(state)) != 1 {
+		t.fail(w, http.StatusBadRequest, "This sign-in was not started in this browser, or it took too long.")
+		return
+	}
+	if t.now().After(attempt.Expires) {
 		t.fail(w, http.StatusBadRequest, "This sign-in expired.")
 		return
 	}
 	ctx, cancel := context.WithTimeout(oidc.ClientContext(r.Context(), t.client), 30*time.Second)
 	defer cancel()
-	tok, err := t.oauth.Exchange(ctx, q.Get("code"), oauth2.VerifierOption(attempt.verifier))
+	tok, err := t.oauth.Exchange(ctx, q.Get("code"), oauth2.VerifierOption(attempt.Verifier))
 	if err != nil {
 		t.log.Printf("team sign-in: code exchange failed: %v", err)
 		t.fail(w, http.StatusBadGateway, "Could not complete the sign-in with the identity provider.")
@@ -280,7 +333,7 @@ func (t *teamAuth) callback(w http.ResponseWriter, r *http.Request) {
 		t.fail(w, http.StatusUnauthorized, "The identity provider's ID token was not valid.")
 		return
 	}
-	if idt.Nonce != attempt.nonce {
+	if idt.Nonce != attempt.Nonce {
 		t.fail(w, http.StatusUnauthorized, "The ID token does not belong to this sign-in.")
 		return
 	}
@@ -316,7 +369,7 @@ func (t *teamAuth) callback(w http.ResponseWriter, r *http.Request) {
 	t.mu.Unlock()
 	t.log.Printf("team sign-in: %s", id.impersonation())
 	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: sid, Path: "/", MaxAge: int(t.cfg.SessionTTL.Seconds()), HttpOnly: true, SameSite: http.SameSiteStrictMode, Secure: t.secure})
-	http.Redirect(w, r, attempt.next, http.StatusSeeOther)
+	http.Redirect(w, r, attempt.Next, http.StatusSeeOther)
 }
 
 // mapClaims turns ID token claims into the identity to impersonate, the

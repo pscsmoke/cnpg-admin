@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/pscsmoke/cnpg-admin/internal/core/access"
 	"github.com/pscsmoke/cnpg-admin/internal/core/kube"
 	"github.com/pscsmoke/cnpg-admin/internal/core/metrics"
 )
@@ -18,18 +19,45 @@ import (
 // reuses recent readings, so in team mode it must never serve someone else.
 type collectors struct {
 	mu  sync.Mutex
-	set map[string]*metrics.Collector
+	set map[string]*collectorEntry
+	// access caches metricsAllowed answers, by context, person and namespace.
+	access map[string]accessAnswer
 }
+
+type collectorEntry struct {
+	col  *metrics.Collector
+	used time.Time
+}
+
+// collectorIdle is how long an unused collector and its history are kept.
+// The history itself covers an hour, so after that nothing is lost, and a
+// person who signed out or left stops costing memory.
+const collectorIdle = time.Hour
+
+// metricsAccessTTL is how long an answer about a person's access to a
+// namespace's metrics is reused, so a polling page does not ask the API
+// server on every read.
+const metricsAccessTTL = time.Minute
 
 func (s *Server) collector(r *http.Request, c *kube.Clients) (*metrics.Collector, error) {
 	key := c.Context + "\x00" + owner(r)
 	s.metrics.mu.Lock()
 	defer s.metrics.mu.Unlock()
 	if s.metrics.set == nil {
-		s.metrics.set = map[string]*metrics.Collector{}
+		s.metrics.set = map[string]*collectorEntry{}
 	}
-	col, ok := s.metrics.set[key]
-	if !ok {
+	now := s.cfg.Now()
+	for k, e := range s.metrics.set {
+		if now.Sub(e.used) > collectorIdle {
+			delete(s.metrics.set, k)
+		}
+	}
+	if e, ok := s.metrics.set[key]; ok {
+		e.used = now
+		return e.col, nil
+	}
+	var col *metrics.Collector
+	{
 		var src metrics.Source = metrics.ProxySource{Kubernetes: c.Kubernetes}
 		if s.cfg.MetricsSource != nil {
 			var err error
@@ -38,9 +66,49 @@ func (s *Server) collector(r *http.Request, c *kube.Clients) (*metrics.Collector
 			}
 		}
 		col = &metrics.Collector{Source: src, Client: c.Client, Store: &metrics.Store{}}
-		s.metrics.set[key] = col
+		s.metrics.set[key] = &collectorEntry{col: col, used: now}
 	}
 	return col, nil
+}
+
+// metricsAllowed checks, in team mode, that the person may read metrics in
+// a namespace when they come from a query backend. The live exporter is
+// read through the API server as the person, so Kubernetes already decides.
+// A backend is read with the server's own credentials, so the server asks
+// the same question itself: may this person "get" pods/proxy there?
+func (s *Server) metricsAllowed(ctx context.Context, r *http.Request, c *kube.Clients, col *metrics.Collector, namespace string) error {
+	if !s.team || col.Info().Kind == "exporter" {
+		return nil
+	}
+	key := c.Context + "\x00" + owner(r) + "\x00" + namespace
+	now := s.cfg.Now()
+	s.metrics.mu.Lock()
+	if s.metrics.access == nil {
+		s.metrics.access = map[string]accessAnswer{}
+	}
+	for k, a := range s.metrics.access {
+		if now.Sub(a.at) > metricsAccessTTL {
+			delete(s.metrics.access, k)
+		}
+	}
+	a, ok := s.metrics.access[key]
+	s.metrics.mu.Unlock()
+	if !ok {
+		res := access.Review(ctx, c.Client, []access.Check{{Key: "metrics", Verb: "get", Resource: "pods/proxy", Namespace: namespace}})
+		a = accessAnswer{allowed: res["metrics"].Allowed, at: now}
+		s.metrics.mu.Lock()
+		s.metrics.access[key] = a
+		s.metrics.mu.Unlock()
+	}
+	if !a.allowed {
+		return metrics.ErrDenied
+	}
+	return nil
+}
+
+type accessAnswer struct {
+	allowed bool
+	at      time.Time
 }
 
 // rangeTimeout bounds a request that reads history from a backend.
@@ -103,6 +171,10 @@ func (s *Server) clusterMetrics(w http.ResponseWriter, r *http.Request) {
 	col, err := s.collector(r, c)
 	if err != nil {
 		writeErr(w, err, http.StatusBadGateway)
+		return
+	}
+	if err := s.metricsAllowed(ctx, r, c, col, ns); err != nil {
+		metricsErr(w, err)
 		return
 	}
 	now := s.cfg.Now()
@@ -190,7 +262,11 @@ func (s *Server) fleetMetrics(w http.ResponseWriter, r *http.Request) {
 			sem <- struct{}{}
 			defer func() { <-sem }()
 			fm := fleetMetric{}
-			snap, err := col.Collect(ctx, ns, name, now)
+			var snap *metrics.Snapshot
+			err := s.metricsAllowed(ctx, r, c, col, ns)
+			if err == nil {
+				snap, err = col.Collect(ctx, ns, name, now)
+			}
 			if err != nil {
 				fm.Level, fm.Error = metrics.Unknown, err.Error()
 				if errors.Is(err, metrics.ErrDenied) {
