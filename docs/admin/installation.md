@@ -33,6 +33,16 @@ go install github.com/pscsmoke/cnpg-admin/cmd/cnpg-admin@latest
 cnpg-admin version
 ```
 
+Or download a binary from a [release](https://github.com/pscsmoke/cnpg-admin/releases)
+(Linux, macOS and Windows, amd64 and arm64) and check it. With the GitHub
+CLI:
+
+```sh
+gh release download v0.1.0 -R pscsmoke/cnpg-admin -p '*-linux-amd64' -p SHA256SUMS
+sha256sum --check --ignore-missing SHA256SUMS
+install -m 755 cnpg-admin-v0.1.0-linux-amd64 ~/.local/bin/cnpg-admin
+```
+
 The web frontend is embedded in the binary, so this one file gives you the
 CLI, the TUI and the web dashboard.
 
