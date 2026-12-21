@@ -36,7 +36,7 @@ type Installed struct {
 	OTel *otel.Settings `json:"otel,omitempty"`
 	// Clusters are the PostgreSQL clusters it manages, as far as they can
 	// be listed.
-	Clusters Impact `json:"clusters"`
+	Clusters Impact   `json:"clusters"`
 	Notes    []string `json:"notes,omitempty"`
 }
 
@@ -154,12 +154,12 @@ func impact(items []cnpgv1.Cluster, config map[string]string) Impact {
 // Upgrade says what applying a manifest of version To does.
 type Upgrade struct {
 	// Kind is install, upgrade, reapply or downgrade.
-	Kind     string   `json:"kind"`
-	From     string   `json:"from,omitempty"`
-	To       string   `json:"to"`
+	Kind     string         `json:"kind"`
+	From     string         `json:"from,omitempty"`
+	To       string         `json:"to"`
 	Status   support.Status `json:"status"`
-	Notes    []string `json:"notes,omitempty"`
-	Warnings []string `json:"warnings,omitempty"`
+	Notes    []string       `json:"notes,omitempty"`
+	Warnings []string       `json:"warnings,omitempty"`
 	// ReleaseNotes link every minor line crossed.
 	ReleaseNotes []string `json:"releaseNotes,omitempty"`
 	// Apply is the command to run.
