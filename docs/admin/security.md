@@ -12,8 +12,14 @@
 - **No privileges of its own.** cnpg-admin acts with the caller's Kubernetes
   identity (kubeconfig) or, in team mode, impersonates the signed-in person.
   It cannot do anything the person could not do with `kubectl`.
-- **No database credentials.** It never connects to PostgreSQL; all changes
-  are CNPG resources the operator applies.
+- **No write access to databases.** All changes are CNPG resources the
+  operator applies. Inspection runs fixed `SELECT`s with psql through
+  `pods/exec` in a read-only session. The query console logs in as
+  `cnpgadmin_readonly` (member of `pg_read_all_data` and `pg_read_all_stats`
+  only), in a read-only transaction that is rolled back, one statement at a
+  time, through `pods/portforward`; every statement is audited with its SQL.
+  Users who may `get` Secret `CLUSTER-cnpg-admin-readonly` can read every
+  table, so grant it as you would read access to the data.
 - **Nothing installed in clusters.** No agent, no CRDs, no webhooks.
 - **Checked, explicit changes.** Every change is dry-run by the API server
   and admission webhooks, shown, confirmed (typed names for risky ones) and

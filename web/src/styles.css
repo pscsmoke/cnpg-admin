@@ -311,3 +311,8 @@ ul.notes { list-style: disc; margin: 8px 0 12px; padding-left: 20px; display: gr
 .quorum-verdict.ok { background: var(--ok-bg); color: var(--ok); }
 .quorum-verdict.bad { background: var(--bad-bg); color: var(--bad); }
 .quorum-verdict strong { font-size: 18px; }
+
+/* Query console */
+textarea.sql { width: 100%; min-height: 120px; font-size: 13px; resize: vertical; }
+.result-scroll { overflow: auto; max-height: 480px; border: 1px solid var(--border); border-radius: 8px; }
+.result-table td { white-space: pre; max-width: 480px; overflow: hidden; text-overflow: ellipsis; }

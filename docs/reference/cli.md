@@ -70,10 +70,15 @@ Every `cnpg-admin` command, with its flags, as `cnpg-admin <command> --help` pri
   - [`cnpg-admin cluster wake`](#cnpg-admin-cluster-wake) Bring a hibernated cluster back up
 - [`cnpg-admin context`](#cnpg-admin-context) Work with kubeconfig contexts
   - [`cnpg-admin context list`](#cnpg-admin-context-list) List kubeconfig contexts
-- [`cnpg-admin database`](#cnpg-admin-database) Manage PostgreSQL databases through CNPG Database resources
+- [`cnpg-admin database`](#cnpg-admin-database) Manage PostgreSQL databases through CNPG Database resources, and inspect them
+  - [`cnpg-admin database console-setup`](#cnpg-admin-database-console-setup) Declare the read-only role the query console logs in as
   - [`cnpg-admin database create`](#cnpg-admin-database-create) Create a database by declaring a Database resource
+  - [`cnpg-admin database drift`](#cnpg-admin-database-drift) Compare Database and role resources with PostgreSQL; exit 3 on drift
   - [`cnpg-admin database drop`](#cnpg-admin-database-drop) Drop a database, or stop managing it with --keep-data
+  - [`cnpg-admin database inspect`](#cnpg-admin-database-inspect) List every database in PostgreSQL with size, connections and drift
   - [`cnpg-admin database list`](#cnpg-admin-database-list) List databases declared as Database resources
+  - [`cnpg-admin database query`](#cnpg-admin-database-query) Run one read-only SQL statement (the query console)
+  - [`cnpg-admin database show`](#cnpg-admin-database-show) Show one database: size, connections, extensions, largest tables, drift
 - [`cnpg-admin fdw`](#cnpg-admin-fdw) Manage foreign data wrappers declared on CNPG Database resources
   - [`cnpg-admin fdw list`](#cnpg-admin-fdw-list) List foreign data wrappers and foreign servers
   - [`cnpg-admin fdw remove`](#cnpg-admin-fdw-remove) Drop a foreign data wrapper (sets it absent on the Database)
@@ -2288,7 +2293,11 @@ Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
 
 Manage PostgreSQL databases declaratively, through CloudNativePG Database
 resources. cnpg-admin writes the resources; the operator creates, changes and
-drops the databases. It never connects to PostgreSQL itself.
+drops the databases. cnpg-admin never writes to PostgreSQL itself.
+
+inspect, show, drift and query read PostgreSQL directly, read-only: they list
+databases no resource declares, show sizes and connections, compare the
+resources with what PostgreSQL has, and run read-only SQL.
 
 Aliases: `databases`, `db`
 
@@ -2296,9 +2305,46 @@ Also takes the [global flags](#cnpg-admin).
 
 Subcommands:
 
+- [`cnpg-admin database console-setup`](#cnpg-admin-database-console-setup) Declare the read-only role the query console logs in as
 - [`cnpg-admin database create`](#cnpg-admin-database-create) Create a database by declaring a Database resource
+- [`cnpg-admin database drift`](#cnpg-admin-database-drift) Compare Database and role resources with PostgreSQL; exit 3 on drift
 - [`cnpg-admin database drop`](#cnpg-admin-database-drop) Drop a database, or stop managing it with --keep-data
+- [`cnpg-admin database inspect`](#cnpg-admin-database-inspect) List every database in PostgreSQL with size, connections and drift
 - [`cnpg-admin database list`](#cnpg-admin-database-list) List databases declared as Database resources
+- [`cnpg-admin database query`](#cnpg-admin-database-query) Run one read-only SQL statement (the query console)
+- [`cnpg-admin database show`](#cnpg-admin-database-show) Show one database: size, connections, extensions, largest tables, drift
+
+<a id="cnpg-admin-database-console-setup"></a>
+
+## cnpg-admin database console-setup
+
+Declare cnpgadmin_readonly on a cluster, the role "database query" and the
+web Console log in as: a login role in the Cluster's spec.managed.roles that
+is a member of pg_read_all_data and pg_read_all_stats and nothing else, with
+a generated password in Secret CLUSTER-cnpg-admin-readonly. The operator
+creates the role. This is a change to the Cluster and is checked by the API
+server first.
+
+```
+cnpg-admin database console-setup --cluster CLUSTER [flags]
+```
+
+Examples:
+
+```sh
+  cnpg-admin database console-setup --cluster pg-main -n db
+```
+
+Flags:
+
+```
+  -c, --cluster string         CNPG cluster (required)
+      --dry-run[=true|false]   check the change with the API server and print it without setting up anything
+  -n, --namespace string       namespace of the cluster (default: the context's namespace)
+  -y, --yes[=true|false]       skip the confirmation question
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
 
 <a id="cnpg-admin-database-create"></a>
 
@@ -2346,6 +2392,43 @@ Flags:
 
 Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
 
+<a id="cnpg-admin-database-drift"></a>
+
+## cnpg-admin database drift
+
+Compare what the Database, DatabaseRole and Cluster (spec.managed.roles)
+resources declare with what PostgreSQL has: databases, their owner, limits
+and locale, their extensions and schemas, and roles with their attributes and
+memberships. Exits with status 3 when anything differs, for CI and cron.
+
+It reads PostgreSQL directly but never changes it: a fixed set of SELECT
+queries runs with psql inside an instance pod (as "kubectl cnpg psql" does),
+in a session opened read-only with a statement timeout. It needs "create" on
+pods/exec in the cluster's namespace; Kubernetes RBAC decides who may.
+
+```
+cnpg-admin database drift --cluster CLUSTER [flags]
+```
+
+Examples:
+
+```sh
+  cnpg-admin database drift --cluster pg-main -n db
+  cnpg-admin database drift -c pg-main -o json
+```
+
+Flags:
+
+```
+  -c, --cluster string              CNPG cluster to read (required)
+      --instance string             instance pod to read databases and roles from (default: the primary)
+  -n, --namespace string            namespace of the cluster (default: the context's namespace)
+      --roles[=true|false]          also compare roles (--roles=false for databases only) (default true)
+      --skip-objects[=true|false]   do not read extensions and schemas inside databases (one exec per database with a Database resource that declares some)
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
 <a id="cnpg-admin-database-drop"></a>
 
 ## cnpg-admin database drop
@@ -2384,6 +2467,46 @@ Flags:
 
 Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
 
+<a id="cnpg-admin-database-inspect"></a>
+
+## cnpg-admin database inspect
+
+List every database that exists in a cluster's PostgreSQL, including ones no
+Database resource declares, with its size, connections (counted on every
+instance) and transaction ID age, and where it differs from what the
+Database, DatabaseRole and Cluster resources declare.
+
+It reads PostgreSQL directly but never changes it: a fixed set of SELECT
+queries runs with psql inside an instance pod (as "kubectl cnpg psql" does),
+in a session opened read-only with a statement timeout. It needs "create" on
+pods/exec in the cluster's namespace; Kubernetes RBAC decides who may.
+
+```
+cnpg-admin database inspect --cluster CLUSTER [flags]
+```
+
+Aliases: `live`
+
+Examples:
+
+```sh
+  cnpg-admin database inspect --cluster pg-main -n db
+  cnpg-admin database inspect -c pg-main --unmanaged
+  cnpg-admin database inspect -c pg-main -o json | jq '.databases[] | select(.managedBy == "")'
+```
+
+Flags:
+
+```
+  -c, --cluster string              CNPG cluster to read (required)
+      --instance string             instance pod to read databases and roles from (default: the primary)
+  -n, --namespace string            namespace of the cluster (default: the context's namespace)
+      --skip-objects[=true|false]   do not read extensions and schemas inside databases (one exec per database with a Database resource that declares some)
+      --unmanaged[=true|false]      only databases no resource, bootstrap or PostgreSQL itself declares
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
 <a id="cnpg-admin-database-list"></a>
 
 ## cnpg-admin database list
@@ -2402,6 +2525,89 @@ Flags:
   -A, --all-namespaces[=true|false]   list in every namespace
   -c, --cluster string                only this cluster's databases
   -n, --namespace string              namespace (default: the context's namespace)
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
+<a id="cnpg-admin-database-query"></a>
+
+## cnpg-admin database query
+
+Run one SQL statement against a database and print the rows. The console
+only reads:
+
+  - it logs in as cnpgadmin_readonly, a role that is not a superuser
+    and only has pg_read_all_data and pg_read_all_stats;
+  - the session is read-only and the statement runs in BEGIN READ ONLY,
+    then the transaction is rolled back;
+  - exactly one statement is accepted;
+  - it runs on a replica when the cluster has one.
+
+Set the role up once per cluster with "cnpg-admin database console-setup".
+The connection goes through the API server's pods/portforward and the
+password comes from the role's Secret, so it needs "create" on
+pods/portforward and "get" on that Secret. Every statement is written to the
+audit log, with the SQL.
+
+```
+cnpg-admin database query [SQL] --cluster CLUSTER --db DATABASE [flags]
+```
+
+Examples:
+
+```sh
+  cnpg-admin database query -c pg-main --db orders "SELECT status, count(*) FROM orders GROUP BY 1"
+  cnpg-admin database query -c pg-main --db orders -f report.sql -o json
+  echo "SELECT now()" | cnpg-admin database query -c pg-main --db app -f -
+```
+
+Flags:
+
+```
+  -c, --cluster string     CNPG cluster (required)
+  -d, --db string          database to query (required)
+  -f, --file string        read the statement from a file, or - for stdin
+      --instance string    instance pod to run on (default: a replica, else the primary)
+      --max-rows int       stop after this many rows (at most 5000) (default 200)
+  -n, --namespace string   namespace of the cluster (default: the context's namespace)
+      --timeout duration   statement timeout (at most 5m0s) (default 30s)
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
+<a id="cnpg-admin-database-show"></a>
+
+## cnpg-admin database show
+
+Show one database as PostgreSQL has it: size, owner, locale, limits,
+transaction ID age, who is connected on each instance, its extensions and
+schemas, its ten largest tables, cache hit ratio, and any drift from its
+Database resource. Works for databases without a resource too.
+
+It reads PostgreSQL directly but never changes it: a fixed set of SELECT
+queries runs with psql inside an instance pod (as "kubectl cnpg psql" does),
+in a session opened read-only with a statement timeout. It needs "create" on
+pods/exec in the cluster's namespace; Kubernetes RBAC decides who may.
+
+```
+cnpg-admin database show NAME --cluster CLUSTER [flags]
+```
+
+Aliases: `describe`
+
+Examples:
+
+```sh
+  cnpg-admin database show orders --cluster pg-main -n db
+```
+
+Flags:
+
+```
+  -c, --cluster string              CNPG cluster to read (required)
+      --instance string             instance pod to read databases and roles from (default: the primary)
+  -n, --namespace string            namespace of the cluster (default: the context's namespace)
+      --skip-objects[=true|false]   do not read extensions and schemas inside databases (one exec per database with a Database resource that declares some)
 ```
 
 Also takes the flags of its parent commands and the [global flags](#cnpg-admin).

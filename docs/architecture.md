@@ -2,7 +2,9 @@
 
 cnpg-admin is one Go binary with three interfaces (CLI, TUI and web
 dashboard) on one shared core. It talks only to the Kubernetes API server:
-it never connects to PostgreSQL, and it installs nothing in your clusters.
+it never writes to PostgreSQL, and it installs nothing in your clusters.
+Read-only inspection runs psql through `pods/exec`, and the read-only query
+console connects through `pods/portforward`.
 Every change is a CloudNativePG (CNPG) or Kubernetes resource that the CNPG
 operator then acts on.
 
@@ -312,7 +314,7 @@ source, not executed.
 | Decision | Why |
 | -------- | --- |
 | Go, one binary | Same language as Kubernetes and CNPG; CNPG's API types come from `github.com/cloudnative-pg/api`; easy to ship. |
-| CRDs only, no SQL connection | No database credentials to hold, works through RBAC and the API server, matches CNPG's declarative model. |
+| CRDs only for changes; SQL only to read | No database credentials for changes, works through RBAC and the API server, matches CNPG's declarative model. Inspection and drift read PostgreSQL through `pods/exec`; the console uses a read-only role through `pods/portforward`. |
 | Kubernetes RBAC as the permission model | Teams already manage it; the API server audit log names the real person; no second policy to keep in sync. |
 | Server-side dry run for every change | CNPG's webhooks validate the change before anyone confirms it. |
 | Local hash-chained audit file plus Events | Works with no extra infrastructure; Events give a shared team view that RBAC protects; the file is the lasting record. |

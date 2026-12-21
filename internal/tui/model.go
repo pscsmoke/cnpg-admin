@@ -158,7 +158,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 
-	case opsDetailMsg, opsPlanMsg, opsAppliedMsg, logsMsg, logsTickMsg, credsMsg, poolersMsg, certsMsg, logicalMsg, versionsMsg, qaSettingsMsg, qaLogsMsg, configMsg, reportMsg:
+	case opsDetailMsg, opsPlanMsg, opsAppliedMsg, logsMsg, logsTickMsg, credsMsg, inspectMsg, poolersMsg, certsMsg, logicalMsg, versionsMsg, qaSettingsMsg, qaLogsMsg, configMsg, reportMsg:
 		if m.os.active {
 			return m.updateOperate(msg)
 		}
