@@ -4,6 +4,8 @@ CACHE             := $(CURDIR)/.cache
 CNPG_MANIFEST     := $(CACHE)/cnpg-$(CNPG_VERSION).yaml
 PROMOP_VERSION    ?= 0.95.2
 PROMOP_CRDS       := $(CACHE)/prometheus-operator-$(PROMOP_VERSION)
+BARMAN_VERSION    ?= 0.16.0
+BARMAN_CRD        := $(CACHE)/barman-cloud-$(BARMAN_VERSION)-objectstores.yaml
 VERSION           ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS           := -X github.com/pscsmoke/cnpg-admin/internal/cli.Version=$(VERSION)
 
@@ -29,9 +31,14 @@ envtest:
 	mkdir -p $(CACHE)
 	go run sigs.k8s.io/controller-runtime/tools/setup-envtest@latest use $(ENVTEST_K8S) --bin-dir $(CACHE)/envtest -p path > $(CACHE)/envtest-path
 
+# The Barman Cloud plugin's ObjectStore CRD, for backup targets.
+$(BARMAN_CRD):
+	mkdir -p $(CACHE)
+	curl -sSLf -o $@ https://raw.githubusercontent.com/cloudnative-pg/plugin-barman-cloud/v$(BARMAN_VERSION)/config/crd/bases/barmancloud.cnpg.io_objectstores.yaml
+
 # Runs the CLI against a real API server (envtest) with the CNPG CRDs installed.
-test-integration: envtest $(CNPG_MANIFEST) $(PROMOP_CRDS)/podmonitors.yaml $(PROMOP_CRDS)/prometheuses.yaml
-	KUBEBUILDER_ASSETS="$$(cat $(CACHE)/envtest-path)" CNPG_CRDS=$(CNPG_MANIFEST) PROMOP_CRDS=$(PROMOP_CRDS) \
+test-integration: envtest $(CNPG_MANIFEST) $(PROMOP_CRDS)/podmonitors.yaml $(PROMOP_CRDS)/prometheuses.yaml $(BARMAN_CRD)
+	KUBEBUILDER_ASSETS="$$(cat $(CACHE)/envtest-path)" CNPG_CRDS=$(CNPG_MANIFEST) PROMOP_CRDS=$(PROMOP_CRDS) BARMAN_CRD=$(BARMAN_CRD) \
 		go test -tags integration -count=1 ./test/integration/...
 
 lint:

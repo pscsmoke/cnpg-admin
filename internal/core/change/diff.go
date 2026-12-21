@@ -20,6 +20,10 @@ const (
 	Rolling Effect = "rolling update"
 	// Resize: volumes grow online; nothing restarts.
 	Resize Effect = "volume resize"
+	// InPlace: CPU and memory change on the running pods
+	// (resourcesUpdateStrategy inPlace); a pod is recreated only when its
+	// node cannot resize it.
+	InPlace Effect = "in-place resize"
 	// None: stored only, such as a field the operator reads later.
 	None Effect = ""
 )

@@ -1,5 +1,6 @@
 # Backups and restore
 
+- [Backup targets](#backup-targets)
 - [Back up now](#back-up-now)
 - [Scheduled backups](#scheduled-backups)
 - [Backup health](#backup-health)
@@ -13,6 +14,44 @@ removed in CNPG 1.32). It never copies data itself; it creates `Backup`,
 `ScheduledBackup` and `Cluster` resources and the operator does the work.
 
 ![Backups tab](../images/web/cluster-backups.png)
+
+## Backup targets
+
+A backup target is an `ObjectStore` of the Barman Cloud plugin
+(`barmancloud.cnpg.io`), in the same namespace as its clusters. cnpg-admin
+creates, edits and deletes them, and attaches clusters to them.
+
+```sh
+ACCESS_KEY_ID=... ACCESS_SECRET_KEY=... cnpg-admin backup target create s3-main \
+    --destination s3://acme-pg-backups/prod --credentials-from-env --retention 30d --wal-compression zstd -n db
+cnpg-admin backup target create minio --destination s3://pg/backups --endpoint https://minio.minio:9000 \
+    --endpoint-ca minio-ca --secret minio-creds -n db
+cnpg-admin backup target create eks --destination s3://acme-pg/prod --auth iam -n db          # IRSA / Pod Identity
+cnpg-admin backup target create aks --destination https://acme.blob.core.windows.net/pg/prod --auth azure-ad -n db
+cnpg-admin backup target create gke --destination gs://acme-pg/prod --auth gke -n db
+cnpg-admin backup target list -A                       # stores, their clusters, and clusters still on in-core
+cnpg-admin backup target attach pg-main --store s3-main -n db
+cnpg-admin backup target edit s3-main --credentials-from-env -n db    # rotate keys
+cnpg-admin backup target migrate pg-legacy -n db       # in-core barmanObjectStore -> plugin, same bucket
+cnpg-admin backup target detach pg-main -n db
+cnpg-admin backup target delete s3-main -n db          # the bucket's files stay
+```
+
+- **Credentials** come from an existing Secret, or are written to a new one
+  from the environment or files (`--credential-file
+  gcsCredentials=key.json`). They are never taken from flags, and never
+  shown or logged: plans print `(hidden)` instead.
+- **Attach** makes the plugin the cluster's WAL archiver. The operator adds a
+  sidecar, so the pods roll.
+- **Migrate**: in-core Barman Cloud is removed in CNPG 1.32. `migrate` copies
+  its configuration and retention into an ObjectStore, switches the cluster
+  over with the same server name and moves its schedules to the plugin.
+- **Delete** is refused while a cluster archives to the store or restores
+  from it.
+
+In the TUI press `O`, `B`, then `a` (attach), `A` (stop archiving) or `m`
+(migrate). The web dashboard's **Backups** tab has a **Backup target** card
+that also creates and edits targets.
 
 ## Back up now
 

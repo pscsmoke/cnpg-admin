@@ -119,6 +119,10 @@ rules:
   - apiGroups: ["postgresql.cnpg.io"]
     resources: ["databases", "databaseroles"]
     verbs: ["create", "patch", "delete"]
+  # Backup targets (credentials Secrets are covered by the secrets rules below).
+  - apiGroups: ["barmancloud.cnpg.io"]
+    resources: ["objectstores"]
+    verbs: ["create", "patch", "delete"]
   # Logical replication (a subscription from a new source also patches the
   # subscriber Cluster, which the operator rules allow). FDWs and foreign
   # servers patch databases, above.

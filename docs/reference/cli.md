@@ -23,6 +23,15 @@ Every `cnpg-admin` command, with its flags, as `cnpg-admin <command> --help` pri
     - [`cnpg-admin backup schedule list`](#cnpg-admin-backup-schedule-list) List backup schedules with their last and next run
     - [`cnpg-admin backup schedule resume`](#cnpg-admin-backup-schedule-resume) Resume a suspended backup schedule
     - [`cnpg-admin backup schedule suspend`](#cnpg-admin-backup-schedule-suspend) Pause a backup schedule without deleting it
+  - [`cnpg-admin backup target`](#cnpg-admin-backup-target) Set up where backups go: Barman Cloud plugin ObjectStores
+    - [`cnpg-admin backup target attach`](#cnpg-admin-backup-target-attach) Archive a cluster's WAL and base backups to an ObjectStore
+    - [`cnpg-admin backup target create`](#cnpg-admin-backup-target-create) Create an ObjectStore (and its credentials Secret)
+    - [`cnpg-admin backup target delete`](#cnpg-admin-backup-target-delete) Delete an ObjectStore no cluster uses (the bucket's files stay)
+    - [`cnpg-admin backup target detach`](#cnpg-admin-backup-target-detach) Stop archiving a cluster to its ObjectStore
+    - [`cnpg-admin backup target edit`](#cnpg-admin-backup-target-edit) Change an ObjectStore's destination, credentials, compression or encryption
+    - [`cnpg-admin backup target list`](#cnpg-admin-backup-target-list) List ObjectStores, the clusters that use them, and clusters still on in-core Barman Cloud
+    - [`cnpg-admin backup target migrate`](#cnpg-admin-backup-target-migrate) Move a cluster from in-core Barman Cloud to the Barman Cloud plugin
+    - [`cnpg-admin backup target show`](#cnpg-admin-backup-target-show) Show one ObjectStore: destination, credentials, compression, clusters and recovery windows
 - [`cnpg-admin capabilities`](#cnpg-admin-capabilities) Show which CNPG resources and plugins each context serves
 - [`cnpg-admin client-cert`](#cnpg-admin-client-cert) Manage TLS client certificates for passwordless login (list, issue, renew, revoke, auto, get)
   - [`cnpg-admin client-cert auto`](#cnpg-admin-client-cert-auto) Have the operator issue and renew a role's certificate (DatabaseRole, CNPG 1.30+)
@@ -52,6 +61,7 @@ Every `cnpg-admin` command, with its flags, as `cnpg-admin <command> --help` pri
     - [`cnpg-admin cluster query-audit off`](#cnpg-admin-cluster-query-audit-off) Turn statement auditing off (removes every pgaudit parameter)
     - [`cnpg-admin cluster query-audit set`](#cnpg-admin-cluster-query-audit-set) Turn on statement auditing, or change what it audits
     - [`cnpg-admin cluster query-audit show`](#cnpg-admin-cluster-query-audit-show) Show a cluster's statement audit settings
+  - [`cnpg-admin cluster reload`](#cnpg-admin-cluster-reload) Have the operator reconcile the cluster and reload its configuration
   - [`cnpg-admin cluster replica`](#cnpg-admin-cluster-replica) Promote or demote replica clusters (disaster recovery, region moves)
     - [`cnpg-admin cluster replica demote`](#cnpg-admin-cluster-replica-demote) Demote the primary cluster to a replica of another cluster
     - [`cnpg-admin cluster replica promote`](#cnpg-admin-cluster-replica-promote) Promote a replica cluster to the primary cluster
@@ -75,9 +85,12 @@ Every `cnpg-admin` command, with its flags, as `cnpg-admin <command> --help` pri
   - [`cnpg-admin database create`](#cnpg-admin-database-create) Create a database by declaring a Database resource
   - [`cnpg-admin database drift`](#cnpg-admin-database-drift) Compare Database and role resources with PostgreSQL; exit 3 on drift
   - [`cnpg-admin database drop`](#cnpg-admin-database-drop) Drop a database, or stop managing it with --keep-data
+  - [`cnpg-admin database grant`](#cnpg-admin-database-grant) Grant database or schema privileges to roles (CNPG 1.31+)
+  - [`cnpg-admin database grants`](#cnpg-admin-database-grants) List the privileges a Database resource grants and revokes
   - [`cnpg-admin database inspect`](#cnpg-admin-database-inspect) List every database in PostgreSQL with size, connections and drift
   - [`cnpg-admin database list`](#cnpg-admin-database-list) List databases declared as Database resources
   - [`cnpg-admin database query`](#cnpg-admin-database-query) Run one read-only SQL statement (the query console)
+  - [`cnpg-admin database revoke`](#cnpg-admin-database-revoke) Revoke database or schema privileges from roles (CNPG 1.31+)
   - [`cnpg-admin database show`](#cnpg-admin-database-show) Show one database: size, connections, extensions, largest tables, drift
 - [`cnpg-admin fdw`](#cnpg-admin-fdw) Manage foreign data wrappers declared on CNPG Database resources
   - [`cnpg-admin fdw list`](#cnpg-admin-fdw-list) List foreign data wrappers and foreign servers
@@ -291,6 +304,7 @@ Subcommands:
 - [`cnpg-admin backup list`](#cnpg-admin-backup-list) List Backup resources, newest first, to pick one to restore
 - [`cnpg-admin backup retention`](#cnpg-admin-backup-retention) Set or remove how long object store backups are kept
 - [`cnpg-admin backup schedule`](#cnpg-admin-backup-schedule) Manage ScheduledBackup resources (list, create, edit, suspend, resume, delete)
+- [`cnpg-admin backup target`](#cnpg-admin-backup-target) Set up where backups go: Barman Cloud plugin ObjectStores
 
 <a id="cnpg-admin-backup-create"></a>
 
@@ -675,6 +689,297 @@ Flags:
 
 Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
 
+<a id="cnpg-admin-backup-target"></a>
+
+## cnpg-admin backup target
+
+A backup target is a Barman Cloud plugin ObjectStore: a bucket or container
+in S3 (or an S3-compatible store such as MinIO), Azure Blob Storage or Google
+Cloud Storage, with the credentials to reach it. Clusters archive WAL and
+take base backups to it once it is attached.
+
+In-core Barman Cloud (spec.backup.barmanObjectStore) is removed in CNPG 1.32;
+"target migrate" moves a cluster to the plugin with the same bucket.
+
+Every change is checked by the API server first (dry run). Credentials are
+read from the environment or files, never from flags, and never shown.
+
+Aliases: `targets`, `objectstore`, `objectstores`, `store`
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
+Subcommands:
+
+- [`cnpg-admin backup target attach`](#cnpg-admin-backup-target-attach) Archive a cluster's WAL and base backups to an ObjectStore
+- [`cnpg-admin backup target create`](#cnpg-admin-backup-target-create) Create an ObjectStore (and its credentials Secret)
+- [`cnpg-admin backup target delete`](#cnpg-admin-backup-target-delete) Delete an ObjectStore no cluster uses (the bucket's files stay)
+- [`cnpg-admin backup target detach`](#cnpg-admin-backup-target-detach) Stop archiving a cluster to its ObjectStore
+- [`cnpg-admin backup target edit`](#cnpg-admin-backup-target-edit) Change an ObjectStore's destination, credentials, compression or encryption
+- [`cnpg-admin backup target list`](#cnpg-admin-backup-target-list) List ObjectStores, the clusters that use them, and clusters still on in-core Barman Cloud
+- [`cnpg-admin backup target migrate`](#cnpg-admin-backup-target-migrate) Move a cluster from in-core Barman Cloud to the Barman Cloud plugin
+- [`cnpg-admin backup target show`](#cnpg-admin-backup-target-show) Show one ObjectStore: destination, credentials, compression, clusters and recovery windows
+
+<a id="cnpg-admin-backup-target-attach"></a>
+
+## cnpg-admin backup target attach
+
+Point a cluster at an ObjectStore: add the Barman Cloud plugin to
+spec.plugins as the WAL archiver. If the cluster archives elsewhere through a
+plugin, that is replaced. The operator adds the plugin's sidecar, so pods are
+recreated one by one. ScheduledBackups that used another plugin move to
+this one. You are asked to type the cluster name; --yes skips the question.
+
+Clusters on in-core Barman Cloud use "backup target migrate" instead.
+
+```
+cnpg-admin backup target attach CLUSTER --store NAME [flags]
+```
+
+Examples:
+
+```sh
+  cnpg-admin backup target attach pg-main --store s3-main -n db
+  cnpg-admin backup target attach pg-main --store s3-main --server-name pg-main-v2 -n db
+```
+
+Flags:
+
+```
+      --dry-run[=true|false]   check the change with the API server and print it without changing anything
+  -n, --namespace string       namespace of the cluster (default: the context's namespace)
+      --server-name string     folder in the store for this cluster (default: the cluster name)
+  -s, --store string           ObjectStore in the same namespace (required)
+  -y, --yes[=true|false]       skip the confirmation question
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
+<a id="cnpg-admin-backup-target-create"></a>
+
+## cnpg-admin backup target create
+
+Create a Barman Cloud plugin ObjectStore.
+
+The provider follows from the destination: s3://bucket/path (Amazon S3, or
+MinIO and other S3-compatible stores with --endpoint), gs://bucket/path
+(Google Cloud Storage) or https://ACCOUNT.blob.core.windows.net/CONTAINER/path
+(Azure Blob Storage).
+
+--auth picks how the plugin signs in:
+  s3:    keys (default; ACCESS_KEY_ID, ACCESS_SECRET_KEY, optional
+         ACCESS_SESSION_TOKEN and ACCESS_REGION) or iam (EKS IRSA or Pod Identity)
+  azure: storage-key (default; AZURE_STORAGE_ACCOUNT, AZURE_STORAGE_KEY),
+         sas-token, connection-string, azure-ad (AKS workload identity) or
+         azure-default (DefaultAzureCredential)
+  gcs:   keys (default; gcsCredentials, a service account key JSON) or gke
+         (GKE Workload Identity)
+
+Keys come from an existing Secret (--secret) or are written to a new one
+(default NAME-creds) from --credentials-from-env or --credential-file.
+Attach the store to a cluster afterwards with "backup target attach".
+
+```
+cnpg-admin backup target create NAME --destination PATH [flags]
+```
+
+Examples:
+
+```sh
+  ACCESS_KEY_ID=... ACCESS_SECRET_KEY=... cnpg-admin backup target create s3-main \
+      --destination s3://acme-pg-backups/prod --credentials-from-env --retention 30d -n db
+  cnpg-admin backup target create minio --destination s3://pg/backups --endpoint https://minio.minio:9000 \
+      --endpoint-ca minio-ca --secret minio-creds -n db
+  cnpg-admin backup target create eks --destination s3://acme-pg/prod --auth iam --wal-compression zstd -n db
+  cnpg-admin backup target create azure --destination https://acme.blob.core.windows.net/pg/prod --auth azure-ad -n db
+  cnpg-admin backup target create gcs --destination gs://acme-pg/prod --credential-file gcsCredentials=key.json -n db
+```
+
+Flags:
+
+```
+      --auth string                         how the plugin signs in (see above; default: keys for s3 and gcs, storage-key for azure)
+      --credential-file stringArray         KEY=PATH: read one credential from a file, such as gcsCredentials=key.json (repeatable)
+      --credentials-from-env[=true|false]   read the credentials from environment variables named like the Secret keys (ACCESS_KEY_ID, ACCESS_SECRET_KEY, ACCESS_SESSION_TOKEN, ACCESS_REGION, AZURE_STORAGE_ACCOUNT, AZURE_STORAGE_KEY, AZURE_STORAGE_SAS_TOKEN, AZURE_CONNECTION_STRING)
+      --data-compression string             base backup compression: gzip, bzip2, lz4, snappy, xz or zstd
+  -d, --destination string                  where backups go: s3://..., gs://... or https://ACCOUNT.blob.core.windows.net/... (required)
+      --dry-run[=true|false]                check the change with the API server and print it without creating anything
+      --encryption string                   S3 server-side encryption: AES256 or aws:kms
+      --endpoint string                     endpoint URL of an S3-compatible store or Azurite
+      --endpoint-ca string                  SECRET or SECRET/KEY holding the endpoint's CA bundle (key ca.crt by default)
+  -n, --namespace string                    namespace of the ObjectStore, the same as the clusters that use it (default: the context's namespace)
+      --provider string                     s3, azure or gcs (default: from the destination)
+      --retention string                    delete base backups and WAL older than this, such as 30d, 4w or 3m (default: keep all)
+      --secret string                       Secret with the keys (default: NAME-creds)
+      --tag stringToString                  object tag KEY=VALUE on uploaded files (repeatable) (default [])
+      --wal-compression string              gzip, bzip2, lz4, snappy, xz or zstd
+      --wal-max-parallel int                WAL files uploaded in parallel (default 1)
+  -y, --yes[=true|false]                    skip the confirmation question
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
+<a id="cnpg-admin-backup-target-delete"></a>
+
+## cnpg-admin backup target delete
+
+Delete an ObjectStore no cluster uses (the bucket's files stay).
+
+```
+cnpg-admin backup target delete NAME [flags]
+```
+
+Flags:
+
+```
+      --dry-run[=true|false]   check the change with the API server and print it without deleting anything
+  -n, --namespace string       namespace of the ObjectStore (default: the context's namespace)
+  -y, --yes[=true|false]       skip the confirmation question
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
+<a id="cnpg-admin-backup-target-detach"></a>
+
+## cnpg-admin backup target detach
+
+Remove the Barman Cloud plugin from a cluster: WAL archiving and plugin
+backups stop, so the cluster can no longer be recovered to a point in time
+from that store. The files in the bucket stay. You are asked to type the
+cluster name; --yes skips the question.
+
+```
+cnpg-admin backup target detach CLUSTER [flags]
+```
+
+Flags:
+
+```
+      --dry-run[=true|false]   check the change with the API server and print it without changing anything
+  -n, --namespace string       namespace of the cluster (default: the context's namespace)
+  -y, --yes[=true|false]       skip the confirmation question
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
+<a id="cnpg-admin-backup-target-edit"></a>
+
+## cnpg-admin backup target edit
+
+Patch an ObjectStore. Only the flags you pass change; "none" clears a
+value. The patch carries the resource version, so it fails if someone
+changed the store since it was read. New credentials replace the Secret's
+keys (only a Secret cnpg-admin created). When clusters use the store you
+are asked to type its name. Change the retention policy with
+"backup retention".
+
+```
+cnpg-admin backup target edit NAME [flags]
+```
+
+Examples:
+
+```sh
+  ACCESS_KEY_ID=... ACCESS_SECRET_KEY=... cnpg-admin backup target edit s3-main --credentials-from-env -n db
+  cnpg-admin backup target edit s3-main --wal-compression zstd --data-compression zstd -n db
+  cnpg-admin backup target edit s3-main --auth iam -n db
+```
+
+Flags:
+
+```
+      --auth string                         how the plugin signs in
+      --credential-file stringArray         KEY=PATH: read one credential from a file, such as gcsCredentials=key.json (repeatable)
+      --credentials-from-env[=true|false]   read the credentials from environment variables named like the Secret keys (ACCESS_KEY_ID, ACCESS_SECRET_KEY, ACCESS_SESSION_TOKEN, ACCESS_REGION, AZURE_STORAGE_ACCOUNT, AZURE_STORAGE_KEY, AZURE_STORAGE_SAS_TOKEN, AZURE_CONNECTION_STRING)
+      --data-compression string             base backup compression (none turns it off)
+  -d, --destination string                  new destination path
+      --dry-run[=true|false]                check the change with the API server and print it without changing anything
+      --encryption string                   S3 server-side encryption: AES256, aws:kms or none
+      --endpoint string                     endpoint URL (none removes it)
+      --endpoint-ca string                  SECRET or SECRET/KEY with the endpoint CA (none removes it)
+  -n, --namespace string                    namespace of the ObjectStore (default: the context's namespace)
+      --secret string                       Secret with the keys
+      --wal-compression string              WAL compression (none turns it off)
+      --wal-max-parallel int                WAL files uploaded in parallel (0 = default)
+  -y, --yes[=true|false]                    skip the confirmation question
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
+<a id="cnpg-admin-backup-target-list"></a>
+
+## cnpg-admin backup target list
+
+List ObjectStores, the clusters that use them, and clusters still on in-core Barman Cloud.
+
+```
+cnpg-admin backup target list [flags]
+```
+
+Aliases: `ls`
+
+Flags:
+
+```
+  -A, --all-namespaces[=true|false]   list ObjectStores in every namespace
+  -n, --namespace string              namespace to list (default: the context's namespace)
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
+<a id="cnpg-admin-backup-target-migrate"></a>
+
+## cnpg-admin backup target migrate
+
+CNPG 1.32 removes in-core Barman Cloud (spec.backup.barmanObjectStore).
+This creates an ObjectStore with the same destination, credentials,
+compression and retention (unless --store names one that already exists
+with the same destination), switches the cluster to the plugin with the
+same server name, and moves its barmanObjectStore ScheduledBackups to the
+plugin. Existing backups and WAL stay in the recovery window.
+
+Install plugin-barman-cloud first. Pods are recreated one by one to add the
+plugin's sidecar. You are asked to type the cluster name.
+
+```
+cnpg-admin backup target migrate CLUSTER [flags]
+```
+
+Examples:
+
+```sh
+  cnpg-admin backup target migrate pg-main -n db --dry-run
+  cnpg-admin backup target migrate pg-main --store shared-s3 -n db
+```
+
+Flags:
+
+```
+      --dry-run[=true|false]   check the change with the API server and print it without changing anything
+  -n, --namespace string       namespace of the cluster (default: the context's namespace)
+  -s, --store string           ObjectStore name (default: CLUSTER-store)
+  -y, --yes[=true|false]       skip the confirmation question
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
+<a id="cnpg-admin-backup-target-show"></a>
+
+## cnpg-admin backup target show
+
+Show one ObjectStore: destination, credentials, compression, clusters and recovery windows.
+
+```
+cnpg-admin backup target show NAME [flags]
+```
+
+Flags:
+
+```
+  -n, --namespace string   namespace of the ObjectStore (default: the context's namespace)
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
 <a id="cnpg-admin-capabilities"></a>
 
 ## cnpg-admin capabilities
@@ -956,6 +1261,7 @@ Subcommands:
 - [`cnpg-admin cluster logs`](#cnpg-admin-cluster-logs) Show the PostgreSQL log of an instance (the primary by default)
 - [`cnpg-admin cluster maintenance`](#cnpg-admin-cluster-maintenance) Start or end a node maintenance window (for draining nodes)
 - [`cnpg-admin cluster query-audit`](#cnpg-admin-cluster-query-audit) Audit SQL statements inside PostgreSQL with pgaudit
+- [`cnpg-admin cluster reload`](#cnpg-admin-cluster-reload) Have the operator reconcile the cluster and reload its configuration
 - [`cnpg-admin cluster replica`](#cnpg-admin-cluster-replica) Promote or demote replica clusters (disaster recovery, region moves)
 - [`cnpg-admin cluster replication`](#cnpg-admin-cluster-replication) Show diverged replicas and whether the failover quorum allows a failover
 - [`cnpg-admin cluster report`](#cnpg-admin-cluster-report) Write a diagnostics report: status, versions, certificates, backups, pods, events, logs
@@ -1036,8 +1342,10 @@ Change spec.postgresql.parameters, spec.resources, spec.storage.size or
 spec.walStorage.size in one patch. The change is shown as a diff, each line
 marked with what it takes to apply: reload (no restart), restart (the
 parameter is only read at start, so every instance restarts, replicas
-first), rolling update (CPU and memory: pods are recreated one by one) or
-volume resize (volumes grow online).
+first), rolling update (CPU and memory: pods are recreated one by one),
+in-place resize (CPU and memory with --resources-update-strategy inPlace:
+running pods are resized, CNPG 1.31+ on Kubernetes 1.33+) or volume resize
+(volumes grow online).
 
 Parameters the operator manages (archive_command, port, ssl_*, ...) and
 names PostgreSQL does not know are refused, because an unknown parameter
@@ -1061,22 +1369,24 @@ Examples:
   cnpg-admin cluster config set pg-main --unset max_wal_size --dry-run
   cnpg-admin cluster config set pg-main --storage-size 50Gi --wal-storage-size 20Gi
   cnpg-admin cluster config set pg-main --cpu-limit none   # remove the CPU limit
+  cnpg-admin cluster config set pg-main --resources-update-strategy inPlace --cpu-request 4
 ```
 
 Flags:
 
 ```
-      --allow-unknown[=true|false]   accept parameter names this PostgreSQL version does not know
-      --cpu-limit string             CPU limit (none removes it)
-      --cpu-request string           CPU request, such as 500m or 2 (none removes it)
-      --dry-run[=true|false]         check the change with the API server and print it without changing anything
-      --memory-limit string          memory limit (none removes it)
-      --memory-request string        memory request, such as 4Gi (none removes it)
-  -n, --namespace string             namespace of the cluster (default: the context's namespace)
-      --storage-size string          grow the data volumes to this size, such as 50Gi
-      --unset strings                parameter to remove, so the default applies again (repeatable)
-      --wal-storage-size string      grow the WAL volumes to this size
-  -y, --yes[=true|false]             skip the confirmation question
+      --allow-unknown[=true|false]         accept parameter names this PostgreSQL version does not know
+      --cpu-limit string                   CPU limit (none removes it)
+      --cpu-request string                 CPU request, such as 500m or 2 (none removes it)
+      --dry-run[=true|false]               check the change with the API server and print it without changing anything
+      --memory-limit string                memory limit (none removes it)
+      --memory-request string              memory request, such as 4Gi (none removes it)
+  -n, --namespace string                   namespace of the cluster (default: the context's namespace)
+      --resources-update-strategy string   how CPU and memory changes reach the pods: recreate (rolling update) or inPlace (resize running pods; CNPG 1.31+, Kubernetes 1.33+)
+      --storage-size string                grow the data volumes to this size, such as 50Gi
+      --unset strings                      parameter to remove, so the default applies again (repeatable)
+      --wal-storage-size string            grow the WAL volumes to this size
+  -y, --yes[=true|false]                   skip the confirmation question
 ```
 
 Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
@@ -1667,6 +1977,38 @@ Flags:
 
 ```
   -n, --namespace string   namespace of the cluster (default: the context's namespace)
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
+<a id="cnpg-admin-cluster-reload"></a>
+
+## cnpg-admin cluster reload
+
+Reload a cluster, as "kubectl cnpg reload" does: set the cnpg.io/reloadedAt
+annotation. The operator reconciles the cluster and each instance rereads
+its configuration, Secrets and ConfigMaps (for example a rotated
+certificate or a changed pg_hba or LDAP setting). Nothing restarts;
+parameters that need a restart stay pending.
+
+The API server checks the change first (dry run).
+
+```
+cnpg-admin cluster reload CLUSTER [flags]
+```
+
+Examples:
+
+```sh
+  cnpg-admin cluster reload pg-main -n db
+```
+
+Flags:
+
+```
+      --dry-run[=true|false]   check the change with the API server and print it without changing anything
+  -n, --namespace string       namespace of the cluster (default: the context's namespace)
+  -y, --yes[=true|false]       skip the confirmation question
 ```
 
 Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
@@ -2309,9 +2651,12 @@ Subcommands:
 - [`cnpg-admin database create`](#cnpg-admin-database-create) Create a database by declaring a Database resource
 - [`cnpg-admin database drift`](#cnpg-admin-database-drift) Compare Database and role resources with PostgreSQL; exit 3 on drift
 - [`cnpg-admin database drop`](#cnpg-admin-database-drop) Drop a database, or stop managing it with --keep-data
+- [`cnpg-admin database grant`](#cnpg-admin-database-grant) Grant database or schema privileges to roles (CNPG 1.31+)
+- [`cnpg-admin database grants`](#cnpg-admin-database-grants) List the privileges a Database resource grants and revokes
 - [`cnpg-admin database inspect`](#cnpg-admin-database-inspect) List every database in PostgreSQL with size, connections and drift
 - [`cnpg-admin database list`](#cnpg-admin-database-list) List databases declared as Database resources
 - [`cnpg-admin database query`](#cnpg-admin-database-query) Run one read-only SQL statement (the query console)
+- [`cnpg-admin database revoke`](#cnpg-admin-database-revoke) Revoke database or schema privileges from roles (CNPG 1.31+)
 - [`cnpg-admin database show`](#cnpg-admin-database-show) Show one database: size, connections, extensions, largest tables, drift
 
 <a id="cnpg-admin-database-console-setup"></a>
@@ -2467,6 +2812,67 @@ Flags:
 
 Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
 
+<a id="cnpg-admin-database-grant"></a>
+
+## cnpg-admin database grant
+
+Declare privileges in a CNPG Database resource (spec.permissions, or
+spec.schemas[].permissions with --schema); the operator runs the GRANT.
+
+Database privileges: connect, create, temporary, all.
+Schema privileges:   usage, create (the schema must be declared in the
+                     Database resource).
+--role public targets every role.
+
+An entry for the same role and privilege changes from revoke to grant.
+Removing an entry later does not undo it in PostgreSQL; revoke instead.
+
+```
+cnpg-admin database grant DATABASE --cluster CLUSTER --privilege PRIV --role ROLE [flags]
+```
+
+Examples:
+
+```sh
+  cnpg-admin database grant orders --cluster pg-main --privilege connect,temporary --role orders_app -n db
+  cnpg-admin database grant orders --cluster pg-main --schema sales --privilege usage --role reporting
+```
+
+Flags:
+
+```
+  -c, --cluster string         CNPG cluster the database is on (required)
+      --dry-run[=true|false]   check the change with the API server and print it without changing anything
+  -n, --namespace string       namespace of the cluster (default: the context's namespace)
+  -p, --privilege strings      privileges, comma-separated (required)
+  -r, --role strings           roles, comma-separated; public for every role (required)
+      --schema string          a schema declared in the Database resource, instead of the database itself
+  -y, --yes[=true|false]       skip the confirmation question
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
+<a id="cnpg-admin-database-grants"></a>
+
+## cnpg-admin database grants
+
+List the privileges a Database resource grants and revokes.
+
+```
+cnpg-admin database grants DATABASE --cluster CLUSTER [flags]
+```
+
+Aliases: `permissions`
+
+Flags:
+
+```
+  -c, --cluster string     CNPG cluster the database is on (required)
+  -n, --namespace string   namespace of the cluster (default: the context's namespace)
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
 <a id="cnpg-admin-database-inspect"></a>
 
 ## cnpg-admin database inspect
@@ -2571,6 +2977,43 @@ Flags:
       --max-rows int       stop after this many rows (at most 5000) (default 200)
   -n, --namespace string   namespace of the cluster (default: the context's namespace)
       --timeout duration   statement timeout (at most 5m0s) (default 30s)
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
+<a id="cnpg-admin-database-revoke"></a>
+
+## cnpg-admin database revoke
+
+Declare a revoke in a CNPG Database resource; the operator runs the REVOKE.
+A revoke removes only what was granted to the role itself: privileges it
+holds through PUBLIC or another role stay. PostgreSQL grants CONNECT and
+TEMPORARY on every database to PUBLIC by default, so to lock a database
+down revoke from public as well.
+
+You are asked to type the database name; --yes skips the question.
+
+```
+cnpg-admin database revoke DATABASE --cluster CLUSTER --privilege PRIV --role ROLE [flags]
+```
+
+Examples:
+
+```sh
+  cnpg-admin database revoke orders --cluster pg-main --privilege connect --role public -n db
+  cnpg-admin database revoke orders --cluster pg-main --schema sales --privilege create --role app
+```
+
+Flags:
+
+```
+  -c, --cluster string         CNPG cluster the database is on (required)
+      --dry-run[=true|false]   check the change with the API server and print it without revoking anything
+  -n, --namespace string       namespace of the cluster (default: the context's namespace)
+  -p, --privilege strings      privileges, comma-separated (required)
+  -r, --role strings           roles, comma-separated; public for every role (required)
+      --schema string          a schema declared in the Database resource, instead of the database itself
+  -y, --yes[=true|false]       skip the confirmation question
 ```
 
 Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
