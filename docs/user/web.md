@@ -119,6 +119,17 @@ database**, **New role**, **Drop** and **Stop managing**. See
 PgBouncer poolers for the cluster: type, instances, pool mode and
 parameters. Create, edit, pause, resume and delete.
 
+### Logical and FDW
+
+![Logical tab](../images/web/cluster-logical.png)
+
+**Logical**: publications, subscriptions and the sources (`externalClusters`)
+a subscription can use, with **New publication…**, **New subscription…** and
+**Drop…**. **FDW**: each Database resource's foreign data wrappers and
+servers, with options and USAGE grants; **Add wrapper…**, **Add server…**,
+**Edit…** and **Drop…**. See
+[Logical replication and foreign data](logical-replication-and-fdw.md).
+
 ### Certificates
 
 TLS client certificates signed by the cluster's CA, with expiry, who renews

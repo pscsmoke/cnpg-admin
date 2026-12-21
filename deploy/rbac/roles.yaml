@@ -7,9 +7,10 @@
 #   cnpg-admin-viewer    see the fleet, clusters, backups, metrics and logs
 #   cnpg-admin-operator  + day-to-day operations: back up, switch over, scale,
 #                        restart, fence, hibernate, schedules, poolers, config
-#   cnpg-admin-dba       + databases and roles, credentials, create, restore,
-#                        upgrade and delete clusters, destroy instances,
-#                        database inspection and the read-only SQL console
+#   cnpg-admin-dba       + databases and roles, logical replication, FDWs,
+#                        credentials, create, restore, upgrade and delete
+#                        clusters, destroy instances, database inspection
+#                        and the read-only SQL console
 #
 # See docs/admin/permissions.md for what each feature needs.
 apiVersion: rbac.authorization.k8s.io/v1
@@ -20,7 +21,7 @@ metadata:
     cnpg-admin.io/aggregate-to-operator: "true"
 rules:
   - apiGroups: ["postgresql.cnpg.io"]
-    resources: ["clusters", "backups", "scheduledbackups", "databases", "databaseroles", "poolers", "imagecatalogs", "clusterimagecatalogs", "failoverquorums"]
+    resources: ["clusters", "backups", "scheduledbackups", "databases", "databaseroles", "poolers", "publications", "subscriptions", "imagecatalogs", "clusterimagecatalogs", "failoverquorums"]
     verbs: ["get", "list", "watch"]
   - apiGroups: ["barmancloud.cnpg.io"]
     resources: ["objectstores"]
@@ -117,6 +118,12 @@ rules:
     verbs: ["create", "delete"]
   - apiGroups: ["postgresql.cnpg.io"]
     resources: ["databases", "databaseroles"]
+    verbs: ["create", "patch", "delete"]
+  # Logical replication (a subscription from a new source also patches the
+  # subscriber Cluster, which the operator rules allow). FDWs and foreign
+  # servers patch databases, above.
+  - apiGroups: ["postgresql.cnpg.io"]
+    resources: ["publications", "subscriptions"]
     verbs: ["create", "patch", "delete"]
   # Connection credentials (the app Secret, and the superuser Secret if
   # superuser access is on). Narrow with resourceNames if you can.

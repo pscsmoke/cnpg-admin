@@ -19,6 +19,7 @@ People who look after PostgreSQL clusters day to day.
   - [Create, scale and operate clusters](user/clusters.md): create, switchover, scale, restart, hibernate, fence, replica clusters, delete
   - [Backups and restore](user/backups-and-restore.md): on-demand and scheduled backups, backup health, restore and point-in-time recovery
   - [Databases and roles](user/databases-and-roles.md)
+  - [Logical replication and foreign data](user/logical-replication-and-fdw.md): publications, subscriptions, FDWs, foreign servers
   - [Configuration, poolers and upgrades](user/configuration.md): PostgreSQL parameters, resources, volumes, PgBouncer, minor and major upgrades
   - [Health, metrics, logs and reports](user/monitoring.md): version and certificate checks, live metrics, logs, diagnostics reports
   - [Audit](user/audit.md): what cnpg-admin changed, and statements inside PostgreSQL

@@ -79,6 +79,14 @@ Every `cnpg-admin` command, with its flags, as `cnpg-admin <command> --help` pri
   - [`cnpg-admin database list`](#cnpg-admin-database-list) List databases declared as Database resources
   - [`cnpg-admin database query`](#cnpg-admin-database-query) Run one read-only SQL statement (the query console)
   - [`cnpg-admin database show`](#cnpg-admin-database-show) Show one database: size, connections, extensions, largest tables, drift
+- [`cnpg-admin fdw`](#cnpg-admin-fdw) Manage foreign data wrappers declared on CNPG Database resources
+  - [`cnpg-admin fdw list`](#cnpg-admin-fdw-list) List foreign data wrappers and foreign servers
+  - [`cnpg-admin fdw remove`](#cnpg-admin-fdw-remove) Drop a foreign data wrapper (sets it absent on the Database)
+  - [`cnpg-admin fdw set`](#cnpg-admin-fdw-set) Add a foreign data wrapper to a database, or change one
+- [`cnpg-admin foreign-server`](#cnpg-admin-foreign-server) Manage foreign servers declared on CNPG Database resources
+  - [`cnpg-admin foreign-server list`](#cnpg-admin-foreign-server-list) List foreign servers
+  - [`cnpg-admin foreign-server remove`](#cnpg-admin-foreign-server-remove) Drop a foreign server (sets it absent on the Database)
+  - [`cnpg-admin foreign-server set`](#cnpg-admin-foreign-server-set) Add a foreign server to a database, or change one
 - [`cnpg-admin metrics`](#cnpg-admin-metrics) Show live metrics: lag, connections, TPS, WAL archiving, slots, wraparound
 - [`cnpg-admin monitoring`](#cnpg-admin-monitoring) Get CNPG metrics into Prometheus, Azure Monitor or Amazon Managed Prometheus, and check they arrive
   - [`cnpg-admin monitoring check`](#cnpg-admin-monitoring-check) Check that the metrics backend has every instance's metrics
@@ -90,11 +98,20 @@ Every `cnpg-admin` command, with its flags, as `cnpg-admin <command> --help` pri
   - [`cnpg-admin pooler list`](#cnpg-admin-pooler-list) List poolers with their type, pool mode and state
   - [`cnpg-admin pooler pause`](#cnpg-admin-pooler-pause) Pause PgBouncer: finish running queries and hold new ones
   - [`cnpg-admin pooler resume`](#cnpg-admin-pooler-resume) Resume a paused pooler
+- [`cnpg-admin publication`](#cnpg-admin-publication) Manage logical replication publications (CNPG Publication resources)
+  - [`cnpg-admin publication create`](#cnpg-admin-publication-create) Publish tables of a database for logical replication
+  - [`cnpg-admin publication drop`](#cnpg-admin-publication-drop) Drop a publication, or stop managing it with --keep
+  - [`cnpg-admin publication list`](#cnpg-admin-publication-list) List publications
 - [`cnpg-admin role`](#cnpg-admin-role) Manage PostgreSQL roles through DatabaseRole resources or the cluster spec
   - [`cnpg-admin role create`](#cnpg-admin-role-create) Create a role by declaring a DatabaseRole (or a managed role in the cluster spec)
   - [`cnpg-admin role drop`](#cnpg-admin-role-drop) Drop a role, or stop managing it with --keep
   - [`cnpg-admin role list`](#cnpg-admin-role-list) List declared roles with their attributes and status
 - [`cnpg-admin serve`](#cnpg-admin-serve) Open the web dashboard on this machine
+- [`cnpg-admin subscription`](#cnpg-admin-subscription) Manage logical replication subscriptions (CNPG Subscription resources)
+  - [`cnpg-admin subscription create`](#cnpg-admin-subscription-create) Subscribe a cluster's database to a publication
+  - [`cnpg-admin subscription drop`](#cnpg-admin-subscription-drop) Drop a subscription, or stop managing it with --keep
+  - [`cnpg-admin subscription list`](#cnpg-admin-subscription-list) List subscriptions
+  - [`cnpg-admin subscription sources`](#cnpg-admin-subscription-sources) List the servers a cluster can subscribe from (its externalClusters entries)
 - [`cnpg-admin tui`](#cnpg-admin-tui) Open the terminal dashboard of CNPG clusters across your contexts
 - [`cnpg-admin version`](#cnpg-admin-version) Print the cnpg-admin version
 
@@ -2595,6 +2612,231 @@ Flags:
 
 Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
 
+<a id="cnpg-admin-fdw"></a>
+
+## cnpg-admin fdw
+
+Foreign data wrappers let a database query other servers (postgres_fdw for
+PostgreSQL, file_fdw for files, and third-party ones such as mysql_fdw). They
+are declared in the fdws list of a CNPG Database resource; the operator
+creates, changes and drops them and grants USAGE.
+
+Foreign servers built on a wrapper are managed with "cnpg-admin
+foreign-server". User mappings, which hold the remote credentials, are not
+part of the Database resource: create them with SQL.
+
+Aliases: `fdws`, `foreign-data-wrapper`
+
+Also takes the [global flags](#cnpg-admin).
+
+Subcommands:
+
+- [`cnpg-admin fdw list`](#cnpg-admin-fdw-list) List foreign data wrappers and foreign servers
+- [`cnpg-admin fdw remove`](#cnpg-admin-fdw-remove) Drop a foreign data wrapper (sets it absent on the Database)
+- [`cnpg-admin fdw set`](#cnpg-admin-fdw-set) Add a foreign data wrapper to a database, or change one
+
+<a id="cnpg-admin-fdw-list"></a>
+
+## cnpg-admin fdw list
+
+List foreign data wrappers and foreign servers.
+
+```
+cnpg-admin fdw list [flags]
+```
+
+Aliases: `ls`
+
+Flags:
+
+```
+  -A, --all-namespaces[=true|false]   list in every namespace
+  -c, --cluster string                only this cluster's
+  -n, --namespace string              namespace (default: the context's namespace)
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
+<a id="cnpg-admin-fdw-remove"></a>
+
+## cnpg-admin fdw remove
+
+Drop a foreign data wrapper by setting it to ensure: absent on its Database resource;
+the operator drops it. You are asked to type its name; --yes skips the
+question.
+
+```
+cnpg-admin fdw remove NAME --cluster CLUSTER --database DB [flags]
+```
+
+Aliases: `drop`, `rm`
+
+Flags:
+
+```
+  -c, --cluster string         CNPG cluster (required)
+  -d, --database string        database, declared by a Database resource (required)
+      --dry-run[=true|false]   check the change with the API server and print it without dropping anything
+  -n, --namespace string       namespace of the cluster (default: the context's namespace)
+  -y, --yes[=true|false]       skip the confirmation question
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
+<a id="cnpg-admin-fdw-set"></a>
+
+## cnpg-admin fdw set
+
+Add a foreign data wrapper to a database declared by a CNPG Database
+resource, or change its handler, validator, owner, options or USAGE grants.
+Only what you pass changes.
+
+A new wrapper also declares the extension of the same name, which provides
+it (postgres_fdw and file_fdw ship with PostgreSQL; others must be in the
+cluster's image). --no-extension leaves the extensions alone.
+
+```
+cnpg-admin fdw set NAME --cluster CLUSTER --database DB [flags]
+```
+
+Aliases: `add`, `create`, `edit`
+
+Examples:
+
+```sh
+  cnpg-admin fdw set postgres_fdw -c pg-main -d shop --grant app
+  cnpg-admin fdw set postgres_fdw -c pg-main -d shop --revoke public
+  cnpg-admin fdw set mysql_fdw -c pg-main -d shop --dry-run -o yaml
+```
+
+Flags:
+
+```
+  -c, --cluster string              CNPG cluster (required)
+  -d, --database string             database, declared by a Database resource (required)
+      --dry-run[=true|false]        check the change with the API server and print it without changing anything
+      --grant strings               grant USAGE to role(s), or public; repeat or comma-separate
+      --handler string              handler function (default: the extension's); empty to unset
+  -n, --namespace string            namespace of the cluster (default: the context's namespace)
+      --no-extension[=true|false]   do not declare the extension of the same name
+      --option stringToString       set OPTIONS entry NAME=VALUE; repeat for more (default [])
+      --owner string                owner role; must be a superuser
+      --remove-option strings       remove OPTIONS entry; repeat or comma-separate
+      --revoke strings              revoke USAGE from role(s), or public; repeat or comma-separate
+      --validator string            validator function (default: the extension's); empty to unset
+  -y, --yes[=true|false]            skip the confirmation question
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
+<a id="cnpg-admin-foreign-server"></a>
+
+## cnpg-admin foreign-server
+
+A foreign server is a remote data source reached through a foreign data
+wrapper, such as another PostgreSQL database through postgres_fdw. It is
+declared in the servers list of a CNPG Database resource.
+
+Credentials do not belong here: options such as password are refused, as
+they would sit in the resource in plain text. Put them in a user mapping
+(CREATE USER MAPPING ... SERVER ... OPTIONS (user ..., password ...)), which
+CNPG does not manage.
+
+Aliases: `foreign-servers`, `fserver`
+
+Also takes the [global flags](#cnpg-admin).
+
+Subcommands:
+
+- [`cnpg-admin foreign-server list`](#cnpg-admin-foreign-server-list) List foreign servers
+- [`cnpg-admin foreign-server remove`](#cnpg-admin-foreign-server-remove) Drop a foreign server (sets it absent on the Database)
+- [`cnpg-admin foreign-server set`](#cnpg-admin-foreign-server-set) Add a foreign server to a database, or change one
+
+<a id="cnpg-admin-foreign-server-list"></a>
+
+## cnpg-admin foreign-server list
+
+List foreign servers.
+
+```
+cnpg-admin foreign-server list [flags]
+```
+
+Aliases: `ls`
+
+Flags:
+
+```
+  -A, --all-namespaces[=true|false]   list in every namespace
+  -c, --cluster string                only this cluster's
+  -n, --namespace string              namespace (default: the context's namespace)
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
+<a id="cnpg-admin-foreign-server-remove"></a>
+
+## cnpg-admin foreign-server remove
+
+Drop a foreign server by setting it to ensure: absent on its Database resource;
+the operator drops it. You are asked to type its name; --yes skips the
+question.
+
+```
+cnpg-admin foreign-server remove NAME --cluster CLUSTER --database DB [flags]
+```
+
+Aliases: `drop`, `rm`
+
+Flags:
+
+```
+  -c, --cluster string         CNPG cluster (required)
+  -d, --database string        database, declared by a Database resource (required)
+      --dry-run[=true|false]   check the change with the API server and print it without dropping anything
+  -n, --namespace string       namespace of the cluster (default: the context's namespace)
+  -y, --yes[=true|false]       skip the confirmation question
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
+<a id="cnpg-admin-foreign-server-set"></a>
+
+## cnpg-admin foreign-server set
+
+Add a foreign server to a database declared by a CNPG Database resource,
+or change its options or USAGE grants. --fdw is required for a new server.
+
+```
+cnpg-admin foreign-server set NAME --cluster CLUSTER --database DB [--fdw WRAPPER] [flags]
+```
+
+Aliases: `add`, `create`, `edit`
+
+Examples:
+
+```sh
+  cnpg-admin foreign-server set legacy -c pg-main -d shop --fdw postgres_fdw --option host=legacy-db.example.com --option dbname=shop --grant app
+  cnpg-admin foreign-server set legacy -c pg-main -d shop --option port=5433 --remove-option fetch_size
+```
+
+Flags:
+
+```
+  -c, --cluster string          CNPG cluster (required)
+  -d, --database string         database, declared by a Database resource (required)
+      --dry-run[=true|false]    check the change with the API server and print it without changing anything
+      --fdw string              foreign data wrapper the server uses (required for a new server)
+      --grant strings           grant USAGE to role(s), or public; repeat or comma-separate
+  -n, --namespace string        namespace of the cluster (default: the context's namespace)
+      --option stringToString   set OPTIONS entry NAME=VALUE; repeat for more (default [])
+      --remove-option strings   remove OPTIONS entry; repeat or comma-separate
+      --revoke strings          revoke USAGE from role(s), or public; repeat or comma-separate
+  -y, --yes[=true|false]        skip the confirmation question
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
 <a id="cnpg-admin-metrics"></a>
 
 ## cnpg-admin metrics
@@ -2957,6 +3199,117 @@ Flags:
 
 Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
 
+<a id="cnpg-admin-publication"></a>
+
+## cnpg-admin publication
+
+A publication says which tables of a database other PostgreSQL servers can
+subscribe to. cnpg-admin declares it as a CNPG Publication resource and the
+operator runs CREATE PUBLICATION. Subscribe to it with "cnpg-admin
+subscription create" on another cluster.
+
+Aliases: `publications`, `pub`
+
+Also takes the [global flags](#cnpg-admin).
+
+Subcommands:
+
+- [`cnpg-admin publication create`](#cnpg-admin-publication-create) Publish tables of a database for logical replication
+- [`cnpg-admin publication drop`](#cnpg-admin-publication-drop) Drop a publication, or stop managing it with --keep
+- [`cnpg-admin publication list`](#cnpg-admin-publication-list) List publications
+
+<a id="cnpg-admin-publication-create"></a>
+
+## cnpg-admin publication create
+
+Declare a publication with a CNPG Publication resource. Publish every
+table (--all-tables, which takes in tables created later), or name tables
+and schemas. A table is "schema.table", "table" or "only schema.table" to
+leave out partitions and children; add "(col, ...)" to publish some columns
+(PostgreSQL 15+). --schema publishes every table in a schema (PostgreSQL 15+).
+
+--param sets WITH parameters, such as publish=insert,update or
+publish_via_partition_root=true.
+
+```
+cnpg-admin publication create NAME --cluster CLUSTER (--all-tables | --table T | --schema S) [flags]
+```
+
+Examples:
+
+```sh
+  cnpg-admin publication create orders_pub -c pg-main --table sales.orders --table sales.items
+  cnpg-admin publication create everything -c pg-main --database shop --all-tables
+  cnpg-admin publication create inserts -c pg-main --schema sales --param publish=insert
+```
+
+Flags:
+
+```
+      --all-tables[=true|false]   publish every table, including ones created later
+  -c, --cluster string            CNPG cluster that publishes (required)
+  -d, --database string           database holding the tables (default: the cluster's bootstrap database)
+      --dry-run[=true|false]      check the change with the API server and print it without creating anything
+  -n, --namespace string          namespace of the cluster (default: the context's namespace)
+      --param stringToString      publication parameter NAME=VALUE; repeat for more (default [])
+      --reclaim string            what deleting the resource does: retain (keep the publication) or delete (drop it) (default "retain")
+      --resource-name string      name of the Publication resource (default: CLUSTER-NAME)
+      --schema strings            publish every table in the schema; repeat or comma-separate
+      --table stringArray         table to publish: [only ]schema.table[(col, ...)]; repeat for more
+  -y, --yes[=true|false]          skip the confirmation question
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
+<a id="cnpg-admin-publication-drop"></a>
+
+## cnpg-admin publication drop
+
+Drop a publication declared by a CNPG resource. NAME is the publication name in
+PostgreSQL (the resource name works too). The resource's reclaim policy is
+set to delete and the resource deleted, so the operator runs DROP PUBLICATION; subscribers stop receiving changes and no table data is touched.
+
+With --keep only the resource goes; the publication stays, unmanaged. You are
+asked to type the name; --yes skips the question.
+
+```
+cnpg-admin publication drop NAME --cluster CLUSTER [flags]
+```
+
+Flags:
+
+```
+  -c, --cluster string         CNPG cluster the publication is on (required)
+      --dry-run[=true|false]   check the change with the API server and print it without dropping anything
+      --keep[=true|false]      delete the resource only; leave the publication in PostgreSQL
+  -n, --namespace string       namespace of the cluster (default: the context's namespace)
+  -y, --yes[=true|false]       skip the confirmation question
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
+<a id="cnpg-admin-publication-list"></a>
+
+## cnpg-admin publication list
+
+List publications.
+
+```
+cnpg-admin publication list [flags]
+```
+
+Aliases: `ls`
+
+Flags:
+
+```
+  -A, --all-namespaces[=true|false]   list in every namespace
+  -c, --cluster string                only this cluster's
+  -n, --namespace string              namespace (default: the context's namespace)
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
 <a id="cnpg-admin-role"></a>
 
 ## cnpg-admin role
@@ -3174,6 +3527,147 @@ Flags:
 ```
 
 Also takes the [global flags](#cnpg-admin).
+
+<a id="cnpg-admin-subscription"></a>
+
+## cnpg-admin subscription
+
+A subscription copies the rows of a publication on another PostgreSQL server
+into a database of this cluster, then keeps them up to date. cnpg-admin
+declares it as a CNPG Subscription resource; the operator runs CREATE
+SUBSCRIPTION through one of the cluster's externalClusters entries (a
+"source"). "subscription sources" lists them.
+
+Logical replication copies rows only: create the tables on the subscriber
+first. Sequence values are not copied either; before moving writers to the
+subscriber, copy them (the kubectl cnpg plugin's "subscription
+sync-sequences" does this with SQL).
+
+Aliases: `subscriptions`, `sub`
+
+Also takes the [global flags](#cnpg-admin).
+
+Subcommands:
+
+- [`cnpg-admin subscription create`](#cnpg-admin-subscription-create) Subscribe a cluster's database to a publication
+- [`cnpg-admin subscription drop`](#cnpg-admin-subscription-drop) Drop a subscription, or stop managing it with --keep
+- [`cnpg-admin subscription list`](#cnpg-admin-subscription-list) List subscriptions
+- [`cnpg-admin subscription sources`](#cnpg-admin-subscription-sources) List the servers a cluster can subscribe from (its externalClusters entries)
+
+<a id="cnpg-admin-subscription-create"></a>
+
+## cnpg-admin subscription create
+
+Declare a subscription with a CNPG Subscription resource. --cluster is the
+subscriber. --source names an existing externalClusters entry of the
+subscriber. --from-cluster names a CNPG cluster (NAME, or NAMESPACE/NAME) to
+subscribe from: if the subscriber has no source of that name, one is added
+in the same change, connecting to the publisher's rw service.
+
+The added source connects as postgres with the password in Secret
+PUBLISHER-superuser (which exists only with enableSuperuserAccess). To use a
+role with the REPLICATION attribute instead, pass --source-user and
+--source-secret (a Secret in the subscriber's namespace, key "password").
+
+```
+cnpg-admin subscription create NAME --cluster CLUSTER --publication PUB (--source S | --from-cluster C) [flags]
+```
+
+Examples:
+
+```sh
+  cnpg-admin subscription create orders_sub -c pg-new --publication orders_pub --from-cluster pg-main
+  cnpg-admin subscription create orders_sub -c pg-new --publication orders_pub --source legacy-db --database shop
+  cnpg-admin subscription create s -c pg-new --publication p --from-cluster pg-main --source-user replicator --source-secret pg-main-replicator
+```
+
+Flags:
+
+```
+  -c, --cluster string                CNPG cluster that subscribes (required)
+  -d, --database string               database receiving the rows (default: the cluster's bootstrap database)
+      --dry-run[=true|false]          check the change with the API server and print it without creating anything
+      --from-cluster string           CNPG cluster to subscribe from, NAME or NAMESPACE/NAME; adds it as a source when needed
+  -n, --namespace string              namespace of the subscriber cluster (default: the context's namespace)
+      --param stringToString          subscription parameter NAME=VALUE, such as copy_data=false; repeat for more (default [])
+      --publication string            publication name on the publisher (required)
+      --publication-database string   publisher's database (default: the one the source connects to)
+      --reclaim string                what deleting the resource does: retain (keep the subscription) or delete (drop it) (default "retain")
+      --resource-name string          name of the Subscription resource (default: CLUSTER-NAME)
+      --source string                 the subscriber's externalClusters entry to connect through
+      --source-secret string          with --from-cluster: Secret with that role's password (default: PUBLISHER-superuser)
+      --source-user string            with --from-cluster: role to connect as (default: postgres)
+  -y, --yes[=true|false]              skip the confirmation question
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
+<a id="cnpg-admin-subscription-drop"></a>
+
+## cnpg-admin subscription drop
+
+Drop a subscription declared by a CNPG resource. NAME is the subscription name in
+PostgreSQL (the resource name works too). The resource's reclaim policy is
+set to delete and the resource deleted, so the operator runs DROP SUBSCRIPTION, which stops replication and drops its slot on the publisher; rows already copied stay.
+
+With --keep only the resource goes; the subscription stays, unmanaged. You are
+asked to type the name; --yes skips the question.
+
+```
+cnpg-admin subscription drop NAME --cluster CLUSTER [flags]
+```
+
+Flags:
+
+```
+  -c, --cluster string         CNPG cluster the subscription is on (required)
+      --dry-run[=true|false]   check the change with the API server and print it without dropping anything
+      --keep[=true|false]      delete the resource only; leave the subscription in PostgreSQL
+  -n, --namespace string       namespace of the cluster (default: the context's namespace)
+  -y, --yes[=true|false]       skip the confirmation question
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
+<a id="cnpg-admin-subscription-list"></a>
+
+## cnpg-admin subscription list
+
+List subscriptions.
+
+```
+cnpg-admin subscription list [flags]
+```
+
+Aliases: `ls`
+
+Flags:
+
+```
+  -A, --all-namespaces[=true|false]   list in every namespace
+  -c, --cluster string                only this cluster's
+  -n, --namespace string              namespace (default: the context's namespace)
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
+<a id="cnpg-admin-subscription-sources"></a>
+
+## cnpg-admin subscription sources
+
+List the servers a cluster can subscribe from (its externalClusters entries).
+
+```
+cnpg-admin subscription sources CLUSTER [flags]
+```
+
+Flags:
+
+```
+  -n, --namespace string   namespace of the cluster (default: the context's namespace)
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
 
 <a id="cnpg-admin-tui"></a>
 

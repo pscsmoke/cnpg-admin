@@ -47,6 +47,7 @@ Select a cluster and press a key:
 | `D` | **Databases and roles** |
 | `P` | **Poolers** (PgBouncer) |
 | `C` | **Client certificates** |
+| `L` | **Logical replication and foreign data** |
 | `U` | **Upgrade** PostgreSQL |
 | `R` | **Restore** into a new cluster, optionally to a point in time |
 | `N` | **New cluster** from a preset |
@@ -111,7 +112,7 @@ started](README.md#every-change-is-a-plan).
 | `r` | refresh now |
 | `?` | help |
 | `q` | quit |
-| `N` `R` `D` `O` `B` `P` `U` `M` `A` | screens, see above |
+| `N` `R` `D` `O` `B` `P` `C` `L` `U` `M` `A` | screens, see above |
 
 ### Operate (`O`)
 
@@ -192,6 +193,23 @@ operator or nobody), its expiry and whether a pg_hba `cert` rule lets it in.
 | `r` | reload |
 
 See [Client certificates](databases-and-roles.md#client-certificates-passwordless-login).
+
+### Logical replication and foreign data (`L`)
+
+One list of the cluster's publications, subscriptions, foreign data
+wrappers and foreign servers, with their status.
+
+| Key | Action |
+| --- | ------ |
+| `n` | new publication (tables as `schema.table, …`, or `*` for all tables) |
+| `s` | new subscription (from a source of this cluster, or a CNPG cluster) |
+| `f` | add a foreign data wrapper to a database |
+| `v` | add a foreign server (options as `host=… dbname=…`) |
+| `x` | drop the selected item |
+| `K` | drop a publication or subscription's resource, keep the object |
+| `r` | reload |
+
+See [Logical replication and foreign data](logical-replication-and-fdw.md).
 
 ### Help
 

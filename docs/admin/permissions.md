@@ -57,6 +57,8 @@ All CNPG resources are in API group `postgresql.cnpg.io`.
 | Databases | `list`, `create`, `patch`, `delete` `databases` |
 | Roles | `list`, `create`, `patch`, `delete` `databaseroles`; `patch` `clusters` for roles in `spec.managed.roles` |
 | Poolers | `list`, `create`, `patch`, `delete` `poolers` |
+| Logical replication | `list`, `create`, `patch`, `delete` `publications` and `subscriptions`; `patch` `clusters` when a subscription adds a source |
+| Foreign data wrappers and servers | `list`, `patch` `databases` |
 | Client certificates | `list` `secrets` to list; `create`, `update`, `delete` `secrets` to issue, renew, revoke; `patch` `databaseroles` for operator issuance; `patch` `clusters` for `--add-hba` / `--remove-hba` |
 | Inspect databases, drift (`database inspect`, `show`, `drift`) | `create` `pods/exec` |
 | Read-only query console | `create` `pods/portforward`; `get` `secrets` (Secret `CLUSTER-cnpg-admin-readonly`) |
