@@ -67,6 +67,7 @@ func ClusterChecks(namespace, cluster, appSecret, superuserSecret string) []Chec
 		{Key: "upgrade", Verb: "patch", Group: cnpgGroup, Resource: "clusters", Namespace: namespace, Name: cluster},
 		{Key: "logs", Verb: "get", Group: "", Resource: "pods/log", Namespace: namespace},
 		{Key: "metrics", Verb: "get", Group: "", Resource: "pods/proxy", Namespace: namespace},
+		{Key: "createJob", Verb: "create", Group: "batch", Resource: "jobs", Namespace: namespace},
 		{Key: "appCredentials", Verb: "get", Group: "", Resource: "secrets", Namespace: namespace, Name: appSecret},
 	}
 	if superuserSecret != "-" {
