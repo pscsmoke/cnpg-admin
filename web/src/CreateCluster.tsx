@@ -98,11 +98,6 @@ export function CreateCluster({ contexts, context: initialContext }: { contexts:
     <main className="page narrow-form">
       <div className="page-head">
         <div>
-          <nav className="crumbs" aria-label="Breadcrumb">
-            <a href="#/">Fleet</a>
-            <span>/</span>
-            <span>New cluster</span>
-          </nav>
           <h1>New cluster</h1>
           <p className="muted">Start from a preset and change what you need. Nothing is created until you confirm the checked plan.</p>
         </div>

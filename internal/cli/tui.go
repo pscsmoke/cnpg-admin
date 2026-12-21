@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"sync"
 	"time"
 
@@ -22,6 +24,7 @@ import (
 	"github.com/pscsmoke/cnpg-admin/internal/core/metrics"
 	"github.com/pscsmoke/cnpg-admin/internal/core/podlog"
 	"github.com/pscsmoke/cnpg-admin/internal/core/provision"
+	"github.com/pscsmoke/cnpg-admin/internal/core/report"
 	"github.com/pscsmoke/cnpg-admin/internal/core/restore"
 	"github.com/pscsmoke/cnpg-admin/internal/core/role"
 	"github.com/pscsmoke/cnpg-admin/internal/tui"
@@ -262,6 +265,31 @@ func operateHooks(l kube.Loader, rec *audit.Recorder) *tui.OperateConfig {
 				return nil, err
 			}
 			return podlog.Read(ctx, c.Kubernetes, c.Client, req, time.Now())
+		},
+		LogsAll: func(ctx context.Context, kc string, req podlog.Request) (*podlog.AllResult, error) {
+			c, err := l.Connect(kc)
+			if err != nil {
+				return nil, err
+			}
+			return podlog.ReadAll(ctx, c.Kubernetes, c.Client, req, time.Now())
+		},
+		Report: func(ctx context.Context, kc, ns, name string) (string, error) {
+			c, err := l.Connect(kc)
+			if err != nil {
+				return "", err
+			}
+			r, err := report.Collect(ctx, c.Client, c.Kubernetes, c.Context, ns, name, report.Options{}, time.Now())
+			if err != nil {
+				return "", err
+			}
+			path := r.Filename("md")
+			if err := os.WriteFile(path, []byte(r.Markdown()), 0o600); err != nil {
+				return "", err
+			}
+			if abs, err := filepath.Abs(path); err == nil {
+				path = abs
+			}
+			return path, nil
 		},
 		Credentials: func(ctx context.Context, kc, ns, name string, u credentials.User, reveal bool) (*credentials.Credentials, error) {
 			c, err := l.Connect(kc)
