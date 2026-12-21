@@ -1188,3 +1188,61 @@ export interface AlertsResponse {
   alerts: FiringAlert[]
   hidden?: number
 }
+
+export interface PgSession {
+  instance: string
+  pid: number
+  user: string
+  database: string
+  application: string
+  client: string
+  state: string
+  waitType?: string
+  wait?: string
+  xactSeconds?: number
+  querySeconds?: number
+  stateSeconds?: number
+  blockedBy?: number[]
+  blocking?: number
+  query: string
+}
+
+export interface SessionReport {
+  namespace: string
+  cluster: string
+  instances: string[]
+  collectedAt: string
+  sessions: PgSession[]
+  total: number
+  blocked: number
+  blockers?: string[]
+  longestXactSeconds: number
+  warnings?: string[]
+}
+
+export interface PgStatement {
+  queryId: string
+  user: string
+  database: string
+  calls: number
+  totalMs: number
+  meanMs: number
+  rows: number
+  blocksHit: number
+  blocksRead: number
+  tempBlocksWritten: number
+  query: string
+  sharePct: number
+}
+
+export interface StatementReport {
+  namespace: string
+  cluster: string
+  instance: string
+  database?: string
+  order: string
+  collectedAt: string
+  available: boolean
+  hint?: string
+  statements: PgStatement[]
+}

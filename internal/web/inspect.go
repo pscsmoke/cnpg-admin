@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strconv"
 	"time"
 
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -155,4 +156,65 @@ func (s *Server) consoleQuery(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, res)
+}
+
+// sessions returns pg_stat_activity: sessions, lock waits and long
+// transactions. ?all=true reads every instance, ?idle=true keeps idle
+// sessions, ?min=SECONDS drops shorter ones.
+func (s *Server) sessions(w http.ResponseWriter, r *http.Request) {
+	c, ok := s.connect(w, r)
+	if !ok {
+		return
+	}
+	q := r.URL.Query()
+	opts := inspect.SessionOptions{Options: inspectOptions(r), AllInstances: q.Get("all") == "true", Idle: q.Get("idle") == "true"}
+	if v := q.Get("min"); v != "" {
+		n, err := strconv.ParseFloat(v, 64)
+		if err != nil || n < 0 {
+			writeJSON(w, http.StatusBadRequest, apiError{Error: "min is a number of seconds"})
+			return
+		}
+		opts.MinSeconds = n
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), inspectTimeout)
+	defer cancel()
+	rep, err := inspect.ReadSessions(ctx, c.Client, s.runner(c), opts)
+	if err != nil {
+		writeErr(w, err, inspectStatus(err))
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, rep)
+}
+
+// statements returns the heaviest statements from pg_stat_statements.
+// ?order= total|mean|calls|io|rows, ?limit=, ?database=.
+func (s *Server) statements(w http.ResponseWriter, r *http.Request) {
+	c, ok := s.connect(w, r)
+	if !ok {
+		return
+	}
+	q := r.URL.Query()
+	opts := inspect.StatementOptions{Options: inspectOptions(r), Database: q.Get("database"), Order: q.Get("order")}
+	if v := q.Get("limit"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, apiError{Error: "limit is a number"})
+			return
+		}
+		opts.Limit = n
+	}
+	if _, ok := inspect.StatementOrders[opts.Order]; opts.Order != "" && !ok {
+		writeJSON(w, http.StatusBadRequest, apiError{Error: "order is total, mean, calls, io or rows"})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), inspectTimeout)
+	defer cancel()
+	rep, err := inspect.TopStatements(ctx, c.Client, s.runner(c), opts)
+	if err != nil {
+		writeErr(w, err, inspectStatus(err))
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, rep)
 }

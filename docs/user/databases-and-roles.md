@@ -145,6 +145,45 @@ connection goes through `pods/portforward`, so the console needs `create` on
 that and `get` on the Secret. Every statement, with its SQL, is written to
 the audit log as `console.query`.
 
+## Sessions, locks and top statements
+
+Two more read-only views, from the same fixed `SELECT` queries run with psql
+in an instance pod (`create` on `pods/exec`):
+
+```sh
+cnpg-admin cluster sessions pg-main -n db                 # the primary: active sessions, waits, open transactions
+cnpg-admin cluster sessions pg-main --all-instances --min 5m
+cnpg-admin cluster sessions pg-main --idle -o json
+
+cnpg-admin cluster statements pg-main -n db               # heaviest statements by total time
+cnpg-admin cluster statements pg-main --order mean --limit 10
+```
+
+- **Sessions** (`pg_stat_activity`): user, database, application, client,
+  state, wait event, how long the transaction and the query have run, which
+  sessions it waits on (`pg_blocking_pids`) and how many wait on it, directly
+  or not. Sessions that block others come first, and the summary names the
+  session at the head of each wait chain. Idle sessions and those shorter
+  than `--min` (1s) are left out unless they block or wait.
+- **Statements** (`pg_stat_statements`): calls, total and mean time, rows,
+  blocks read, temporary files, and each statement's share of the time of
+  those listed; `--order` is `total`, `mean`, `calls`, `io` or `rows`. When
+  the extension is not set up the command says how: CloudNativePG preloads
+  it and runs `CREATE EXTENSION` once any `pg_stat_statements.*` parameter is
+  set (`cnpg-admin cluster config set pg-main pg_stat_statements.max=10000`,
+  a restart). The statistics cover every database; `--database` names the
+  one where the extension was created if it is not `postgres` or the
+  bootstrap database.
+- Statement text is shown as PostgreSQL has it (up to 2,000 characters).
+  `pg_stat_statements` replaces constants with `$1`, but `pg_stat_activity`
+  shows running statements as sent, literals included: anyone with
+  `pods/exec` on the cluster can already read them with psql.
+- Nothing here cancels or terminates a session: that is a write, and
+  cnpg-admin leaves it to psql (`SELECT pg_cancel_backend(PID)`).
+
+In the web dashboard both are on the cluster's **Activity** tab (sessions
+refresh every 15 seconds).
+
 ## Where
 
 - **TUI:** select a cluster, `D`: `n` new database, `a` add role, `x` drop

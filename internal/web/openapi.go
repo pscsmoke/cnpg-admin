@@ -12,6 +12,7 @@ import (
 
 	"github.com/pscsmoke/cnpg-admin/internal/core/cluster"
 	"github.com/pscsmoke/cnpg-admin/internal/core/forecast"
+	"github.com/pscsmoke/cnpg-admin/internal/core/inspect"
 	"github.com/pscsmoke/cnpg-admin/internal/core/maintenance"
 	"github.com/pscsmoke/cnpg-admin/internal/core/provision"
 )
@@ -64,6 +65,8 @@ var (
 		clusterGet("forecast"):           forecast.Result{},
 		clusterGet("slots"):              cluster.Slots{},
 		clusterGet("extensions"):         cluster.Extensions{},
+		clusterGet("sessions"):           inspect.SessionReport{},
+		clusterGet("statements"):         inspect.StatementReport{},
 		clusterGet("services"):           cluster.ServiceSet{},
 		clusterGet("scheduling"):         cluster.Scheduling{},
 		clusterGet("db-maintenance"): struct {
