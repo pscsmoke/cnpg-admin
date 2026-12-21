@@ -25,6 +25,7 @@ type globalOptions struct {
 	metricsURL  string
 	metricsType string
 	auditLog    string
+	auditKey    string
 	auditEvents bool
 
 	sources sourceCache
@@ -39,7 +40,11 @@ func (g *globalOptions) recorder(iface string, warn io.Writer) (*audit.Recorder,
 	}
 	r := &audit.Recorder{Events: g.auditEvents, Interface: iface}
 	if path != "" {
-		r.Log = &audit.File{Path: path}
+		key, err := audit.ResolveKey(g.auditKey)
+		if err != nil {
+			return nil, err
+		}
+		r.Log = &audit.File{Path: path, Key: key}
 	}
 	if warn != nil {
 		r.Warn = func(err error) { fmt.Fprintf(warn, "warning: %v\n", err) }
@@ -70,6 +75,7 @@ func NewRootCommand(out, errOut io.Writer) *cobra.Command {
 	pf.StringVar(&g.metricsURL, "metrics-url", "", "Prometheus-compatible query URL for metrics, for every context (overrides the settings file); Azure Monitor and Amazon Managed Prometheus URLs are recognised")
 	pf.StringVar(&g.metricsType, "metrics-type", "", "metrics backend type for --metrics-url: prometheus, azure or aws (default: from the URL)")
 	pf.StringVar(&g.auditLog, "audit-log", "", "audit log file for changes and password reveals, or \"off\" (default: $"+audit.EnvPath+" or ~/.local/state/cnpg-admin/audit.jsonl)")
+	pf.StringVar(&g.auditKey, "audit-key-file", "", "file holding a key that signs every audit record, so the log cannot be rewritten without it (default: $"+audit.EnvKeyFile+", or the key itself in $"+audit.EnvKey+")")
 	pf.BoolVar(&g.auditEvents, "audit-events", true, "also record each change as a Kubernetes Event on the PostgreSQL cluster")
 
 	root.AddCommand(

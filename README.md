@@ -312,7 +312,8 @@ sizes, and the plan dialog shows the diff.
 ```sh
 cnpg-admin audit log --since 24h                     # every change and password reveal, newest first
 cnpg-admin audit log --cluster db/orders --result failed -o json
-cnpg-admin audit verify                              # check the hash chain (exit 3 if broken)
+cnpg-admin audit verify                              # check the chain and signatures (exit 3 if broken)
+cnpg-admin audit verify --events                     # and compare with the Events on the clusters
 cnpg-admin audit events -A                           # Events cnpg-admin wrote, from every admin
 
 cnpg-admin cluster query-audit show orders -n db
@@ -330,8 +331,29 @@ result and error. A failed change is recorded too. Records go to
 `--audit-log` or `$CNPG_ADMIN_AUDIT_LOG`, or turn it off with `off`). Each line
 carries the SHA-256 of the line before it, so `audit verify` finds edited,
 removed or inserted lines; it prints the last hash so you can keep it
-elsewhere and notice lines cut from the end. If the log cannot be written,
-the change is refused before it runs.
+elsewhere and notice lines cut from the end.
+
+Each action is two lines under one ID. The first (`started`) is written
+before the change runs, and if it cannot be written the change is refused.
+The second is the outcome. So nothing takes effect unrecorded, even if
+cnpg-admin is killed half way; `audit verify` lists actions that were
+started and have no outcome.
+
+The hash chain alone only shows careless edits, because someone who can
+write the file can change a record and recompute every hash after it. Two
+things close that gap:
+
+- **A signing key.** Put at least 16 random bytes in a file and pass
+  `--audit-key-file` (or `$CNPG_ADMIN_AUDIT_KEY_FILE`, or the key itself in
+  `$CNPG_ADMIN_AUDIT_KEY`). Every record then carries an HMAC-SHA256, and
+  `audit verify` with the key finds any record that was changed, forged or
+  written without it. Keep the key where the log's writers cannot read it,
+  such as a Kubernetes Secret or a root-owned file.
+- **Events as anchors.** Each Event carries a hash of the file as it stood
+  when the action began. `audit verify --events` compares the file with the
+  Events on your clusters, so a file that was rewritten or shortened does
+  not match. This covers the last hour or so unless you ship Events
+  elsewhere.
 
 With `--audit-events` (on by default) each record is also a Kubernetes Event
 on the PostgreSQL cluster (reason such as `AdminDatabaseDropApplied`,

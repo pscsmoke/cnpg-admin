@@ -10,6 +10,10 @@ metadata:
   namespace: cnpg-admin
 stringData:
   client-secret: "<your OIDC client secret>"
+  # Signs every audit record, so the log on the volume cannot be rewritten
+  # by someone who can reach the volume but not this Secret.
+  # Generate one with: openssl rand -hex 32
+  audit-key: "<32 random bytes, hex>"
 ---
 # The audit log: every change and password reveal made through the
 # dashboard. cnpg-admin refuses to change anything when it cannot write
@@ -77,6 +81,11 @@ spec:
                 secretKeyRef:
                   name: cnpg-admin-oidc
                   key: client-secret
+            - name: CNPG_ADMIN_AUDIT_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: cnpg-admin-oidc
+                  key: audit-key
           ports:
             - name: http
               containerPort: 8484
