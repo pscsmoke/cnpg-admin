@@ -329,6 +329,36 @@ deletes the cluster, and in logs `a` switches to every instance. In the web:
 Diagnostics report and Delete… on the cluster page, a Versions and
 certificates card on the overview, and "All instances" in the Logs tab.
 
+### Client certificates (passwordless login)
+
+```sh
+cnpg-admin client-cert list pg-main -n db                      # every client cert the cluster's CA signed, who renews it, and whether pg_hba takes it
+cnpg-admin role create app_user -c pg-main --login --client-cert  # new role; the operator issues and renews its cert (CNPG 1.30+)
+cnpg-admin client-cert auto pg-main alice --add-hba            # same for an existing DatabaseRole, plus a pg_hba cert rule
+cnpg-admin client-cert issue pg-main etl --days 30 --add-hba   # cnpg-admin signs one with the client CA, like kubectl cnpg certificate
+cnpg-admin client-cert renew pg-main pg-main-etl-client-tls    # new key and cert in the same Secret
+cnpg-admin client-cert get pg-main pg-main-etl-client-tls --out ~/.pg/etl   # tls.crt, tls.key (0600), ca.crt and a psql connection string
+cnpg-admin client-cert revoke pg-main pg-main-etl-client-tls --remove-hba    # asks for the Secret name
+```
+
+Prefer `auto`: a `DatabaseRole`'s `spec.clientCertificate` has the operator
+issue the certificate into `<databaserole>-client-cert` and renew it before
+it expires. `issue` is for roles in `spec.managed.roles` or older CNPG: the
+key is made locally, signed with the cluster's client CA (`ca.key` in the CA
+Secret, so not when you bring your own CA without its key), and stored with
+the server CA in a `kubernetes.io/tls` Secret. Nothing renews it; `list`
+warns 30 days ahead.
+
+PostgreSQL only accepts a certificate when a pg_hba rule with the `cert`
+method matches the user, and CNPG adds none for your roles. `list` checks the
+rules for each user; `--add-hba` puts `hostssl all USER all cert` first in
+`spec.postgresql.pg_hba` (a reload). PostgreSQL in CNPG does not check
+revocation lists, so `revoke` deletes the Secret and a copy made earlier still
+works until it expires, unless `--remove-hba` also removes the user's rule.
+Reading a key (`get`, or Download in the web) is written to the audit log.
+`list` needs list on Secrets in the namespace. In the TUI press `C`; in the
+web dashboard use the Certificates tab.
+
 ### Connection poolers (PgBouncer)
 
 ```sh

@@ -276,10 +276,10 @@ func (r *Recorder) Do(ctx context.Context, clients *kube.Clients, actor Actor, e
 	}
 	runErr := run(ctx)
 	rec.Result = Applied
-	switch e.Action {
-	case "credentials.reveal":
+	switch {
+	case strings.HasSuffix(e.Action, ".reveal"):
 		rec.Result = Revealed
-	case "console.query":
+	case e.Action == "console.query":
 		rec.Result = Queried
 	}
 	if runErr != nil {

@@ -15,6 +15,7 @@ import (
 
 	"github.com/pscsmoke/cnpg-admin/internal/core/backup"
 	"github.com/pscsmoke/cnpg-admin/internal/core/change"
+	"github.com/pscsmoke/cnpg-admin/internal/core/clientcert"
 	"github.com/pscsmoke/cnpg-admin/internal/core/cluster"
 	"github.com/pscsmoke/cnpg-admin/internal/core/credentials"
 	"github.com/pscsmoke/cnpg-admin/internal/core/inspect"
@@ -82,6 +83,8 @@ const (
 	oQueryAudit
 	oQAClasses
 	oInspect
+	oCerts
+	oCertNew
 )
 
 type (
@@ -155,6 +158,16 @@ type opsScreen struct {
 	poolCursor int
 	poolType   int
 	poolMode   int
+
+	// client certificates
+	certs      *clientcert.Inventory
+	certErr    error
+	certCursor int
+	certIn     textinput.Model
+	daysIn     textinput.Model
+	certField  int
+	certAuto   bool
+	certHBA    bool
 
 	// upgrade: target, method (in place or import), archive server name
 	version  *cluster.VersionInfo
@@ -241,6 +254,16 @@ func (m Model) updateOperate(msg tea.Msg) (tea.Model, tea.Cmd) {
 			o.poolCursor = max(0, min(o.poolCursor, len(o.poolers)-1))
 		}
 		return m, nil
+	case certsMsg:
+		if msg.key != key(o.src) {
+			return m, nil
+		}
+		o.certErr = msg.err
+		if msg.err == nil {
+			o.certs = msg.inv
+			o.certCursor = max(0, min(o.certCursor, len(o.certs.Certs)-1))
+		}
+		return m, nil
 	case versionsMsg:
 		if msg.key != key(o.src) {
 			return m, nil
@@ -285,6 +308,8 @@ func (m Model) updateOperate(msg tea.Msg) (tea.Model, tea.Cmd) {
 			back = oBackups
 		case oPoolers, oPoolerNew:
 			back = oPoolers
+		case oCerts, oCertNew:
+			back = oCerts
 		}
 		if o.from == oConfig {
 			o.stage, o.plan, o.err = oConfig, nil, nil
@@ -303,6 +328,10 @@ func (m Model) updateOperate(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if back == oPoolers {
 			m2, cmd := m.reloadOperate()
 			return m2, tea.Batch(cmd, m2.loadPoolers())
+		}
+		if back == oCerts {
+			m2, cmd := m.reloadOperate()
+			return m2, tea.Batch(cmd, m2.loadCerts())
 		}
 		return m.reloadOperate()
 	case configMsg:
@@ -391,6 +420,10 @@ func (m Model) operateKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.poolersKeys(msg)
 	case oPoolerNew:
 		return m.poolerNewKeys(msg)
+	case oCerts:
+		return m.certsKeys(msg)
+	case oCertNew:
+		return m.certNewKeys(msg)
 	case oUpgrade:
 		return m.upgradeKeys(msg)
 	case oConfig:
@@ -431,6 +464,13 @@ func (m Model) operateKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		return m.startUpgrade()
+	case "C":
+		if m.cfg.Operate.Read == nil {
+			return m, nil
+		}
+		o.flash, o.err = "", nil
+		o.stage = oCerts
+		return m, m.loadCerts()
 	case "e":
 		return m.openConfig()
 	case "b":
@@ -857,6 +897,8 @@ func (m Model) operateView() string {
 		return b.String() + m.backupsView()
 	case oPoolers, oPoolerNew:
 		return b.String() + m.poolersView()
+	case oCerts, oCertNew:
+		return b.String() + m.certsView()
 	case oUpgrade:
 		return b.String() + m.upgradeView()
 	case oConfig:
@@ -1119,8 +1161,8 @@ func (m Model) operateFooter() string {
 	switch m.os.stage {
 	case oMain:
 		return dimStyle.Render(ansi.Truncate("↑/↓ instance · b back up now · B backups · w switch over · i scale · l logs · a query audit · c credentials · D report · r reload · esc back", m.width, "…")) + "\n" +
-			dimStyle.Render(ansi.Truncate("e config · I inspect · x/X restart instance/cluster · f/F fence · h hibernate · p promote/demote · P poolers · u upgrade · d delete cluster", m.width, "…")) + "\n" +
-			dimStyle.Render(ansi.Truncate("z/Z destroy instance, keep/delete its volumes · m start/end node maintenance window · M with reusePVC off/flip reusePVC", m.width, "…"))
+			dimStyle.Render(ansi.Truncate("e config · x/X restart one/all · f/F fence one/all · h hibernate · p promote/demote · P poolers · C certs · u upgrade · d delete cluster", m.width, "…")) + "\n" +
+			dimStyle.Render(ansi.Truncate("z/Z destroy instance, keep/delete its volumes · m start/end node maintenance window · M with reusePVC off/flip reusePVC · I inspect", m.width, "…"))
 	case oScale:
 		keys = "+/- or type · enter check · esc cancel"
 	case oReplica:
@@ -1145,6 +1187,10 @@ func (m Model) operateFooter() string {
 		keys = "type the new cron · enter check · esc cancel"
 	case oPoolers:
 		keys = "↑/↓ pooler · n new · p pause/resume · +/- instances · t session/transaction · x delete · r reload · esc back"
+	case oCerts:
+		keys = "↑/↓ certificate · n new · R renew · x revoke · X revoke and remove the user's cert rule · r reload · esc back"
+	case oCertNew:
+		keys = "type the user and days · tab next field · ←/→ change issuer or pg_hba · enter check · esc cancel"
 	case oPoolerNew:
 		keys = "type instances · tab type · m pool mode · enter check · esc cancel"
 	case oUpgrade:

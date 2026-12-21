@@ -77,6 +77,13 @@ func ClusterChecks(namespace, cluster, appSecret, superuserSecret string) []Chec
 		{Key: "console", Verb: "create", Group: "", Resource: "pods/portforward", Namespace: namespace},
 		{Key: "consoleSecret", Verb: "get", Group: "", Resource: "secrets", Namespace: namespace, Name: cluster + "-cnpg-admin-readonly"},
 		{Key: "consoleSetup", Verb: "create", Group: "", Resource: "secrets", Namespace: namespace},
+		// Client certificates: listing reads every Secret in the namespace;
+		// issuing creates one, renewing updates it, revoking deletes it.
+		{Key: "listClientCerts", Verb: "list", Group: "", Resource: "secrets", Namespace: namespace},
+		{Key: "issueClientCert", Verb: "create", Group: "", Resource: "secrets", Namespace: namespace},
+		{Key: "renewClientCert", Verb: "update", Group: "", Resource: "secrets", Namespace: namespace},
+		{Key: "revokeClientCert", Verb: "delete", Group: "", Resource: "secrets", Namespace: namespace},
+		{Key: "autoClientCert", Verb: "patch", Group: cnpgGroup, Resource: "databaseroles", Namespace: namespace},
 		{Key: "appCredentials", Verb: "get", Group: "", Resource: "secrets", Namespace: namespace, Name: appSecret},
 	}
 	if superuserSecret != "-" {

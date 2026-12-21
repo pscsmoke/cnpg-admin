@@ -79,6 +79,10 @@ func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+c+"/inspect/databases/{db}", s.inspectDatabase)
 	mux.HandleFunc("POST "+c+"/console/setup/plan", s.planConsoleSetup)
 	mux.HandleFunc("POST "+c+"/console/query", s.consoleQuery)
+	mux.HandleFunc("GET "+c+"/client-certs", s.clientCerts)
+	mux.HandleFunc("POST "+c+"/client-certs/plan", s.planClientCert)
+	mux.HandleFunc("POST "+c+"/client-certs/{secret}/plan", s.planClientCertChange)
+	mux.HandleFunc("POST "+c+"/client-certs/{secret}/bundle", s.clientCertBundle)
 	mux.HandleFunc("GET "+c+"/credentials", s.credentials)
 	mux.HandleFunc("POST "+c+"/credentials/reveal", s.revealCredentials)
 
