@@ -6,7 +6,10 @@
 package web
 
 import (
+	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,6 +18,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -135,6 +139,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.handler.S
 // spa serves the frontend, falling back to index.html for app routes.
 func spa(files fs.FS) http.Handler {
 	fileServer := http.FileServerFS(files)
+	gz := &gzipAssets{files: files}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			w.Header().Set("Allow", "GET, HEAD")
@@ -142,17 +147,42 @@ func spa(files fs.FS) http.Handler {
 			return
 		}
 		p := strings.TrimPrefix(r.URL.Path, "/")
-		if p == "" {
-			p = "index.html"
-		}
-		if _, err := fs.Stat(files, p); err != nil {
-			r2 := r.Clone(r.Context())
-			r2.URL.Path = "/"
-			fileServer.ServeHTTP(w, r2)
+		if _, err := fs.Stat(files, p); p == "" || p == "index.html" || err != nil {
+			servePage(w, r, files)
 			return
 		}
-		fileServer.ServeHTTP(w, r)
+		if !gz.serve(w, r, p) {
+			fileServer.ServeHTTP(w, r)
+		}
 	})
+}
+
+// noncePlaceholder in index.html is replaced with each response's CSP nonce.
+const noncePlaceholder = "__CSP_NONCE__"
+
+// servePage writes index.html with a fresh style nonce in its CSP header
+// and in the page, where the frontend hands it to its UI library.
+func servePage(w http.ResponseWriter, r *http.Request, files fs.FS) {
+	page, err := fs.ReadFile(files, "index.html")
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	b := make([]byte, 18)
+	if _, err := rand.Read(b); err != nil {
+		http.Error(w, "no randomness", http.StatusInternalServerError)
+		return
+	}
+	nonce := base64.StdEncoding.EncodeToString(b)
+	page = bytes.ReplaceAll(page, []byte(noncePlaceholder), []byte(nonce))
+	h := w.Header()
+	h.Set("Content-Security-Policy", csp(nonce))
+	h.Set("Content-Type", "text/html; charset=utf-8")
+	h.Set("Content-Length", strconv.Itoa(len(page)))
+	w.WriteHeader(http.StatusOK)
+	if r.Method != http.MethodHead {
+		_, _ = w.Write(page)
+	}
 }
 
 // apiError is every error body.
