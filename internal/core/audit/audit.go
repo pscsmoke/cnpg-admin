@@ -32,8 +32,12 @@ const (
 	Web = "web"
 )
 
-// Results of an action.
+// Results of an action. Started is the record written before an action
+// runs; the record of its outcome follows under the same ID. A Started
+// record with nothing after it means cnpg-admin stopped in between, so the
+// action may or may not have happened.
 const (
+	Started  = "started"
 	Applied  = "applied"
 	Failed   = "failed"
 	Revealed = "revealed"
@@ -41,6 +45,41 @@ const (
 
 // EnvPath names the audit log file, or "off" to turn the log off.
 const EnvPath = "CNPG_ADMIN_AUDIT_LOG"
+
+// EnvKey holds the key that signs each record, and EnvKeyFile names a file
+// holding it. See File.Key.
+const (
+	EnvKey     = "CNPG_ADMIN_AUDIT_KEY"
+	EnvKeyFile = "CNPG_ADMIN_AUDIT_KEY_FILE"
+)
+
+// MinKeyLen is the shortest signing key accepted, in bytes.
+const MinKeyLen = 16
+
+// ResolveKey reads the signing key: the named file, else $CNPG_ADMIN_AUDIT_KEY_FILE,
+// else $CNPG_ADMIN_AUDIT_KEY. It returns nil when none is set.
+func ResolveKey(file string) ([]byte, error) {
+	if file == "" {
+		file = os.Getenv(EnvKeyFile)
+	}
+	var key []byte
+	if file != "" {
+		b, err := os.ReadFile(file)
+		if err != nil {
+			return nil, fmt.Errorf("reading the audit key: %w", err)
+		}
+		key = []byte(strings.TrimSpace(string(b)))
+	} else if v := strings.TrimSpace(os.Getenv(EnvKey)); v != "" {
+		key = []byte(v)
+	}
+	if key == nil {
+		return nil, nil
+	}
+	if len(key) < MinKeyLen {
+		return nil, fmt.Errorf("the audit key is %d bytes; use at least %d random bytes", len(key), MinKeyLen)
+	}
+	return key, nil
+}
 
 // Off as the path turns the audit log off.
 const Off = "off"
@@ -121,6 +160,9 @@ type Record struct {
 	Event string `json:"event,omitempty"`
 	// Prev is the SHA-256 of the previous line, empty for the first.
 	Prev string `json:"prev"`
+	// MAC is the HMAC-SHA256 of the rest of the line under the log's key,
+	// when it has one. It must stay the last field: see sign.
+	MAC string `json:"mac,omitempty"`
 }
 
 // Recorder writes audit records for one interface. A nil Recorder records
@@ -197,29 +239,15 @@ func (r *Recorder) Ready() error {
 	return nil
 }
 
-// Do runs an action and records it. The log must be writable first; if it
-// is not, the action does not run. A failed action is recorded too.
+// Do runs an action and records it, in two lines. The first, written
+// before the action, says what is about to happen; if it cannot be written
+// the action does not run, so nothing happens unrecorded, even if
+// cnpg-admin is killed half way. The second, under the same ID, says how
+// it ended. A failed action is recorded too.
 func (r *Recorder) Do(ctx context.Context, clients *kube.Clients, actor Actor, e Entry, run func(context.Context) error) error {
 	if r == nil {
 		return run(ctx)
 	}
-	if err := r.Ready(); err != nil {
-		return err
-	}
-	start := r.now()
-	err := run(ctx)
-	result := Applied
-	if e.Action == "credentials.reveal" {
-		result = Revealed
-	}
-	if err != nil {
-		result = Failed
-	}
-	r.write(ctx, clients, actor, e, start, result, err)
-	return err
-}
-
-func (r *Recorder) write(ctx context.Context, clients *kube.Clients, actor Actor, e Entry, start time.Time, result string, runErr error) {
 	if actor.OSUser == "" {
 		actor.OSUser, actor.Host = localUser()
 	}
@@ -229,18 +257,32 @@ func (r *Recorder) write(ctx context.Context, clients *kube.Clients, actor Actor
 	if actor.Source == "" {
 		actor.Source = "kubeconfig"
 	}
-	rec := Record{
-		ID: newID(), Time: start.UTC(), Interface: r.Interface, Actor: actor, Entry: e,
-		Result: result, DurationMS: r.now().Sub(start).Milliseconds(),
-	}
+	start := r.now()
+	rec := Record{ID: newID(), Time: start.UTC(), Interface: r.Interface, Actor: actor, Entry: e, Result: Started}
 	if clients != nil {
 		rec.Context = clients.Context
 	}
-	if runErr != nil {
-		rec.Error = runErr.Error()
+	// chain is the hash of the first line: it fixes everything in the file
+	// up to this action, and goes into the Kubernetes Event, which whoever
+	// can rewrite the file usually cannot.
+	chain := ""
+	if r.Log != nil {
+		var err error
+		if chain, err = r.Log.append(&rec); err != nil {
+			return fmt.Errorf("the audit log cannot be written, so nothing was changed (set --audit-log to another file, or to %q to turn it off): %w", Off, err)
+		}
 	}
+	runErr := run(ctx)
+	rec.Result = Applied
+	if e.Action == "credentials.reveal" {
+		rec.Result = Revealed
+	}
+	if runErr != nil {
+		rec.Result, rec.Error = Failed, runErr.Error()
+	}
+	rec.DurationMS = r.now().Sub(start).Milliseconds()
 	if r.Events && clients != nil && e.Cluster != "" {
-		if err := emitEvent(context.WithoutCancel(ctx), clients, rec); err != nil {
+		if err := emitEvent(context.WithoutCancel(ctx), clients, rec, chain); err != nil {
 			rec.Event = "not written: " + err.Error()
 			r.warn(fmt.Errorf("audit: Kubernetes Event not written (the file has the record): %w", err))
 		} else {
@@ -248,10 +290,11 @@ func (r *Recorder) write(ctx context.Context, clients *kube.Clients, actor Actor
 		}
 	}
 	if r.Log != nil {
-		if err := r.Log.Append(&rec); err != nil {
-			r.warn(fmt.Errorf("audit: %s %s but the record was not written to %s: %w", e.Title, result, r.Log.Path, err))
+		if _, err := r.Log.append(&rec); err != nil {
+			r.warn(fmt.Errorf("audit: %s %s but only its start was written to %s: %w", e.Title, rec.Result, r.Log.Path, err))
 		}
 	}
+	return runErr
 }
 
 // kubeUser asks the API server who we are, once per context.

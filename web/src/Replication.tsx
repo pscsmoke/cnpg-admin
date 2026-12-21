@@ -1,334 +1,169 @@
-import { useEffect, useState, type FormEvent } from 'react'
-import { api, type Access, type Backup, type Plan, type SyncInfo } from './api'
-import { Radio, Submit, usePlanSubmit } from './Forms'
-import { splitList } from './format'
-import { useLoad } from './hooks'
-import { ActionButton, Alert, Empty, Field, Spinner } from './ui'
+import type { Access, ClusterDetail, FailoverQuorum, Replication } from './api'
+import { ago, when } from './format'
+import { ActionButton, Alert, Empty, ReplicationBadge, Status } from './ui'
 
-// Synchronous replication (spec.postgresql.synchronous), backup retention
-// and Backup deletion. As everywhere, the forms only plan: the server builds
-// the change, the API server dry-runs it, and the plan dialog asks first.
-
-type DomainSource = 'none' | 'pod' | 'node'
-
-export function ReplicationCard({ base, access, bump, onPlanned }: { base: string; access?: Access; bump: number; onPlanned: (p: Plan) => void }) {
-  const info = useLoad(() => api<SyncInfo>(`${base}/sync`), `${base}#${bump}`)
-  const s = info.data
-  const [on, setOn] = useState(false)
-  const [method, setMethod] = useState<'any' | 'first'>('any')
-  const [number, setNumber] = useState('1')
-  const [durability, setDurability] = useState<'required' | 'preferred'>('required')
-  const [quorum, setQuorum] = useState(false)
-  const [source, setSource] = useState<DomainSource>('none')
-  const [keys, setKeys] = useState('')
-  const { busy, error, submit } = usePlanSubmit(onPlanned)
-
-  const reset = () => {
-    if (!s) return
-    const sy = s.synchronous
-    setOn(s.enabled)
-    setMethod(sy?.method ?? 'any')
-    setNumber(String(sy?.number ?? Math.max(s.maxSyncReplicas ?? 1, 1)))
-    setDurability(sy?.dataDurability === 'preferred' || (!sy && (s.minSyncReplicas ?? 0) < (s.maxSyncReplicas ?? 0)) ? 'preferred' : 'required')
-    setQuorum(sy?.failoverQuorum ?? false)
-    const pod = sy?.podFailureDomainKeys ?? []
-    const node = sy?.nodeFailureDomainKeys ?? []
-    setSource(pod.length ? 'pod' : node.length ? 'node' : 'none')
-    setKeys((pod.length ? pod : node).join(', '))
+export function bytes(n: number): string {
+  if (n < 1024) return `${n} B`
+  const units = ['KiB', 'MiB', 'GiB', 'TiB']
+  let v = n / 1024
+  let i = 0
+  while (v >= 1024 && i < units.length - 1) {
+    v /= 1024
+    i++
   }
-  useEffect(reset, [s])
+  return `${v.toFixed(1)} ${units[i]}`
+}
 
-  if (!s) {
-    return info.error ? (
-      <Alert>{info.error}</Alert>
-    ) : (
-      <Empty>
-        <Spinner /> Reading synchronous replication…
-      </Empty>
-    )
-  }
-  const denied = access?.editCluster && !access.editCluster.allowed ? access.editCluster : undefined
-  const legacy = (s.minSyncReplicas ?? 0) > 0 || (s.maxSyncReplicas ?? 0) > 0
-  const standbys = Math.max(s.instances - 1, 0)
-  const keyList = splitList(keys)
-  const domains = (s.domains ?? []).filter((d) => source !== 'none' && d.source === source)
+function syncWords(r: Replication): string {
+  const s = r.sync
+  if (!s) return 'Asynchronous'
+  const m = s.method === 'first' ? `priority: the first ${s.number}` : `quorum: any ${s.number}`
+  return `Synchronous, ${m}${s.dataDurability ? ` · data durability ${s.dataDurability}` : ''}`
+}
 
-  const send = (e: FormEvent) => {
-    e.preventDefault()
-    if (!on) {
-      submit(`${base}/sync/plan`, { disable: true })
-      return
-    }
-    const sy = s.synchronous
-    const body: Record<string, unknown> = {}
-    const n = Number(number)
-    if (!sy || n !== sy.number) body.number = n
-    if (!sy || method !== sy.method) body.method = method
-    const curDur = sy?.dataDurability === 'preferred' ? 'preferred' : 'required'
-    if (!sy || durability !== curDur) body.dataDurability = durability
-    if (quorum !== (sy?.failoverQuorum ?? false)) body.failoverQuorum = quorum
-    const curPod = sy?.podFailureDomainKeys ?? []
-    const curNode = sy?.nodeFailureDomainKeys ?? []
-    const wantPod = source === 'pod' ? keyList : []
-    const wantNode = source === 'node' ? keyList : []
-    if (wantPod.join(',') !== curPod.join(',')) body.podFailureDomainKeys = wantPod
-    if (wantNode.join(',') !== curNode.join(',')) body.nodeFailureDomainKeys = wantNode
-    submit(`${base}/sync/plan`, body)
-  }
-
-  const toggleKey = (k: string) => setKeys((keyList.includes(k) ? keyList.filter((x) => x !== k) : [...keyList, k]).join(', '))
-
+// ReplicationCard shows whether a standby can take over from the primary:
+// instances that diverged from the primary's timeline and, when it is on,
+// the failover quorum check (R + W > N).
+export function ReplicationCard({ d, access, onDestroy }: { d: ClusterDetail; access?: Access; onDestroy: (instance: string) => void }) {
+  const r = d.replication
+  if (!r) return null
   return (
-    <section className="card">
-      <div className="card-head">
-        <div>
-          <h2>Synchronous replication</h2>
-          <p className="muted">
-            <code>spec.postgresql.synchronous</code> · {s.instances} instances ({standbys} standbys). Changes reach PostgreSQL by reload; nothing
-            restarts.
-          </p>
+    <section className="card" id="replication">
+      <h2>
+        Failover readiness <ReplicationBadge r={r} />
+      </h2>
+      <dl className="kv">
+        <dt>Replication</dt>
+        <dd>{syncWords(r)}</dd>
+        <dt>Failover quorum</dt>
+        <dd>
+          {r.quorum ? (
+            r.quorum.error ? (
+              <span>Could not read the FailoverQuorum: {r.quorum.error}</span>
+            ) : (
+              r.quorum.verdict
+            )
+          ) : (
+            <span className="muted">
+              Off. The operator fails over to the most advanced standby without checking that it holds every committed transaction. Turn it on
+              with <code>spec.postgresql.synchronous.failoverQuorum: true</code>.
+            </span>
+          )}
+        </dd>
+      </dl>
+      {r.quorum && r.quorum.found && !r.quorum.empty && <QuorumView q={r.quorum} primary={d.primary} />}
+
+      <h3>Diverged instances</h3>
+      {r.noPromotable && <Alert>No instance can replace the primary: every active standby diverged from its timeline.</Alert>}
+      {r.diverged.length === 0 ? (
+        <Empty>None. Every standby is on the primary's timeline, as far as the operator knows.</Empty>
+      ) : (
+        <>
+          <table className="table compact">
+            <thead>
+              <tr>
+                <th>Instance</th>
+                <th>Timelines</th>
+                <th>Fork LSN</th>
+                <th>Replayed to</th>
+                <th>Past the fork</th>
+                <th>Detected</th>
+                <th>State</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {r.diverged.map((v) => (
+                <tr key={v.instance}>
+                  <td className="mono">{v.instance}</td>
+                  <td title="Its timeline → the primary's timeline it could not switch to">
+                    {v.timeline} → {v.primaryTimeline}
+                  </td>
+                  <td className="mono">{v.forkLSN || <span className="muted" title="Its timeline is not an ancestor of the primary's">none</span>}</td>
+                  <td className="mono">{v.replayLSN}</td>
+                  <td>{v.extraWALBytes >= 0 ? bytes(v.extraWALBytes) : '–'}</td>
+                  <td title={when(v.detectedAt)}>{v.detectedAt ? `${ago(v.detectedAt)} ago` : '–'}</td>
+                  <td>
+                    <Status value={v.parked ? 'fenced' : 'diverged'} />
+                    {v.parked && <div className="sub">parked, PVC recorded</div>}
+                  </td>
+                  <td className="right">
+                    <ActionButton small danger access={access?.destroyInstance} onClick={() => onDestroy(v.instance)}>
+                      Rebuild…
+                    </ActionButton>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <Alert kind="info">
+            A diverged instance replayed WAL the primary never had, so it cannot follow the primary again and is never promoted. The
+            operator keeps it fenced. To get the standby back, rebuild it from the primary: Rebuild… destroys the instance and its
+            volumes, and the operator clones a new one (the same as <code>kubectl cnpg destroy</code>). If the transactions past
+            the fork matter, copy them out of its <code>pg_wal</code> first.
+          </Alert>
+        </>
+      )}
+    </section>
+  )
+}
+
+function QuorumView({ q, primary }: { q: FailoverQuorum; primary: string }) {
+  return (
+    <>
+      <div className="quorum">
+        <QuorumNumber label="N" value={q.n} hint="potentially synchronous standbys" />
+        <QuorumNumber label="W" value={q.w} hint="standbys each commit waits for" />
+        <QuorumNumber label="R" value={q.r} hint="of the N, promotable now" warn={!q.failoverAllowed} />
+        <div className={`quorum-verdict ${q.failoverAllowed ? 'ok' : 'bad'}`}>
+          <strong>
+            {q.r} + {q.w} {q.failoverAllowed ? '>' : '≤'} {q.n}
+          </strong>
+          <span>
+            {q.failoverAllowed
+              ? q.spare > 0
+                ? `Failover allowed. ${q.spare} more standby${q.spare === 1 ? '' : 's'} can be lost before it is blocked.`
+                : 'Failover allowed. Losing one more standby blocks it.'
+              : 'Automatic failover is blocked. kubectl cnpg promote overrides it, at the risk of losing committed data.'}
+          </span>
         </div>
       </div>
-      <p>
-        <strong>Now:</strong> {s.summary}.
-      </p>
-      {legacy && (
+      {q.stale && (
         <Alert kind="warn">
-          This cluster uses the deprecated <code>minSyncReplicas</code> ({s.minSyncReplicas ?? 0}) and <code>maxSyncReplicas</code> ({s.maxSyncReplicas ?? 0}),
-          removed in CloudNativePG 1.33. Checking a plan here moves it to <code>spec.postgresql.synchronous</code> in the same patch.
+          Written by {q.primary}, not the current primary {primary}. The operator resets it after a promotion and the new primary fills it
+          in again.
         </Alert>
       )}
-      {(s.warnings ?? [])
-        .filter((w) => !w.startsWith('minSyncReplicas and maxSyncReplicas'))
-        .map((w) => (
-          <Alert key={w} kind="warn">
-            {w}
-          </Alert>
-        ))}
-      {denied && <Alert kind="warn">You cannot change this cluster: {denied.reason ?? 'Kubernetes RBAC denies patching it'}.</Alert>}
-      <form className="form" onSubmit={send}>
-        <div className="radio-row">
-          <Radio name="sync-on" value="off" current={on ? 'on' : 'off'} onChange={() => setOn(false)}>
-            Asynchronous
-          </Radio>
-          <Radio name="sync-on" value="on" current={on ? 'on' : 'off'} onChange={() => setOn(true)}>
-            Synchronous
-          </Radio>
-        </div>
-        {on && (
-          <>
-            <div className="grid-2">
-              <Field label="Standbys each commit waits for" hint={`1 to ${standbys}. Keep it below the number of standbys so one can be down.`}>
-                <input type="number" min={1} max={Math.max(standbys, 1)} value={number} onChange={(e) => setNumber(e.target.value)} required />
-              </Field>
-              <Field label="Method" hint="Quorum (any) waits for the fastest standbys; priority (first) for the first ones listed.">
-                <select value={method} onChange={(e) => setMethod(e.target.value as 'any' | 'first')}>
-                  <option value="any">any (quorum)</option>
-                  <option value="first">first (priority)</option>
-                </select>
-              </Field>
-            </div>
-            <Field label="When too few standbys answer">
-              <div className="radio-row">
-                <Radio name="durability" value="required" current={durability} onChange={setDurability}>
-                  Writes stop (required)
-                </Radio>
-                <Radio name="durability" value="preferred" current={durability} onChange={setDurability}>
-                  Writes carry on with fewer (preferred)
-                </Radio>
-              </div>
-            </Field>
-            <label className="check">
-              <input type="checkbox" checked={quorum} onChange={(e) => setQuorum(e.target.checked)} /> Failover quorum: promote only a replica a quorum
-              confirms has every commit
-            </label>
-            <Field
-              label="Failure domains"
-              hint="Pick synchronous standbys from other zones or nodes than the primary's. If too few qualify, or an instance lacks the label, CloudNativePG ignores it."
-            >
-              <div className="radio-row">
-                <Radio name="domain" value="none" current={source} onChange={setSource}>
-                  None
-                </Radio>
-                <Radio name="domain" value="pod" current={source} onChange={setSource}>
-                  Pod labels
-                </Radio>
-                <Radio name="domain" value="node" current={source} onChange={setSource}>
-                  Node labels
-                </Radio>
-              </div>
-            </Field>
-            {source !== 'none' && (
-              <Field label={`${source === 'pod' ? 'Pod' : 'Node'} label keys`} hint="Comma-separated, such as topology.kubernetes.io/zone.">
-                <input className="mono" value={keys} onChange={(e) => setKeys(e.target.value)} spellCheck={false} />
-                {domains.length > 0 && (
-                  <table className="table compact">
-                    <thead>
-                      <tr>
-                        <th>Label</th>
-                        <th>Per instance</th>
-                        <th />
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {domains.map((d) => (
-                        <tr key={d.key}>
-                          <td className="mono">{d.key}</td>
-                          <td className="mono small">
-                            {Object.entries(d.values)
-                              .sort()
-                              .map(([n, v]) => `${n}${n === s.primary ? ' (primary)' : ''}=${v}`)
-                              .join('  ')}
-                            {d.missing?.length ? <div className="error-text">missing on {d.missing.join(', ')}</div> : null}
-                          </td>
-                          <td className="right">
-                            <button type="button" className={`chip ${keyList.includes(d.key) ? 'chip-on' : ''}`} onClick={() => toggleKey(d.key)}>
-                              {keyList.includes(d.key) ? 'Using' : 'Use'}
-                            </button>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                )}
-              </Field>
-            )}
-          </>
-        )}
-        <Submit busy={busy} error={error} />
-      </form>
-    </section>
+      <table className="table compact">
+        <thead>
+          <tr>
+            <th>Standby ({q.method === 'first' ? 'priority' : 'quorum'} list)</th>
+            <th>Counts in R</th>
+            <th>Why not</th>
+          </tr>
+        </thead>
+        <tbody>
+          {q.standbys.map((s) => (
+            <tr key={s.name}>
+              <td className="mono">{s.name}</td>
+              <td>
+                <Status value={s.promotable ? 'ready' : 'no'} />
+              </td>
+              <td className="muted">{s.reason || '–'}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </>
   )
 }
 
-const RETENTION_PRESETS = ['7d', '14d', '30d', '90d']
-
-export function RetentionCard({
-  base,
-  current,
-  objectStore,
-  access,
-  onPlanned,
-}: {
-  base: string
-  current?: string
-  objectStore?: string
-  access?: Access
-  onPlanned: (p: Plan) => void
-}) {
-  const now = (current ?? '').split(' ')[0]
-  const [policy, setPolicy] = useState(now)
-  const { busy, error, submit } = usePlanSubmit(onPlanned)
-  useEffect(() => setPolicy(now), [now])
-  const perm = objectStore ? access?.editObjectStore : access?.editCluster
-  const denied = perm && !perm.allowed ? perm : undefined
-  const valid = /^[1-9][0-9]*[dwm]$/.test(policy)
+function QuorumNumber({ label, value, hint, warn }: { label: string; value: number; hint: string; warn?: boolean }) {
   return (
-    <section className="card">
-      <div className="card-head">
-        <div>
-          <h2>Retention</h2>
-          <p className="muted">
-            {objectStore ? (
-              <>
-                Set on ObjectStore <code>{objectStore}</code> (<code>spec.retentionPolicy</code>); every cluster sharing it is affected.
-              </>
-            ) : (
-              <>
-                In-core Barman Cloud: <code>spec.backup.retentionPolicy</code> on the cluster (deprecated with in-core Barman Cloud).
-              </>
-            )}{' '}
-            Keeps what is needed to restore to any point in the window; older base backups and WAL are deleted from the object store.
-          </p>
-        </div>
-      </div>
-      {denied && <Alert kind="warn">You cannot change it: {denied.reason ?? 'Kubernetes RBAC denies it'}.</Alert>}
-      <form
-        className="form"
-        onSubmit={(e) => {
-          e.preventDefault()
-          submit(`${base}/retention/plan`, { policy })
-        }}
-      >
-        <Field label="Recovery window" hint="A number and d (days), w (weeks) or m (months), such as 30d.">
-          <input className="mono" value={policy} onChange={(e) => setPolicy(e.target.value.trim())} placeholder="30d" />
-          <span className="presets">
-            {RETENTION_PRESETS.map((v) => (
-              <button type="button" key={v} className={`chip ${policy === v ? 'chip-on' : ''}`} onClick={() => setPolicy(v)}>
-                {v}
-              </button>
-            ))}
-          </span>
-        </Field>
-        {error && <Alert>{error}</Alert>}
-        <div className="actions">
-          <span className="muted">Nothing changes until you confirm the checked plan.</span>
-          {now && (
-            <button type="button" className="btn btn-secondary btn-danger" disabled={busy || !!denied} onClick={() => submit(`${base}/retention/plan`, { remove: true })}>
-              Remove policy…
-            </button>
-          )}
-          <button type="submit" className="btn btn-primary" disabled={busy || !!denied || !valid || policy === now}>
-            {busy ? 'Checking…' : 'Check plan'}
-          </button>
-        </div>
-      </form>
-    </section>
-  )
-}
-
-// planBackupDelete asks the server to plan deleting Backups of the cluster.
-export async function planBackupDelete(base: string, body: { names?: string[]; failed?: boolean; olderThanDays?: number }): Promise<Plan> {
-  return api<Plan>(`${base}/backups/delete/plan`, { method: 'POST', body })
-}
-
-export function failedCount(list: Backup[] | undefined): number {
-  return (list ?? []).filter((b) => b.phase === 'failed' || b.phase === 'walArchivingFailing').length
-}
-
-export function DeleteBackupsButton({
-  base,
-  access,
-  failed,
-  onPlanned,
-  onError,
-}: {
-  base: string
-  access?: Access
-  failed: number
-  onPlanned: (p: Plan) => void
-  onError: (e: unknown) => void
-}) {
-  const [days, setDays] = useState('90')
-  return (
-    <span className="row-actions">
-      {failed > 0 && (
-        <ActionButton
-          small
-          danger
-          access={access?.deleteBackup}
-          onClick={() => planBackupDelete(base, { failed: true }).then(onPlanned, onError)}
-        >
-          Delete {failed} failed…
-        </ActionButton>
-      )}
-      <input
-        className="mono days-input"
-        aria-label="Days"
-        type="number"
-        min={1}
-        value={days}
-        onChange={(e) => setDays(e.target.value)}
-        title="Delete backups older than this many days (never the newest completed one)"
-      />
-      <ActionButton
-        small
-        danger
-        access={access?.deleteBackup}
-        onClick={() => planBackupDelete(base, { olderThanDays: Number(days) }).then(onPlanned, onError)}
-      >
-        Delete older than {days}d…
-      </ActionButton>
-    </span>
+    <div className={`quorum-num ${warn ? 'warn' : ''}`} title={hint}>
+      <span className="quorum-label">{label}</span>
+      <span className="quorum-value">{value}</span>
+      <span className="sub">{hint}</span>
+    </div>
   )
 }

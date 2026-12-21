@@ -17,7 +17,7 @@ import (
 func intp(v int) *int             { return &v }
 func listp(v ...string) *[]string { return &v }
 
-func instancePod(name, node, zone string) *corev1.Pod {
+func syncPod(name, node, zone string) *corev1.Pod {
 	labels := map[string]string{"cnpg.io/cluster": "pg", "cnpg.io/podRole": "instance"}
 	if zone != "" {
 		labels["topology.kubernetes.io/zone"] = zone
@@ -40,7 +40,7 @@ func getPG(t *testing.T, c client.Reader) *cnpgv1.Cluster {
 func TestPlanSyncTurnOnAndEdit(t *testing.T) {
 	ctx := context.Background()
 	cl := threeNodes()
-	c := opsClient(t, cl, instancePod("pg-1", "n1", "a"), instancePod("pg-2", "n2", "b"), instancePod("pg-3", "n3", "a"))
+	c := opsClient(t, cl, syncPod("pg-1", "n1", "a"), syncPod("pg-2", "n2", "b"), syncPod("pg-3", "n3", "a"))
 
 	s, err := GetSync(ctx, c, "db", "pg")
 	if err != nil {

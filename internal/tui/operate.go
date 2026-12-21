@@ -23,7 +23,8 @@ import (
 )
 
 // OperateConfig turns on the operations screen (key O): back up now,
-// switchover, scale, hibernation, fencing, restarts, replica cluster
+// switchover, scale, hibernation, fencing, restarts, destroying an
+// instance, the node maintenance window, replica cluster
 // promotion, instance logs and credentials. The functions reach the
 // core; the screen collects input and shows plans, as the other screens do.
 type OperateConfig struct {
@@ -477,6 +478,34 @@ func (m Model) operateKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.opsPlan(func(ctx context.Context, c client.Reader) (*change.Plan, error) {
 			return cluster.PlanRestart(ctx, c, cluster.RestartRequest{Namespace: s.Namespace, Cluster: s.Name, Instance: target}, now)
 		})
+	case "z", "Z":
+		// Destroy the selected instance: z keeps its volumes, Z deletes them.
+		target := o.selectedInstance()
+		if target == "" {
+			return m, nil
+		}
+		s, keep := o.src, k == "z"
+		return m.opsPlan(func(ctx context.Context, c client.Reader) (*change.Plan, error) {
+			return cluster.PlanDestroy(ctx, c, cluster.DestroyRequest{Namespace: s.Namespace, Cluster: s.Name, Instance: target, KeepPVC: keep})
+		})
+	case "m", "M":
+		// m opens or closes the node maintenance window; M opens it with
+		// reusePVC off, or flips reusePVC while it is open.
+		if o.detail == nil {
+			return m, nil
+		}
+		s, cur := o.src, o.detail.Maintenance
+		req := cluster.MaintenanceRequest{Namespace: s.Namespace, Cluster: s.Name, InProgress: !cur.InProgress}
+		if k == "M" {
+			reuse := false
+			if cur.InProgress {
+				reuse = !cur.ReusePVC
+			}
+			req.InProgress, req.ReusePVC = true, &reuse
+		}
+		return m.opsPlan(func(ctx context.Context, c client.Reader) (*change.Plan, error) {
+			return cluster.PlanMaintenance(ctx, c, req)
+		})
 	case "p":
 		if o.detail == nil {
 			return m, nil
@@ -879,6 +908,13 @@ func (m Model) operateView() string {
 	if d.FencedError != "" {
 		b.WriteString(row("Fenced", errStyle.Render(d.FencedError)))
 	}
+	if mw := d.Maintenance; mw.InProgress {
+		v := "node maintenance window open, reusePVC on: drained instances wait for their node"
+		if !mw.ReusePVC {
+			v = "node maintenance window open, reusePVC off: drained instances are rebuilt elsewhere"
+		}
+		b.WriteString(row("Maintenance", errStyle.Render(v)+dimStyle.Render(" · m to end it")))
+	}
 	if t := d.Topology; t.Replica || t.Distributed {
 		b.WriteString(row("Replica setup", replicaWords(t)))
 	}
@@ -1063,7 +1099,8 @@ func (m Model) operateFooter() string {
 	switch m.os.stage {
 	case oMain:
 		return dimStyle.Render(ansi.Truncate("↑/↓ instance · b back up now · B backups · w switch over · i scale · l logs · a query audit · c credentials · D report · r reload · esc back", m.width, "…")) + "\n" +
-			dimStyle.Render(ansi.Truncate("e config · x/X restart instance/cluster · f/F fence instance/all · h hibernate · p promote/demote · P poolers · u upgrade · d delete cluster", m.width, "…"))
+			dimStyle.Render(ansi.Truncate("e config · x/X restart instance/cluster · f/F fence instance/all · h hibernate · p promote/demote · P poolers · u upgrade · d delete cluster", m.width, "…")) + "\n" +
+			dimStyle.Render(ansi.Truncate("z/Z destroy instance, keep/delete its volumes · m start/end node maintenance window · M with reusePVC off/flip reusePVC", m.width, "…"))
 	case oScale:
 		keys = "+/- or type · enter check · esc cancel"
 	case oReplica:

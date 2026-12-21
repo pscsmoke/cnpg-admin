@@ -103,3 +103,45 @@ func TestPromoteReplicaClusterPlan(t *testing.T) {
 		t.Fatalf("topology = %+v", d.Topology)
 	}
 }
+
+func TestDestroyAndMaintenancePlans(t *testing.T) {
+	owner := []metav1.OwnerReference{{APIVersion: "postgresql.cnpg.io/v1", Kind: "Cluster", Name: "pg", UID: "u", Controller: boolPtr(true)}}
+	labels := map[string]string{cluster.InstanceNameLabel: "pg-2", cluster.ClusterLabel: "pg"}
+	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Namespace: "db", Name: "pg-2", Labels: labels, OwnerReferences: owner}}
+	pvc := &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Namespace: "db", Name: "pg-2", Labels: labels, OwnerReferences: owner}}
+	h := newHarness(t, opsCluster(), pod, pvc)
+	ctx := context.Background()
+
+	w := h.do("POST", "/api/clusters/prod/db/pg/destroy/plan", map[string]any{"instance": "2"})
+	if w.Code != 200 {
+		t.Fatalf("destroy plan: %d %s", w.Code, w.Body)
+	}
+	p := decodeBody[planView](t, w)
+	if p.Kind != "instance.destroy" || p.Confirm != "pg-2" || !p.Destructive || len(p.Steps) != 2 {
+		t.Fatalf("plan = %+v", p)
+	}
+	if w := h.do("POST", "/api/plans/"+p.ID+"/apply", map[string]string{"confirm": "pg-2"}); w.Code != 200 {
+		t.Fatalf("apply: %d %s", w.Code, w.Body)
+	}
+	if err := h.c.Get(ctx, types.NamespacedName{Namespace: "db", Name: "pg-2"}, &corev1.PersistentVolumeClaim{}); !apierrors.IsNotFound(err) {
+		t.Fatalf("pvc: %v", err)
+	}
+
+	w = h.do("POST", "/api/clusters/prod/db/pg/maintenance/plan", map[string]any{"inProgress": true, "reusePVC": false})
+	if w.Code != 200 {
+		t.Fatalf("maintenance plan: %d %s", w.Code, w.Body)
+	}
+	p = decodeBody[planView](t, w)
+	if p.Kind != "cluster.maintenance" || p.Confirm != "pg" {
+		t.Fatalf("plan = %+v", p)
+	}
+	if w := h.do("POST", "/api/plans/"+p.ID+"/apply", map[string]string{"confirm": "pg"}); w.Code != 200 {
+		t.Fatalf("apply: %d %s", w.Code, w.Body)
+	}
+	d := decodeBody[cluster.Detail](t, h.do("GET", "/api/clusters/prod/db/pg", nil))
+	if !d.Maintenance.InProgress || d.Maintenance.ReusePVC {
+		t.Fatalf("maintenance = %+v", d.Maintenance)
+	}
+}
+
+func boolPtr(b bool) *bool { return &b }

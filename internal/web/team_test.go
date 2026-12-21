@@ -45,6 +45,11 @@ type fakeIdP struct {
 	codes  map[string]codeGrant
 	claims map[string]any // next ID token's claims, besides the standard ones
 	now    func() time.Time
+	// refresh, when set, is the refresh token handed out and honoured;
+	// revoked makes the provider refuse it, down makes it fail to answer.
+	refresh       string
+	revoked, down bool
+	refreshes     int
 }
 
 type codeGrant struct{ challenge, nonce string }
@@ -74,16 +79,33 @@ func newFakeIdP(t *testing.T, now func() time.Time) *fakeIdP {
 		g, ok := p.codes[r.Form.Get("code")]
 		delete(p.codes, r.Form.Get("code"))
 		claims := p.claims
+		refresh, revoked, down := p.refresh, p.revoked, p.down
+		isRefresh := r.Form.Get("grant_type") == "refresh_token"
+		if isRefresh {
+			p.refreshes++
+		}
 		p.mu.Unlock()
+		if isRefresh && down {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
 		sum := sha256.Sum256([]byte(r.Form.Get("code_verifier")))
-		if !ok || base64.RawURLEncoding.EncodeToString(sum[:]) != g.challenge {
+		if isRefresh {
+			ok = refresh != "" && !revoked && r.Form.Get("refresh_token") == refresh
+		} else {
+			ok = ok && base64.RawURLEncoding.EncodeToString(sum[:]) == g.challenge
+		}
+		if !ok {
 			w.WriteHeader(http.StatusBadRequest)
 			json.NewEncoder(w).Encode(map[string]string{"error": "invalid_grant"})
 			return
 		}
 		signer, _ := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: key}, (&jose.SignerOptions{}).WithHeader("kid", "k1"))
 		std := jwt.Claims{Issuer: p.srv.URL, Subject: "sub-1", Audience: jwt.Audience{"cnpg-admin"}, IssuedAt: jwt.NewNumericDate(p.now()), Expiry: jwt.NewNumericDate(p.now().Add(time.Hour))}
-		extra := map[string]any{"nonce": g.nonce}
+		extra := map[string]any{}
+		if !isRefresh {
+			extra["nonce"] = g.nonce
+		}
 		for k, v := range claims {
 			extra[k] = v
 		}
@@ -92,7 +114,11 @@ func newFakeIdP(t *testing.T, now func() time.Time) *fakeIdP {
 			t.Error(err)
 		}
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]any{"access_token": "at", "token_type": "Bearer", "expires_in": 3600, "id_token": raw})
+		out := map[string]any{"access_token": "at", "token_type": "Bearer", "expires_in": 3600, "id_token": raw}
+		if refresh != "" {
+			out["refresh_token"] = refresh
+		}
+		json.NewEncoder(w).Encode(out)
 	})
 	p.srv = httptest.NewServer(mux)
 	t.Cleanup(p.srv.Close)
@@ -355,7 +381,7 @@ func TestTeamSignInRefusals(t *testing.T) {
 }
 
 func TestTeamRefusesSystemNames(t *testing.T) {
-	h := newTeamHarness(t, func(c *TeamConfig) { c.UsernamePrefix, c.GroupsPrefix = "", "" })
+	h := newTeamHarness(t, func(c *TeamConfig) { c.UsernamePrefix, c.GroupsPrefix = "-", "-" })
 	if sc, w := h.signIn(map[string]any{"email": "a@example.com", "groups": []string{"system:masters"}}, "/"); sc != nil || w.Code != http.StatusForbidden {
 		t.Errorf("system:masters group: %d %s", w.Code, w.Body)
 	}
@@ -436,5 +462,140 @@ func TestTeamHTTPSSetsHSTS(t *testing.T) {
 	h := newTeamHarness(t, nil)
 	if w := h.send("GET", "/", nil, nil); w.Header().Get("Strict-Transport-Security") == "" {
 		t.Error("no Strict-Transport-Security header behind an https external URL")
+	}
+}
+
+// Both prefixes are required, since the server may impersonate anyone and a
+// provider's name must not match an existing Kubernetes user or group.
+func TestTeamRequiresPrefixes(t *testing.T) {
+	idp := newFakeIdP(t, func() time.Time { return t0 })
+	base := TeamConfig{Issuer: idp.srv.URL, ClientID: "cnpg-admin", ExternalURL: ext}
+	for name, c := range map[string]struct {
+		user, groups, claim string
+		want                string
+	}{
+		"neither":             {"", "", "", "--oidc-username-prefix"},
+		"no groups prefix":    {"oidc:", "", "", "--oidc-groups-prefix"},
+		"no username prefix":  {"", "oidc:", "", "--oidc-username-prefix"},
+		"both":                {"oidc:", "oidc:", "", ""},
+		"explicitly none":     {"-", "-", "", ""},
+		"groups switched off": {"oidc:", "", "-", ""},
+	} {
+		cfg := base
+		cfg.UsernamePrefix, cfg.GroupsPrefix, cfg.GroupsClaim = c.user, c.groups, c.claim
+		ta, err := newTeamAuth(context.Background(), cfg, func() time.Time { return t0 }, nil)
+		switch {
+		case c.want == "" && err != nil:
+			t.Errorf("%s: %v", name, err)
+		case c.want != "" && (err == nil || !strings.Contains(err.Error(), c.want)):
+			t.Errorf("%s: error %v, want one naming %s", name, err, c.want)
+		case c.want == "" && c.user == "-" && (ta.cfg.UsernamePrefix != "" || ta.cfg.GroupsPrefix != ""):
+			t.Errorf("%s: \"-\" was kept as a prefix", name)
+		}
+	}
+}
+
+// A session is checked again with the provider: removing the person there,
+// or from the allowed groups, ends it, and group changes take effect.
+func TestTeamSessionIsRechecked(t *testing.T) {
+	alice := func(groups ...string) map[string]any {
+		return map[string]any{"email": "alice@example.com", "email_verified": true, "groups": groups}
+	}
+	start := func(t *testing.T) (*teamHarness, *http.Cookie) {
+		h := newTeamHarness(t, func(c *TeamConfig) { c.AllowedGroups = []string{"dba"} })
+		h.idp.refresh = "rt-1"
+		sc, w := h.signIn(alice("dba"), "/")
+		if sc == nil {
+			t.Fatalf("sign-in: %d %s", w.Code, w.Body)
+		}
+		if sc.MaxAge != int(defaultTTL.Seconds()) {
+			t.Fatalf("session with a refresh token lasts %ds, want the full TTL", sc.MaxAge)
+		}
+		return h, sc
+	}
+	session := func(h *teamHarness, sc *http.Cookie) *httptest.ResponseRecorder {
+		return h.send("GET", "/api/session", []*http.Cookie{sc}, nil)
+	}
+	set := func(h *teamHarness, f func(p *fakeIdP)) {
+		h.idp.mu.Lock()
+		defer h.idp.mu.Unlock()
+		f(h.idp)
+	}
+
+	t.Run("not before it is due, then groups are read afresh", func(t *testing.T) {
+		h, sc := start(t)
+		h.now = h.now.Add(defaultCheck - time.Minute)
+		if w := session(h, sc); w.Code != http.StatusOK || h.idp.refreshes != 0 {
+			t.Fatalf("early: %d, %d refreshes", w.Code, h.idp.refreshes)
+		}
+		set(h, func(p *fakeIdP) { p.claims = alice("dba", "oncall") })
+		h.now = h.now.Add(2 * time.Minute)
+		if w := session(h, sc); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "oidc:oncall") || h.idp.refreshes != 1 {
+			t.Fatalf("after re-check: %d %s (%d refreshes)", w.Code, w.Body, h.idp.refreshes)
+		}
+		if session(h, sc); h.idp.refreshes != 1 {
+			t.Errorf("re-checked again at once: %d refreshes", h.idp.refreshes)
+		}
+	})
+	t.Run("removed at the provider", func(t *testing.T) {
+		h, sc := start(t)
+		set(h, func(p *fakeIdP) { p.revoked = true })
+		h.now = h.now.Add(defaultCheck + time.Second)
+		if w := session(h, sc); w.Code != http.StatusUnauthorized {
+			t.Fatalf("revoked: %d %s", w.Code, w.Body)
+		}
+		set(h, func(p *fakeIdP) { p.revoked = false })
+		if w := session(h, sc); w.Code != http.StatusUnauthorized {
+			t.Errorf("the ended session came back: %d", w.Code)
+		}
+	})
+	t.Run("removed from the allowed group", func(t *testing.T) {
+		h, sc := start(t)
+		set(h, func(p *fakeIdP) { p.claims = alice("eng") })
+		h.now = h.now.Add(defaultCheck + time.Second)
+		if w := session(h, sc); w.Code != http.StatusUnauthorized {
+			t.Fatalf("no longer admitted: %d %s", w.Code, w.Body)
+		}
+	})
+	t.Run("another identity", func(t *testing.T) {
+		h, sc := start(t)
+		set(h, func(p *fakeIdP) { p.claims = map[string]any{"email": "mallory@example.com", "groups": []string{"dba"}} })
+		h.now = h.now.Add(defaultCheck + time.Second)
+		if w := session(h, sc); w.Code != http.StatusUnauthorized {
+			t.Fatalf("identity changed: %d %s", w.Code, w.Body)
+		}
+	})
+	t.Run("provider unreachable", func(t *testing.T) {
+		h, sc := start(t)
+		set(h, func(p *fakeIdP) { p.down = true })
+		h.now = h.now.Add(defaultCheck + time.Second)
+		if w := session(h, sc); w.Code != http.StatusOK {
+			t.Fatalf("a short outage ended the session: %d %s", w.Code, w.Body)
+		}
+		if session(h, sc); h.idp.refreshes != 1 {
+			t.Errorf("retried at once: %d refreshes", h.idp.refreshes)
+		}
+		h.now = h.now.Add(recheckGrace)
+		if w := session(h, sc); w.Code != http.StatusUnauthorized {
+			t.Errorf("session outlived the grace period unchecked: %d", w.Code)
+		}
+	})
+}
+
+// Without a refresh token the provider cannot be asked again, so the
+// sign-in is short and signing in again is the re-check.
+func TestTeamSessionWithoutRefreshTokenIsShort(t *testing.T) {
+	h := newTeamHarness(t, nil)
+	sc, _ := h.signIn(map[string]any{"email": "alice@example.com", "email_verified": true, "groups": []string{"dba"}}, "/")
+	if sc == nil || sc.MaxAge != int(NoRefreshTTL.Seconds()) {
+		t.Fatalf("session cookie = %+v, want MaxAge %v", sc, NoRefreshTTL)
+	}
+	h.now = h.now.Add(NoRefreshTTL - time.Minute)
+	if w := h.send("GET", "/api/session", []*http.Cookie{sc}, nil); w.Code != http.StatusOK {
+		t.Errorf("before the cap: %d", w.Code)
+	}
+	h.now = h.now.Add(2 * time.Minute)
+	if w := h.send("GET", "/api/session", []*http.Cookie{sc}, nil); w.Code != http.StatusUnauthorized {
+		t.Errorf("after the cap: %d", w.Code)
 	}
 }

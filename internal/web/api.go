@@ -62,6 +62,8 @@ func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST "+c+"/hibernate/plan", s.planHibernate)
 	mux.HandleFunc("POST "+c+"/fence/plan", s.planFence)
 	mux.HandleFunc("POST "+c+"/restart/plan", s.planRestart)
+	mux.HandleFunc("POST "+c+"/destroy/plan", s.planDestroy)
+	mux.HandleFunc("POST "+c+"/maintenance/plan", s.planMaintenance)
 	mux.HandleFunc("POST "+c+"/replica/promote/plan", s.planPromote)
 	mux.HandleFunc("POST "+c+"/replica/demote/plan", s.planDemote)
 	mux.HandleFunc("GET "+c+"/poolers", s.poolers)

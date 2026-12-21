@@ -18,7 +18,7 @@ import (
 func newSyncCommand(g *globalOptions) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "sync",
-		Aliases: []string{"synchronous", "replication"},
+		Aliases: []string{"synchronous"},
 		Short:   "Show or change synchronous replication (spec.postgresql.synchronous)",
 	}
 	cmd.AddCommand(newSyncShowCommand(g), newSyncSetCommand(g))
