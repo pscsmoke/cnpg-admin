@@ -155,7 +155,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 
-	case opsDetailMsg, opsPlanMsg, opsAppliedMsg, logsMsg, logsTickMsg, credsMsg, qaSettingsMsg, qaLogsMsg, configMsg:
+	case opsDetailMsg, opsPlanMsg, opsAppliedMsg, logsMsg, logsTickMsg, credsMsg, poolersMsg, versionsMsg, qaSettingsMsg, qaLogsMsg, configMsg:
 		if m.os.active {
 			return m.updateOperate(msg)
 		}
@@ -280,6 +280,14 @@ func (m Model) updateKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.openOperate()
 	case "B":
 		return m.openBackups()
+	case "P":
+		if m.cfg.Operate != nil && m.cfg.Operate.Read != nil {
+			return m.openPoolers()
+		}
+	case "U":
+		if m.cfg.Operate != nil && m.cfg.Operate.Read != nil {
+			return m.openUpgrade()
+		}
 	case "A":
 		return m.openAudit()
 	case "M":

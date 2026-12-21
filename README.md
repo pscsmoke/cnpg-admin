@@ -198,6 +198,41 @@ unfence the instance/all, `h` hibernate or wake, `p` promote or demote the
 cluster. In the web dashboard: Restart…, Fence…, Hibernate… and Promote/Demote
 cluster… on the cluster page, and per-instance Restart… and Fence… buttons.
 
+### Connection poolers (PgBouncer)
+
+```sh
+cnpg-admin pooler list -A
+cnpg-admin pooler create pg-main --type rw --instances 2 --mode transaction --param max_client_conn=1000 -n db
+cnpg-admin pooler edit pg-main-pooler-rw --instances 3 --set default_pool_size=40 --unset max_client_conn
+cnpg-admin pooler pause pg-main-pooler-rw      # hold clients during maintenance
+cnpg-admin pooler resume pg-main-pooler-rw
+cnpg-admin pooler delete pg-main-pooler-rw
+```
+
+Poolers are CNPG `Pooler` resources; the operator runs PgBouncer and wires up
+authentication. Pause, scaling down and delete ask for the pooler's name.
+In the TUI press `P`; in the web dashboard use the Poolers tab.
+
+### PostgreSQL upgrades
+
+```sh
+cnpg-admin cluster version pg-main -n db
+cnpg-admin cluster upgrade pg-main --version 17.7 -n db                          # minor: rolling update
+cnpg-admin cluster upgrade pg-main --version 18 --server-name pg-main-pg18 --dry-run   # major, in place
+cnpg-admin cluster upgrade pg-main --major 18                                    # image catalog
+cnpg-admin cluster upgrade pg-main --version 18 --import --new-name pg-main-18   # blue/green by import
+```
+
+A minor upgrade changes the image and the operator rolls the instances. A
+major upgrade in place uses CNPG's offline `pg_upgrade` (CNPG 1.26+): the
+cluster is down while it runs and the replicas are cloned again. Pre-checks
+refuse what CNPG cannot do (another OS in the image, PostgreSQL 17.0-17.5 with
+`max_slot_wal_keep_size` set, hibernated, fenced or replica clusters, an upgrade
+already running) and warn about missing backups, extensions and the WAL
+archive (`--server-name` keeps the old major's archive clean). Asking for the
+old image after a failed upgrade plans a rollback. `--import` instead creates a
+new cluster that loads every database and role with pg_dump and leaves the
+source alone. In the TUI press `U`; in the web dashboard use the Upgrade tab.
 ### Configuration: parameters, CPU and memory, volume sizes
 
 ```sh

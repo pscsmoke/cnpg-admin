@@ -9,6 +9,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/spf13/cobra"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/pscsmoke/cnpg-admin/internal/core/audit"
 	"github.com/pscsmoke/cnpg-admin/internal/core/backup"
@@ -268,6 +269,13 @@ func operateHooks(l kube.Loader, rec *audit.Recorder) *tui.OperateConfig {
 				return err
 			})
 			return cr, err
+		},
+		Read: func(ctx context.Context, kc string, read func(context.Context, client.Reader) error) error {
+			c, err := l.Connect(kc)
+			if err != nil {
+				return err
+			}
+			return read(ctx, c.Client)
 		},
 		QueryAudit: queryAuditHooks(l),
 	}
