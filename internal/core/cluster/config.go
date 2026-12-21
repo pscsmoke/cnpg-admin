@@ -52,6 +52,8 @@ type Config struct {
 	// pods: recreate (default, rolling update) or inPlace (CNPG 1.31+,
 	// Kubernetes 1.33+).
 	ResourcesUpdateStrategy string `json:"resourcesUpdateStrategy"`
+	// Sync says in words what a commit waits for (synchronous replication).
+	Sync string `json:"sync,omitempty"`
 	// Catalog lists the parameters this major version knows, with whether
 	// a change needs a restart, so forms can say so as you type.
 	Catalog []ParameterInfo `json:"catalog,omitempty"`
@@ -186,6 +188,7 @@ func describeConfig(cl *cnpgv1.Cluster) *Config {
 		PrimaryUpdateStrategy: string(s.PrimaryUpdateStrategy),
 		PrimaryUpdateMethod:   string(s.PrimaryUpdateMethod),
 		Catalog:               Catalog(major),
+		Sync:                  syncWords(s.PostgresConfiguration.Synchronous, s.MinSyncReplicas, s.MaxSyncReplicas, s.Instances),
 	}
 	for k, v := range s.PostgresConfiguration.Parameters {
 		cfg.Parameters[k] = v

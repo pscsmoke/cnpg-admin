@@ -493,7 +493,7 @@ func (m Model) footerLine() string {
 	if m.cfg.Operate != nil {
 		keys = strings.Replace(keys, "enter details", "enter details · O operate · B backups", 1)
 		if m.cfg.Operate.Read != nil {
-			keys = strings.Replace(keys, "B backups", "B backups · P poolers · C certs · U upgrade", 1)
+			keys = strings.Replace(keys, "B backups", "B backups · P poolers · C certs · L logical/FDW · U upgrade", 1)
 		}
 	}
 	if m.cfg.Manage != nil {
@@ -527,6 +527,7 @@ func (m Model) helpView() string {
 		{"O", "operate the selected cluster: back up now, switch over, scale, logs, credentials, report, delete"},
 		{"B", "backups of the selected cluster: health, schedules (create, edit, suspend, delete)"},
 		{"P", "PgBouncer poolers of the selected cluster: create, scale, pause, pool mode, delete"},
+		{"L", "logical replication and foreign data of the selected cluster: publications, subscriptions, FDWs, foreign servers"},
 		{"C", "TLS client certificates of the selected cluster: issue, operator issuance, renew, revoke, pg_hba check"},
 		{"U", "upgrade PostgreSQL of the selected cluster: minor, major in place, or by import"},
 		{"A", "admin audit log: every change and password reveal made with cnpg-admin"},

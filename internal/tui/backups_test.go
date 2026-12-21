@@ -144,9 +144,9 @@ func TestBackupTargetKeysAndReload(t *testing.T) {
 	if !strings.Contains(screen(m), "Target") {
 		t.Fatalf("screen:\n%s", screen(m))
 	}
-	m = pressExec(m, "t")
+	m = pressExec(m, "a")
 	if m.os.stage != oTarget {
-		t.Fatalf("t should ask for a store: %v", m.os.stage)
+		t.Fatalf("a should ask for a store: %v", m.os.stage)
 	}
 	for range 40 {
 		m = press(m, "backspace")

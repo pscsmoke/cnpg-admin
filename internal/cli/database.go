@@ -55,12 +55,18 @@ func newDatabaseCommand(g *globalOptions) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "database",
 		Aliases: []string{"databases", "db"},
-		Short:   "Manage PostgreSQL databases through CNPG Database resources",
+		Short:   "Manage PostgreSQL databases through CNPG Database resources, and inspect them",
 		Long: `Manage PostgreSQL databases declaratively, through CloudNativePG Database
 resources. cnpg-admin writes the resources; the operator creates, changes and
-drops the databases. It never connects to PostgreSQL itself.`,
+drops the databases. cnpg-admin never writes to PostgreSQL itself.
+
+inspect, show, drift and query read PostgreSQL directly, read-only: they list
+databases no resource declares, show sizes and connections, compare the
+resources with what PostgreSQL has, and run read-only SQL.`,
 	}
 	cmd.AddCommand(newDatabaseListCommand(g), newDatabaseCreateCommand(g), newDatabaseDropCommand(g),
+		newDatabaseInspectCommand(g), newDatabaseShowCommand(g), newDatabaseDriftCommand(g),
+		newDatabaseQueryCommand(g), newDatabaseConsoleSetupCommand(g),
 		newDatabaseGrantCommand(g, false), newDatabaseGrantCommand(g, true), newDatabaseGrantsCommand(g))
 	return cmd
 }

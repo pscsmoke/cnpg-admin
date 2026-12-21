@@ -2,6 +2,7 @@ import { useState } from 'react'
 import {
   api,
   clusterPath,
+  errorText,
   type Access,
   type Backup,
   type ClusterDetail,
@@ -34,11 +35,14 @@ import { BackupHealthCard, ScheduleForm, SchedulesCard } from './Schedules'
 import { AttachForm, BackupTargetCard, PermissionsForm, ReloadForm, StoreForm } from './Targets'
 import { PoolerForm, PoolersCard, UpgradeCard } from './Poolers'
 import { ConfigEditor } from './Config'
+import { ConsoleCard, InspectCard } from './Inspect'
 import { ClientCertsCard } from './ClientCerts'
 import { DatabaseCreateForm, DatabaseDropForm, RestoreForm, RoleCreateForm, RoleDropForm } from './Forms'
 import { ago, duration, when } from './format'
 import { useLoad } from './hooks'
+import { ForeignDataTab, LogicalTab } from './Logical'
 import { MetricsTab } from './Metrics'
+import { DeleteBackupsButton, failedCount, planBackupDelete, RetentionCard, SyncReplicationCard } from './SyncReplication'
 import { MonitoringCard } from './Monitoring'
 import { ReplicationCard } from './Replication'
 import { PlanDialog } from './PlanDialog'
@@ -52,9 +56,13 @@ export const TABS = [
   ['metrics', 'Metrics'],
   ['backups', 'Backups'],
   ['databases', 'Databases'],
+  ['inspect', 'Inspect'],
+  ['console', 'Console'],
   ['roles', 'Roles'],
   ['certs', 'Certificates'],
   ['poolers', 'Poolers'],
+  ['logical', 'Logical'],
+  ['foreign', 'FDW'],
   ['config', 'Config'],
   ['logs', 'Logs'],
   ['upgrade', 'Upgrade'],
@@ -216,6 +224,8 @@ export function ClusterPage({ context, namespace, name, tab }: { context: string
           onPlanned={planned}
         />
       )}
+      {d && tab === 'logical' && <LogicalTab base={base} access={a} bump={bump} onPlanned={planned} />}
+      {d && tab === 'foreign' && <ForeignDataTab base={base} access={a} bump={bump} onPlanned={planned} />}
       {d && tab === 'upgrade' && <UpgradeCard key={bump} base={base} cluster={name} access={a} onPlanned={planned} />}
       {d && tab === 'audit' && <QueryAuditCard key={`qa#${bump}`} base={base} access={a} onPlanned={planned} />}
       {d && tab === 'audit' && <StatementsCard base={base} cluster={d} access={a} />}
@@ -244,10 +254,15 @@ export function ClusterPage({ context, namespace, name, tab }: { context: string
           onPlanned={planned}
         />
       )}
+      {d && tab === 'backups' && d.backupHealth && (d.backupHealth.objectStore || d.backupHealth.methods.some((m) => m.method === 'barmanObjectStore')) && (
+        <RetentionCard base={base} current={d.backupHealth.retention} objectStore={d.backupHealth.objectStore?.name} access={a} onPlanned={planned} />
+      )}
       {d && tab === 'backups' && (
         <Backups
           base={base}
           canRestore={a?.restore}
+          access={a}
+          onPlanned={planned}
           bump={bump}
           onRestore={(b) => {
             setRestoreBackup(b)
@@ -274,7 +289,10 @@ export function ClusterPage({ context, namespace, name, tab }: { context: string
           onDrop={(role) => setDialog({ kind: 'dropRole', role })}
         />
       )}
+      {d && tab === 'inspect' && <InspectCard key={`inspect#${bump}`} base={base} access={a} />}
+      {d && tab === 'console' && <ConsoleCard base={base} cluster={d} access={a} onPlanned={planned} />}
       {d && tab === 'certs' && <ClientCertsCard base={base} cluster={name} access={a} bump={bump} onPlanned={planned} />}
+      {d && tab === 'config' && <SyncReplicationCard base={base} access={a} bump={bump} onPlanned={planned} />}
       {d && tab === 'config' && <ConfigEditor base={base} access={a} bump={bump} onPlanned={planned} />}
       {d && tab === 'config' && (
         <section className="card">
@@ -783,15 +801,21 @@ function Stat({ label, value, mono, warn, title }: { label: string; value: strin
 function Backups({
   base,
   canRestore,
+  access,
+  onPlanned,
   bump,
   onRestore,
 }: {
   base: string
   canRestore?: Access[string]
+  access?: Access
+  onPlanned: (p: Plan) => void
   bump: number
   onRestore: (backup: string) => void
 }) {
   const list = useLoad(() => api<Backup[]>(`${base}/backups`), `${base}#${bump}`, REFRESH_MS)
+  const [error, setError] = useState<string>()
+  const fail = (e: unknown) => setError(errorText(e))
   if (list.error && !list.data) return <Alert>{list.error}</Alert>
   if (!list.data)
     return (
@@ -802,6 +826,14 @@ function Backups({
   if (list.data.length === 0) return <Empty>No Backup resources for this cluster.</Empty>
   return (
     <section className="card">
+      <div className="card-head">
+        <div>
+          <h2>Backups</h2>
+          <p className="muted">Deleting a Barman Cloud Backup removes only the record; the data stays in the object store until retention removes it.</p>
+        </div>
+        <DeleteBackupsButton base={base} access={access} failed={failedCount(list.data)} onPlanned={onPlanned} onError={fail} />
+      </div>
+      {error && <Alert>{error}</Alert>}
       <table className="table">
         <thead>
           <tr>
@@ -830,11 +862,16 @@ function Backups({
               <td title={when(b.stopped)}>{b.stopped ? `${ago(b.stopped)} ago` : '–'}</td>
               <td className="mono">{b.backupID || '–'}</td>
               <td className="right">
-                {b.phase === 'completed' && (
-                  <ActionButton small access={canRestore} onClick={() => onRestore(b.name)}>
-                    Restore…
+                <span className="row-actions">
+                  {b.phase === 'completed' && (
+                    <ActionButton small access={canRestore} onClick={() => onRestore(b.name)}>
+                      Restore…
+                    </ActionButton>
+                  )}
+                  <ActionButton small danger access={access?.deleteBackup} onClick={() => planBackupDelete(base, { names: [b.name] }).then(onPlanned, fail)}>
+                    Delete…
                   </ActionButton>
-                )}
+                </span>
               </td>
             </tr>
           ))}
@@ -865,7 +902,7 @@ function Databases({
       <div className="card-head">
         <p className="muted">
           Databases declared as CNPG <code>Database</code> resources. The operator creates and drops them; cnpg-admin never
-          connects to PostgreSQL.
+          writes to PostgreSQL. The Inspect tab shows every database PostgreSQL has, including unmanaged ones, and drift.
         </p>
         <ActionButton access={access?.createDatabase} onClick={onCreate}>
           New database…

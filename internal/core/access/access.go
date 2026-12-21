@@ -54,8 +54,10 @@ func ClusterChecks(namespace, cluster, appSecret, superuserSecret string) []Chec
 		{Key: "createSchedule", Verb: "create", Group: cnpgGroup, Resource: "scheduledbackups", Namespace: namespace},
 		{Key: "editSchedule", Verb: "patch", Group: cnpgGroup, Resource: "scheduledbackups", Namespace: namespace},
 		{Key: "deleteSchedule", Verb: "delete", Group: cnpgGroup, Resource: "scheduledbackups", Namespace: namespace},
+		{Key: "deleteBackup", Verb: "delete", Group: cnpgGroup, Resource: "backups", Namespace: namespace},
 		// Backup targets: Barman Cloud plugin ObjectStores (and the
-		// credentials Secret a new one may come with).
+		// credentials Secret a new one may come with). Retention on the
+		// plugin is set on the ObjectStore too.
 		{Key: "listObjectStores", Verb: "list", Group: barmanGroup, Resource: "objectstores", Namespace: namespace},
 		{Key: "createObjectStore", Verb: "create", Group: barmanGroup, Resource: "objectstores", Namespace: namespace},
 		{Key: "editObjectStore", Verb: "patch", Group: barmanGroup, Resource: "objectstores", Namespace: namespace},
@@ -78,10 +80,25 @@ func ClusterChecks(namespace, cluster, appSecret, superuserSecret string) []Chec
 		{Key: "createPooler", Verb: "create", Group: cnpgGroup, Resource: "poolers", Namespace: namespace},
 		{Key: "editPooler", Verb: "patch", Group: cnpgGroup, Resource: "poolers", Namespace: namespace},
 		{Key: "deletePooler", Verb: "delete", Group: cnpgGroup, Resource: "poolers", Namespace: namespace},
+		// Logical replication; a subscription from a new source also patches the Cluster.
+		{Key: "listPublications", Verb: "list", Group: cnpgGroup, Resource: "publications", Namespace: namespace},
+		{Key: "createPublication", Verb: "create", Group: cnpgGroup, Resource: "publications", Namespace: namespace},
+		{Key: "dropPublication", Verb: "delete", Group: cnpgGroup, Resource: "publications", Namespace: namespace},
+		{Key: "listSubscriptions", Verb: "list", Group: cnpgGroup, Resource: "subscriptions", Namespace: namespace},
+		{Key: "createSubscription", Verb: "create", Group: cnpgGroup, Resource: "subscriptions", Namespace: namespace},
+		{Key: "dropSubscription", Verb: "delete", Group: cnpgGroup, Resource: "subscriptions", Namespace: namespace},
+		// Foreign data wrappers and servers patch the Database resource.
+		{Key: "editForeignData", Verb: "patch", Group: cnpgGroup, Resource: "databases", Namespace: namespace},
 		// An in-place upgrade patches the Cluster; one by import creates one.
 		{Key: "upgrade", Verb: "patch", Group: cnpgGroup, Resource: "clusters", Namespace: namespace, Name: cluster},
 		{Key: "logs", Verb: "get", Group: "", Resource: "pods/log", Namespace: namespace},
 		{Key: "metrics", Verb: "get", Group: "", Resource: "pods/proxy", Namespace: namespace},
+		// Inspection runs fixed read-only queries with psql over pods/exec;
+		// the query console port-forwards and reads its role's Secret.
+		{Key: "inspect", Verb: "create", Group: "", Resource: "pods/exec", Namespace: namespace},
+		{Key: "console", Verb: "create", Group: "", Resource: "pods/portforward", Namespace: namespace},
+		{Key: "consoleSecret", Verb: "get", Group: "", Resource: "secrets", Namespace: namespace, Name: cluster + "-cnpg-admin-readonly"},
+		{Key: "consoleSetup", Verb: "create", Group: "", Resource: "secrets", Namespace: namespace},
 		// Client certificates: listing reads every Secret in the namespace;
 		// issuing creates one, renewing updates it, revoking deletes it.
 		{Key: "listClientCerts", Verb: "list", Group: "", Resource: "secrets", Namespace: namespace},

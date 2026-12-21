@@ -9,7 +9,7 @@ BARMAN_CRD        := $(CACHE)/barman-cloud-$(BARMAN_VERSION)-objectstores.yaml
 VERSION           ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS           := -X github.com/pscsmoke/cnpg-admin/internal/cli.Version=$(VERSION)
 
-.PHONY: build test test-integration lint fmt web web-check
+.PHONY: build test test-integration lint fmt web web-check envtest demo screenshots docs docs-check
 
 build:
 	go build -ldflags "$(LDFLAGS)" -o bin/cnpg-admin ./cmd/cnpg-admin
@@ -26,14 +26,18 @@ $(PROMOP_CRDS)/podmonitors.yaml $(PROMOP_CRDS)/prometheuses.yaml:
 	mkdir -p $(PROMOP_CRDS)
 	curl -sSLf -o $@ https://raw.githubusercontent.com/prometheus-operator/prometheus-operator/v$(PROMOP_VERSION)/example/prometheus-operator-crd/monitoring.coreos.com_$(notdir $@)
 
+# Downloads the API server and etcd binaries envtest runs.
+envtest:
+	mkdir -p $(CACHE)
+	go run sigs.k8s.io/controller-runtime/tools/setup-envtest@latest use $(ENVTEST_K8S) --bin-dir $(CACHE)/envtest -p path > $(CACHE)/envtest-path
+
 # The Barman Cloud plugin's ObjectStore CRD, for backup targets.
 $(BARMAN_CRD):
 	mkdir -p $(CACHE)
 	curl -sSLf -o $@ https://raw.githubusercontent.com/cloudnative-pg/plugin-barman-cloud/v$(BARMAN_VERSION)/config/crd/bases/barmancloud.cnpg.io_objectstores.yaml
 
 # Runs the CLI against a real API server (envtest) with the CNPG CRDs installed.
-test-integration: $(CNPG_MANIFEST) $(PROMOP_CRDS)/podmonitors.yaml $(PROMOP_CRDS)/prometheuses.yaml $(BARMAN_CRD)
-	go run sigs.k8s.io/controller-runtime/tools/setup-envtest@latest use $(ENVTEST_K8S) --bin-dir $(CACHE)/envtest -p path > $(CACHE)/envtest-path
+test-integration: envtest $(CNPG_MANIFEST) $(PROMOP_CRDS)/podmonitors.yaml $(PROMOP_CRDS)/prometheuses.yaml $(BARMAN_CRD)
 	KUBEBUILDER_ASSETS="$$(cat $(CACHE)/envtest-path)" CNPG_CRDS=$(CNPG_MANIFEST) PROMOP_CRDS=$(PROMOP_CRDS) BARMAN_CRD=$(BARMAN_CRD) \
 		go test -tags integration -count=1 ./test/integration/...
 
@@ -53,3 +57,22 @@ web:
 web-check: web
 	@git diff --exit-code --stat -- internal/web/dist || (echo "internal/web/dist is stale: run make web and commit it"; exit 1)
 	@test -z "$$(git status --porcelain -- internal/web/dist)" || (echo "untracked files in internal/web/dist: run make web and commit them"; git status --porcelain -- internal/web/dist; exit 1)
+
+# A throwaway fleet to try cnpg-admin on, or to take screenshots from: API
+# servers with the CNPG CRDs and seeded clusters (hack/demo). Prints a
+# kubeconfig path; use it with KUBECONFIG=... cnpg-admin serve. Ctrl+C stops it.
+demo: envtest $(CNPG_MANIFEST)
+	KUBEBUILDER_ASSETS="$$(cat $(CACHE)/envtest-path)" CNPG_CRDS=$(CNPG_MANIFEST) go run ./hack/demo
+
+# Regenerates docs/images from the demo (needs Playwright and tmux; see
+# hack/screenshots/run.sh).
+screenshots: build envtest $(CNPG_MANIFEST)
+	KUBEBUILDER_ASSETS="$$(cat $(CACHE)/envtest-path)" CNPG_CRDS=$(CNPG_MANIFEST) hack/screenshots/run.sh
+
+# Regenerates the CLI reference from the commands' help.
+docs:
+	go run ./hack/clidocs docs/reference/cli.md
+
+# Fails if docs/reference/cli.md does not match the commands.
+docs-check: docs
+	@git diff --exit-code --stat -- docs/reference || (echo "docs/reference is stale: run make docs and commit it"; exit 1)
