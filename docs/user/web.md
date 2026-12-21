@@ -43,8 +43,8 @@ cluster tab (`#/cluster/CONTEXT/NAMESPACE/NAME/TAB`).
   out.
 - **The table**: context, cluster and namespace, health (with the
   operator's phase when it is working), ready instances, primary, last
-  backup, backup grade, version check, and live metrics with a TPS
-  sparkline. Sort by any column, filter by text, health or context, and
+  backup, backup grade, version check, failover readiness, and live
+  metrics with a TPS sparkline. Sort by any column, filter by text, health or context, and
   choose columns. Problems sort first.
 
 ## Cluster page
@@ -53,8 +53,8 @@ cluster tab (`#/cluster/CONTEXT/NAMESPACE/NAME/TAB`).
 
 The header shows health and the operator's phase, and the actions:
 **Back up now**, **Switch over**, **Scale**, **Restart**, **Fence**,
-**Hibernate**, **Diagnostics report** (downloads a Markdown report) and
-**Delete**. Actions your RBAC does not allow are greyed out, with the
+**Hibernate**, **Node maintenance**, **Diagnostics report** (downloads a
+Markdown report) and **Delete**. Actions your RBAC does not allow are greyed out, with the
 reason on hover.
 
 The **Overview** tab has:
@@ -63,7 +63,9 @@ The **Overview** tab has:
   backup and backup health, earliest restorable point, PostgreSQL version,
   next certificate expiry.
 - **Instances**, with role, status, timeline and IP, and per-instance
-  **Promote** (switch over to it), **Restart** and **Fence**.
+  **Promote** (switch over to it), **Restart**, **Fence** and **Destroy**.
+- **Failover readiness**: synchronous replication, the failover quorum
+  verdict and any diverged instances (see [Monitoring](monitoring.md#failover-readiness)).
 - **Connect**: the read-write, read-only and any-instance services, the
   app credentials Secret (**Show** reveals the password, and the reveal is
   audited), and where backups go.

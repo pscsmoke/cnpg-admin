@@ -15,7 +15,8 @@ protected, and how to keep them.
 ## Admin audit: the local file
 
 Every change cnpg-admin applies (CLI, TUI or web) and every password it
-reveals is appended as one JSON line to:
+reveals is appended as two JSON lines under one ID (a `started` line before
+it runs, then the outcome) to:
 
 1. `--audit-log PATH`, else
 2. `$CNPG_ADMIN_AUDIT_LOG`, else
@@ -42,7 +43,8 @@ A record:
   "result": "applied",
   "durationMs": 4,
   "event": "written",
-  "prev": "…sha256 of the previous line…"
+  "prev": "…sha256 of the previous line…",
+  "mac": "…HMAC-SHA256, when a key is set…"
 }
 ```
 
@@ -54,20 +56,37 @@ A record:
 | `interface` | `cli`, `tui` or `web`. |
 | `action` | Such as `cluster.switchover`, `database.drop`, `credentials.reveal`. |
 | `details`, `diff`, `steps` | What the plan said and the exact API calls. |
-| `result`, `error` | `applied`, `failed` or `revealed`, and the error for a failure. |
+| `result`, `error` | `started`, then `applied`, `failed` or `revealed`, and the error for a failure. |
 | `event` | Whether the Kubernetes Event was written (or why not). |
 | `prev` | SHA-256 of the previous line: the hash chain. |
 
-**Fail-closed.** If the file cannot be written, the change is refused before
-it runs. In a container, mount a writable volume for it (the team mode
-Deployment does).
+**Fail-closed.** The `started` line is written before the change runs; if
+it cannot be written, the change is refused. So nothing takes effect
+unrecorded, even if cnpg-admin is killed half way: `audit verify` lists
+actions that started and have no outcome. In a container, mount a writable
+volume for the file (the team mode Deployment does).
 
 **Tamper evidence.** Each line carries the hash of the line before it, so
 `cnpg-admin audit verify` detects edited, removed or inserted lines and
 exits 3 if the chain is broken. It prints the last hash: keep it somewhere
-else (a ticket, a log store) to also notice lines cut from the end. The
-chain is not keyed, so someone who can write the file can rewrite it
-consistently; ship the file off the machine if that matters (below).
+else (a ticket, a log store) to also notice lines cut from the end.
+
+The chain alone only shows careless edits, because someone who can write the
+file can change a record and recompute every hash after it. Two things close
+that gap:
+
+- **A signing key.** Put at least 16 random bytes in a file and pass
+  `--audit-key-file` (or `$CNPG_ADMIN_AUDIT_KEY_FILE`, or the key itself in
+  `$CNPG_ADMIN_AUDIT_KEY`). Every record then carries an HMAC-SHA256, and
+  `audit verify` with the key finds any record that was changed, forged or
+  written without it. Keep the key where the log's writers cannot read it,
+  such as a Kubernetes Secret (the team mode Deployment reads one) or a
+  root-owned file. Generate one with `openssl rand -hex 32`.
+- **Events as anchors.** Each Event carries a hash of the file as it stood
+  when the action began. `audit verify --events` compares the file with the
+  Events on your clusters, so a file that was rewritten or shortened does
+  not match. This covers the last hour or so, unless you ship Events
+  elsewhere.
 
 **Who sees it.** The file is local. In single-user mode, each admin's
 records are on their own machine. In team mode it is one file on the

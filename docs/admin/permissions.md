@@ -28,7 +28,7 @@ aggregated ClusterRoles. Each includes the ones above it.
 | ---- | --- |
 | `cnpg-admin-viewer` | See the fleet, clusters, backups, schedules, databases, roles, poolers, events, versions, live metrics and logs. |
 | `cnpg-admin-operator` | Viewer, plus back up now, switch over, scale, restart, fence, hibernate, replica cluster promote/demote, PostgreSQL configuration, query audit settings, backup schedules and poolers. |
-| `cnpg-admin-dba` | Operator, plus databases and roles, connection credentials, creating and restoring clusters, upgrades by import, and deleting clusters. |
+| `cnpg-admin-dba` | Operator, plus databases and roles, connection credentials, creating and restoring clusters, upgrades by import, destroying instances, and deleting clusters. |
 
 Kubernetes' built-in `view`, `edit` and `admin` roles do **not** cover CNPG
 resources unless CNPG's own aggregated roles are installed; use these or
@@ -49,6 +49,9 @@ All CNPG resources are in API group `postgresql.cnpg.io`.
 | Switch over, restart primary | `patch` `clusters/status` |
 | Scale, hibernate, fence, rolling restart, configuration, query audit, replica clusters, minor/major upgrade in place | `patch` `clusters` |
 | Restart one replica | `delete` `pods` |
+| Destroy an instance | `delete` `pods`, `jobs` (group `batch`) and `persistentvolumeclaims`; `patch` `persistentvolumeclaims` with `--keep-pvc` |
+| Node maintenance window | `patch` `clusters` |
+| Failover readiness | `get`, `list` `failoverquorums` |
 | Create, restore, upgrade by import | `create` `clusters` (and `create` `scheduledbackups` when the new cluster gets a schedule) |
 | Delete a cluster | `delete` `clusters`; `list` `persistentvolumeclaims` and the CNPG kinds for the plan |
 | Databases | `list`, `create`, `patch`, `delete` `databases` |
@@ -61,10 +64,12 @@ All CNPG resources are in API group `postgresql.cnpg.io`.
 | Monitoring setup `--apply` | `create` on what it writes: `podmonitors` (`monitoring.coreos.com` or `azmonitoring.coreos.com`), or the OpenTelemetry Collector's ConfigMap, Deployment and RBAC |
 | Audit Events | `create` `events` (`events.k8s.io`) on the cluster's namespace; optional, a change is never blocked by it |
 | Audit Events from every admin | `list` `events` |
+| `audit verify --events` | `list` `events` in every namespace |
+| Metrics from a backend, in team mode | `get` `pods/proxy` in the cluster's namespace (checked by the server before it queries the backend with its own credentials) |
 
 Reading metrics from a Prometheus-compatible backend instead of the
-exporter uses the backend's own credentials, not Kubernetes RBAC; see
-[Security](security.md#known-limitations).
+exporter uses the backend's credentials; in team mode the server first
+checks that the person may `get` `pods/proxy` in the cluster's namespace.
 
 ## Granting access
 

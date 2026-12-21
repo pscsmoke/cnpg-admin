@@ -93,7 +93,7 @@ Each cluster's health is rolled up from its CNPG status:
 | Health | Meaning |
 | ------ | ------- |
 | **Healthy** | The operator reports a healthy cluster and every instance is ready. |
-| **Degraded** | Some instances are not ready, or none are. |
+| **Degraded** | Some instances are not ready, or none are; or failover is blocked or an instance diverged (see [failover readiness](monitoring.md#failover-readiness)). |
 | **Working** | The operator is acting: a switchover, an upgrade, a new replica. |
 | **Unknown** | The operator has not reported status yet. |
 

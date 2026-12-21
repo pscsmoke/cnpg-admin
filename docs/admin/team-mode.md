@@ -62,7 +62,7 @@ sequenceDiagram
 
    ```sh
    # set the image, --external-url, --oidc-issuer, --oidc-client-id, claims and allowed groups,
-   # and the client secret in the cnpg-admin-oidc Secret
+   # and the client secret and audit signing key in the cnpg-admin-oidc Secret
    kubectl apply -f deploy/team-mode/deployment.yaml
    ```
 
@@ -81,8 +81,9 @@ The same thing by hand:
 CNPG_ADMIN_OIDC_CLIENT_SECRET=... cnpg-admin serve --auth oidc --in-cluster \
   --addr :8484 --external-url https://cnpg-admin.example.com \
   --oidc-issuer https://login.example.com --oidc-client-id cnpg-admin \
-  --oidc-groups-prefix oidc: --oidc-allowed-groups dba,platform \
-  --audit-log /var/lib/cnpg-admin/audit.jsonl
+  --oidc-username-prefix oidc: --oidc-groups-prefix oidc: \
+  --oidc-scopes profile,email,offline_access --oidc-allowed-groups dba,platform \
+  --audit-log /var/lib/cnpg-admin/audit.jsonl --audit-key-file /etc/cnpg-admin/audit-key
 ```
 
 ## Register the OIDC client
@@ -93,7 +94,9 @@ Any OIDC provider works (Entra ID, Okta, Google, Keycloak, Dex, Auth0...).
 - Redirect URI: `<external-url>/auth/callback`, for example
   `https://cnpg-admin.example.com/auth/callback`.
 - Scopes: `openid` plus `profile` and `email` by default (`--oidc-scopes`);
-  add `groups` if your provider needs it to include the groups claim.
+  add `offline_access` so the provider issues a refresh token (sessions are
+  re-checked with it), and `groups` if your provider needs it to include
+  the groups claim.
 - Put the client secret in `CNPG_ADMIN_OIDC_CLIENT_SECRET` (the Deployment
   reads it from the `cnpg-admin-oidc` Secret). It is never a flag, so it
   does not show in process lists.
@@ -120,9 +123,14 @@ cnpg-admin, so the same RoleBindings work for `kubectl` and the dashboard:
 | API server flag | cnpg-admin flag | Default |
 | --------------- | --------------- | ------- |
 | `--oidc-username-claim` | `--oidc-username-claim` | `email` |
-| `--oidc-username-prefix` | `--oidc-username-prefix` | none |
+| `--oidc-username-prefix` | `--oidc-username-prefix` | **required** (`-` for none) |
 | `--oidc-groups-claim` | `--oidc-groups-claim` | `groups` |
-| `--oidc-groups-prefix` | `--oidc-groups-prefix` | none |
+| `--oidc-groups-prefix` | `--oidc-groups-prefix` | **required** unless `--oidc-groups-claim -` (`-` for none) |
+
+The prefixes are required because the server can act as anyone: without
+one, a name your identity provider controls could match a user or group
+that already has rights in the cluster. Pass `-` only once you have checked
+that cannot happen.
 
 `--oidc-allowed-groups` admits only members of the listed groups (claim
 values, before the prefix). Use it: without it, anyone your provider lets
@@ -156,8 +164,20 @@ subjects: [{ kind: Group, name: "oidc:dba", apiGroup: rbac.authorization.k8s.io 
 
 - **One replica.** Sessions are kept in memory: run one replica, and a
   restart signs everyone out. The Deployment uses the `Recreate` strategy.
-- **Sessions** last `--session-ttl` (default 8h). Group changes take effect
-  at the next sign-in.
+- **Sessions** last at most `--session-ttl` (default 8h). Every
+  `--session-recheck` (default 15m) a session is checked again with the
+  provider using its refresh token: someone removed there, or from the
+  allowed groups, is signed out, and group changes take effect. Without a
+  refresh token (no `offline_access`; Google uses `access_type=offline`
+  instead and is not covered) a sign-in lasts at most an hour. If the
+  provider is unreachable, a session carries on for up to an hour.
+- **Plans**: each person can have at most 20 waiting.
+- **Metrics backends** are queried with the server's credentials, so the
+  server first checks that the person may `get` `pods/proxy` in the
+  cluster's namespace.
+- **Audit key**: the Deployment reads a signing key from the
+  `cnpg-admin-oidc` Secret (`CNPG_ADMIN_AUDIT_KEY`), so someone who can
+  reach the audit volume but not the Secret cannot rewrite the log.
 - **Audit log.** One file on the server's volume, so point `--audit-log` at
   a volume that outlives the pod. Kubernetes RBAC does not cover that file,
   so the Audit page shows each person only their own records; the shared
@@ -183,8 +203,10 @@ subjects: [{ kind: Group, name: "oidc:dba", apiGroup: rbac.authorization.k8s.io 
 | `--oidc-username-claim`, `--oidc-username-prefix` | How the user name is formed. |
 | `--oidc-groups-claim`, `--oidc-groups-prefix` | How groups are formed (`-` for no groups claim). |
 | `--oidc-allowed-groups` | Only admit members of these groups. |
-| `--session-ttl` | How long a sign-in lasts (default 8h). |
+| `--session-ttl` | How long a sign-in lasts at most (default 8h). |
+| `--session-recheck` | How often a session is re-checked with the provider (default 15m). |
 | `--audit-log` | Where the audit file lives; must be writable. |
+| `--audit-key-file` | Key that signs audit records (or `CNPG_ADMIN_AUDIT_KEY`). |
 | `--allowed-host` | Extra host names the browser may use. |
 
 See also [Security](security.md) for what to protect and the current

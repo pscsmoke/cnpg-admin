@@ -8,7 +8,7 @@
 #   cnpg-admin-operator  + day-to-day operations: back up, switch over, scale,
 #                        restart, fence, hibernate, schedules, poolers, config
 #   cnpg-admin-dba       + databases and roles, credentials, create, restore,
-#                        upgrade and delete clusters
+#                        upgrade and delete clusters, destroy instances
 #
 # See docs/admin/permissions.md for what each feature needs.
 apiVersion: rbac.authorization.k8s.io/v1
@@ -19,7 +19,7 @@ metadata:
     cnpg-admin.io/aggregate-to-operator: "true"
 rules:
   - apiGroups: ["postgresql.cnpg.io"]
-    resources: ["clusters", "backups", "scheduledbackups", "databases", "databaseroles", "poolers", "imagecatalogs", "clusterimagecatalogs"]
+    resources: ["clusters", "backups", "scheduledbackups", "databases", "databaseroles", "poolers", "imagecatalogs", "clusterimagecatalogs", "failoverquorums"]
     verbs: ["get", "list", "watch"]
   - apiGroups: ["barmancloud.cnpg.io"]
     resources: ["objectstores"]
@@ -122,3 +122,14 @@ rules:
   - apiGroups: [""]
     resources: ["secrets"]
     verbs: ["get"]
+  # Destroying an instance: its pod, jobs and volumes (or, with --keep-pvc,
+  # detaching the volumes).
+  - apiGroups: [""]
+    resources: ["pods", "persistentvolumeclaims"]
+    verbs: ["delete"]
+  - apiGroups: [""]
+    resources: ["persistentvolumeclaims"]
+    verbs: ["patch"]
+  - apiGroups: ["batch"]
+    resources: ["jobs"]
+    verbs: ["list", "delete"]

@@ -11,6 +11,8 @@ started](README.md#every-change-is-a-plan).
 - [Hibernate and wake](#hibernate-and-wake)
 - [Fence and unfence](#fence-and-unfence)
 - [Replica clusters: promote and demote](#replica-clusters-promote-and-demote)
+- [Destroy an instance](#destroy-an-instance)
+- [Node maintenance window](#node-maintenance-window)
 - [Connection details](#connection-details)
 - [Delete a cluster](#delete-a-cluster)
 
@@ -140,6 +142,49 @@ standalone replica cluster (`spec.replica.enabled`) is promoted by turning
 `enabled` off, which detaches it for good.
 
 - **TUI:** `O`, then `p`. **Web:** **Promote/Demote cluster…**.
+
+## Destroy an instance
+
+To replace a broken replica (for example a diverged one, see [failover
+readiness](monitoring.md#failover-readiness)), destroy it and let the
+operator build a new one:
+
+```sh
+cnpg-admin cluster destroy orders orders-3 -n db            # pod, jobs and volumes
+cnpg-admin cluster destroy orders 3 --keep-pvc -n db        # keep the volumes, detached from the cluster
+```
+
+Like `kubectl cnpg destroy`: it deletes the instance's pod and jobs, then
+its PersistentVolumeClaims, or with `--keep-pvc` removes their Cluster owner
+reference and marks them `cnpg.io/pvcStatus=detached` (a later destroy
+without `--keep-pvc` deletes those). `spec.instances` does not change, so
+the operator creates a new instance with a new name. Destroying the primary
+makes the operator fail over, and the plan says so.
+
+- **TUI:** `O`, then `z` (keep volumes) or `Z` (delete them).
+- **Web:** **Destroy…** on an instance.
+
+## Node maintenance window
+
+Before draining nodes for Kubernetes maintenance, open the cluster's node
+maintenance window:
+
+```sh
+cnpg-admin cluster maintenance set orders -n db             # reusePVC kept (CNPG's default: on)
+cnpg-admin cluster maintenance set orders --reuse-pvc=false -n db
+cnpg-admin cluster maintenance unset orders -n db
+```
+
+This patches `spec.nodeMaintenanceWindow` like `kubectl cnpg maintenance
+set|unset`, one cluster at a time. With reusePVC on, the operator removes
+the PodDisruptionBudgets and an instance on a drained node waits for the
+node to come back; off, it is rebuilt elsewhere on a new volume. Unlike the
+plugin, `unset` leaves reusePVC as it is.
+
+- **TUI:** `O`, then `m` (open or close the window) or `M` (open it with
+  reusePVC off, or flip reusePVC).
+- **Web:** **Node maintenance…** on the cluster page; a banner shows while
+  the window is open.
 
 ## Connection details
 

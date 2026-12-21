@@ -19,7 +19,8 @@
   and admission webhooks, shown, confirmed (typed names for risky ones) and
   applied exactly as shown, with optimistic preconditions.
 - **Audited.** Every change and password reveal is recorded locally
-  (hash-chained) and as a Kubernetes Event; the API server's own audit log
+  (hash-chained, optionally signed, written before the change runs) and as
+  a Kubernetes Event; the API server's own audit log
   names the real person.
 - **Secrets stay masked.** Passwords are shown only on explicit request,
   which is audited. Diagnostics reports never read Secrets.
@@ -49,7 +50,10 @@ Team mode:
 - [ ] HTTPS in front, `--external-url https://...` (enables HSTS).
 - [ ] `--oidc-allowed-groups` set, so only intended people can sign in.
 - [ ] `--oidc-username-prefix` / `--oidc-groups-prefix` set to match your
-      API server, so OIDC names cannot collide with other identities.
+      API server (they are required; `-` means none).
+- [ ] `offline_access` in `--oidc-scopes`, so sessions are re-checked.
+- [ ] An audit signing key (`--audit-key-file` or the Secret the shipped
+      Deployment reads).
 - [ ] `deploy/team-mode/rbac.yaml` unchanged (impersonate only), the
       namespace locked down as above.
 - [ ] Pod security as in the shipped Deployment: non-root, read-only root
@@ -70,34 +74,30 @@ Team mode:
 | Cross-site scripting | Strict Content-Security-Policy: scripts and styles only from the binary plus a per-response nonce; React escapes content; no inline handlers. |
 | Malicious log content | Terminal control characters are stripped from log and pgaudit fields before display, in the TUI, CLI and web. |
 | Forged or replayed changes | The browser applies a plan id, not a manifest; plans are built and dry-run server-side, applied once, expire after 10 minutes, and in team mode belong to the person who made them. |
-| Sign-in attacks | Authorization code flow with PKCE, `state` and `nonce`; ID token verified against the issuer; `email_verified` required when the user name is an email; `system:` identities refused. |
+| Sign-in attacks | Authorization code flow with PKCE, `state` and `nonce` (kept in an encrypted cookie); ID token verified against the issuer; `email_verified` required when the user name is an email; `system:` identities refused; user and group prefixes required. |
 | Slow clients | `http.Server` read, write and idle timeouts. |
 
 ## Known limitations
 
 These are known and documented; decide whether they matter for you:
 
-- **Audit chain is unkeyed** and records are written after the change
-  runs. Someone who can write the file can rewrite the whole chain
-  consistently, and a crash between the change and the write can lose a
-  record (the API server audit log still has the call). Ship the file
-  elsewhere for stronger guarantees.
-- **Team mode prefixes are optional.** Without `--oidc-*-prefix`, an IdP
-  group named like an existing Kubernetes group (other than `system:`) maps
-  onto it. Set prefixes.
-- **Sessions are not re-checked** against the IdP during `--session-ttl`;
-  removing someone from a group takes effect at their next sign-in. Shorten
-  the TTL or restart the server to force it.
-- **Sessions are in memory:** one replica only.
-- **Metrics backends use the server's credentials,** not the signed-in
-  person's: anyone who can open a cluster's Metrics tab sees what the
-  backend returns for it. RBAC on the Kubernetes side still decides which
-  clusters they can open.
-- **No rate limiting** on sign-in, and no caps on plans or metrics
-  collectors per person. Put the dashboard behind your ingress's rate
-  limiting.
-- **Refresh tokens, multi-replica sessions and Entra ID group overage**
-  (users in very many groups) are not supported yet.
+- **Audit signing is opt-in.** Without `--audit-key-file`, someone who can
+  write the audit file can rewrite the whole chain consistently;
+  `audit verify --events` only catches that within the Events' lifetime
+  (about an hour). Set a key in team mode, and ship the file elsewhere.
+- **Sessions are in memory:** one replica only, and a restart signs everyone
+  out.
+- **Session re-checks need a refresh token.** Without `offline_access` (and
+  for Google, which is not covered) a sign-in lasts at most an hour and
+  signing in again is the check. If the provider is unreachable, a session
+  carries on for up to an hour.
+- **Metrics backends use the server's credentials.** The server checks the
+  person may `get` `pods/proxy` in the cluster's namespace first, but the
+  backend's own access control is not consulted per person.
+- **No rate limiting on sign-in.** Put the dashboard behind your ingress's
+  rate limiting. (Plans are capped at 20 waiting per person.)
+- **Entra ID group overage** (users in very many groups) is not supported
+  yet.
 
 ## Reporting a vulnerability
 

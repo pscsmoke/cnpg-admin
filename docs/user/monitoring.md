@@ -1,6 +1,7 @@
 # Health, metrics, logs and reports
 
 - [Versions and certificates](#versions-and-certificates)
+- [Failover readiness](#failover-readiness)
 - [Live metrics](#live-metrics)
 - [Logs](#logs)
 - [Diagnostics report](#diagnostics-report)
@@ -31,6 +32,33 @@ Release dates are a table built into cnpg-admin, dated in
 unknown. The fleet views (CLI `check`, the TUI's CHECK column, the web
 Check column and Version check tile) use the same grades, and the cluster
 page has a **Versions and certificates** card.
+
+## Failover readiness
+
+```sh
+cnpg-admin cluster replication -A                          # every cluster: sync mode, quorum verdict, diverged instances
+cnpg-admin cluster replication orders -n db                # one cluster: R, W, N, each standby and why it does or doesn't count
+cnpg-admin cluster replication -A --fail-on critical       # exit 3 when automatic failover is blocked
+```
+
+Two things decide whether a standby can take over:
+
+- A **diverged instance** (CloudNativePG 1.31+, `status.divergedInstances`)
+  replayed WAL past the point where the primary's timeline forked from its
+  own. The operator fences it and never promotes it; rebuild it with
+  [`cluster destroy`](clusters.md#destroy-an-instance).
+- The **failover quorum** (`spec.postgresql.synchronous.failoverQuorum:
+  true`) lets the operator promote only when R + W > N: N potentially
+  synchronous standbys, W that each commit waits for, R of the N that could
+  be promoted now. cnpg-admin reads N and W from the cluster's
+  `FailoverQuorum` object and works out R from the instance states the
+  operator reports (healthy, not diverged, not fenced, a member).
+
+A blocked failover (or no instance that can be promoted) is critical, a
+diverged instance a warning, and either makes a healthy cluster
+**Degraded**. The TUI shows it in the details pane, the web dashboard in a
+**Failover** column on the fleet page and a **Failover readiness** card on
+the cluster overview, and the diagnostics report has a Replication section.
 
 ## Live metrics
 
@@ -118,6 +146,7 @@ The checks exit with status 3 when they find a problem at or above
 
 ```sh
 cnpg-admin cluster check  -A --context prod-eu,prod-us --fail-on critical
+cnpg-admin cluster replication -A --context prod-eu,prod-us --fail-on critical
 cnpg-admin backup health  -A --context prod-eu,prod-us --fail-on critical
 cnpg-admin metrics        -A --context prod-eu,prod-us --fail-on critical
 cnpg-admin monitoring check -A                 # every instance has metrics in the backend

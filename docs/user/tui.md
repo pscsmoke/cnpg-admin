@@ -41,7 +41,7 @@ Select a cluster and press a key:
 
 | Key | Screen |
 | --- | ------ |
-| `O` | **Operate**: instances, and back up now, switch over, scale, restart, fence, hibernate, promote/demote, config, logs, credentials, query audit, report, delete |
+| `O` | **Operate**: instances, and back up now, switch over, scale, restart, fence, destroy, hibernate, maintenance window, promote/demote, config, logs, credentials, query audit, report, delete |
 | `M` | **Metrics**: live signals per instance with warning and critical marks |
 | `B` | **Backups**: health, schedules, Backups |
 | `D` | **Databases and roles** |
@@ -124,6 +124,8 @@ started](README.md#every-change-is-a-plan).
 | `x` / `X` | restart the selected instance / the whole cluster (rolling) |
 | `f` / `F` | fence or unfence the selected instance / all instances |
 | `h` | hibernate or wake the cluster |
+| `z` / `Z` | destroy the selected instance, keeping / deleting its volumes |
+| `m` / `M` | open or close the node maintenance window / open it with reusePVC off, or flip reusePVC |
 | `p` | promote or demote a replica cluster |
 | `e` | configuration: parameters, resources, volumes |
 | `l` | logs |

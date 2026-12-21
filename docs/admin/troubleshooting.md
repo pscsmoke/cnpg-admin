@@ -20,7 +20,11 @@
 | Web: blank page or 403 behind a proxy or port-forward | The `Host` header is not loopback. | Add the name with `--allowed-host`. |
 | Team mode: sign-in loops or fails | Redirect URI mismatch, wrong issuer, clock skew, or the person is not in `--oidc-allowed-groups`. | Register `<external-url>/auth/callback`; check the server's log line for the reason. |
 | Team mode: signed in but sees nothing | The impersonated identity has no RBAC, or the names do not match your RoleBindings (claims, prefixes). | `kubectl auth can-i list clusters.postgresql.cnpg.io -A --as USER --as-group GROUP`; align `--oidc-*` flags with your API server. |
-| `audit verify` exits 3 | A line was edited, removed or inserted. | Compare with a backup or shipped copy; the output names the first bad line. |
+| `audit verify` exits 3 | A line was edited, removed or inserted, a signature does not match, or (with `--events`) the file does not match the Events. | Compare with a backup or shipped copy; the output names the first bad line. Pass the same key the log was written with. |
+| `audit verify` lists actions with no outcome | cnpg-admin stopped between starting a change and recording its result. | Check the cluster: the API server's audit log says whether the change happened. |
+| Team mode refuses to start: prefix required | `--oidc-username-prefix` / `--oidc-groups-prefix` are required. | Set them as your API server does, or `-` for none. |
+| Team mode: people are signed out after an hour | No refresh token. | Add `offline_access` to `--oidc-scopes`. |
+| Failover column or card says blocked | The failover quorum is not met (R + W ≤ N), or no instance can be promoted. | `cnpg-admin cluster replication CLUSTER` explains each standby; rebuild diverged instances with `cluster destroy`. |
 
 ## Getting a diagnostics report
 

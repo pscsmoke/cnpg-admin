@@ -16,7 +16,8 @@ guide: [Audit logging](../admin/audit.md).
 ```sh
 cnpg-admin audit log --since 24h                     # every change and password reveal, newest first
 cnpg-admin audit log --cluster db/orders --result failed -o json
-cnpg-admin audit verify                              # check the hash chain (exit 3 if broken)
+cnpg-admin audit verify                              # check the chain and signatures (exit 3 if broken)
+cnpg-admin audit verify --events                     # and compare with the Events on the clusters
 cnpg-admin audit events -A                           # Events cnpg-admin wrote, from every admin
 ```
 

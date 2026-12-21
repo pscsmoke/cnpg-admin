@@ -30,10 +30,14 @@ Every `cnpg-admin` command, with its flags, as `cnpg-admin <command> --help` pri
   - [`cnpg-admin cluster create`](#cnpg-admin-cluster-create) Create a new cluster from a preset (dev, ha, ha-sync), optionally with scheduled backups
   - [`cnpg-admin cluster credentials`](#cnpg-admin-cluster-credentials) Show how to connect: the app (or superuser) credentials
   - [`cnpg-admin cluster delete`](#cnpg-admin-cluster-delete) Delete a cluster and all its data (asks you to type NAMESPACE/NAME)
+  - [`cnpg-admin cluster destroy`](#cnpg-admin-cluster-destroy) Destroy one instance: its pod, jobs and volumes (or keep the volumes)
   - [`cnpg-admin cluster fence`](#cnpg-admin-cluster-fence) Stop PostgreSQL in an instance but keep its pod, to investigate it
   - [`cnpg-admin cluster hibernate`](#cnpg-admin-cluster-hibernate) Stop every instance and keep the volumes (declarative hibernation)
   - [`cnpg-admin cluster list`](#cnpg-admin-cluster-list) List CNPG clusters with health, primary and last backup
   - [`cnpg-admin cluster logs`](#cnpg-admin-cluster-logs) Show the PostgreSQL log of an instance (the primary by default)
+  - [`cnpg-admin cluster maintenance`](#cnpg-admin-cluster-maintenance) Start or end a node maintenance window (for draining nodes)
+    - [`cnpg-admin cluster maintenance set`](#cnpg-admin-cluster-maintenance-set) Start a node maintenance window
+    - [`cnpg-admin cluster maintenance unset`](#cnpg-admin-cluster-maintenance-unset) End the node maintenance window
   - [`cnpg-admin cluster query-audit`](#cnpg-admin-cluster-query-audit) Audit SQL statements inside PostgreSQL with pgaudit
     - [`cnpg-admin cluster query-audit logs`](#cnpg-admin-cluster-query-audit-logs) Show audited statements from the instance logs, newest first
     - [`cnpg-admin cluster query-audit off`](#cnpg-admin-cluster-query-audit-off) Turn statement auditing off (removes every pgaudit parameter)
@@ -42,6 +46,7 @@ Every `cnpg-admin` command, with its flags, as `cnpg-admin <command> --help` pri
   - [`cnpg-admin cluster replica`](#cnpg-admin-cluster-replica) Promote or demote replica clusters (disaster recovery, region moves)
     - [`cnpg-admin cluster replica demote`](#cnpg-admin-cluster-replica-demote) Demote the primary cluster to a replica of another cluster
     - [`cnpg-admin cluster replica promote`](#cnpg-admin-cluster-replica-promote) Promote a replica cluster to the primary cluster
+  - [`cnpg-admin cluster replication`](#cnpg-admin-cluster-replication) Show diverged replicas and whether the failover quorum allows a failover
   - [`cnpg-admin cluster report`](#cnpg-admin-cluster-report) Write a diagnostics report: status, versions, certificates, backups, pods, events, logs
   - [`cnpg-admin cluster restart`](#cnpg-admin-cluster-restart) Restart every instance (rolling), or one instance
   - [`cnpg-admin cluster restore`](#cnpg-admin-cluster-restore) Create a new cluster from a backup, optionally to a point in time
@@ -86,6 +91,7 @@ Flags:
 
 ```
       --audit-events[=true|false]   also record each change as a Kubernetes Event on the PostgreSQL cluster (default true)
+      --audit-key-file string       file holding a key that signs every audit record, so the log cannot be rewritten without it (default: $CNPG_ADMIN_AUDIT_KEY_FILE, or the key itself in $CNPG_ADMIN_AUDIT_KEY)
       --audit-log string            audit log file for changes and password reveals, or "off" (default: $CNPG_ADMIN_AUDIT_LOG or ~/.local/state/cnpg-admin/audit.jsonl)
       --config string               cnpg-admin settings file (default: ~/.config/cnpg-admin/config.yaml)
       --context strings             kubeconfig context(s) to use; repeat or comma-separate for several (default: current)
@@ -193,12 +199,42 @@ Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
 
 Check the hash chain of the audit log. Each record carries the SHA-256 of
 the line before it, so a change to any line breaks the chain at the next
-one. Lines cut from the end cannot be seen this way: the last hash is
-printed so you can keep it elsewhere and compare later. Exits with status 3
-when the chain is broken.
+one.
+
+The chain alone shows careless edits only: someone able to write the file
+can change a record and recompute every hash after it. Two things close
+that gap:
+
+  - A key (--audit-key-file, or $CNPG_ADMIN_AUDIT_KEY) signs each record as
+    it is written. Keep it where the file's writers cannot read it, and
+    pass it here to check the signatures.
+  - --events compares the file with the Events cnpg-admin wrote on each
+    cluster, which carry a hash of the file at that point. Kubernetes
+    stores them, so a rewritten or shortened file does not match. Events
+    last about an hour unless you ship them elsewhere.
+
+Lines cut from the end cannot otherwise be seen: the last hash is printed
+so you can keep it elsewhere and compare later. Actions that were started
+and have no recorded outcome are listed; cnpg-admin stopped before it could
+write one, so check whether they took effect. Exits with status 3 when a
+check fails.
 
 ```
-cnpg-admin audit verify
+cnpg-admin audit verify [flags]
+```
+
+Examples:
+
+```sh
+  cnpg-admin audit verify
+  cnpg-admin audit verify --audit-key-file /etc/cnpg-admin/audit.key
+  cnpg-admin audit verify --events --context prod-eu,prod-us
+```
+
+Flags:
+
+```
+      --events[=true|false]   also compare the file with the audit Events on the clusters of --context (needs "list" on events in every namespace)
 ```
 
 Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
@@ -549,12 +585,15 @@ Subcommands:
 - [`cnpg-admin cluster create`](#cnpg-admin-cluster-create) Create a new cluster from a preset (dev, ha, ha-sync), optionally with scheduled backups
 - [`cnpg-admin cluster credentials`](#cnpg-admin-cluster-credentials) Show how to connect: the app (or superuser) credentials
 - [`cnpg-admin cluster delete`](#cnpg-admin-cluster-delete) Delete a cluster and all its data (asks you to type NAMESPACE/NAME)
+- [`cnpg-admin cluster destroy`](#cnpg-admin-cluster-destroy) Destroy one instance: its pod, jobs and volumes (or keep the volumes)
 - [`cnpg-admin cluster fence`](#cnpg-admin-cluster-fence) Stop PostgreSQL in an instance but keep its pod, to investigate it
 - [`cnpg-admin cluster hibernate`](#cnpg-admin-cluster-hibernate) Stop every instance and keep the volumes (declarative hibernation)
 - [`cnpg-admin cluster list`](#cnpg-admin-cluster-list) List CNPG clusters with health, primary and last backup
 - [`cnpg-admin cluster logs`](#cnpg-admin-cluster-logs) Show the PostgreSQL log of an instance (the primary by default)
+- [`cnpg-admin cluster maintenance`](#cnpg-admin-cluster-maintenance) Start or end a node maintenance window (for draining nodes)
 - [`cnpg-admin cluster query-audit`](#cnpg-admin-cluster-query-audit) Audit SQL statements inside PostgreSQL with pgaudit
 - [`cnpg-admin cluster replica`](#cnpg-admin-cluster-replica) Promote or demote replica clusters (disaster recovery, region moves)
+- [`cnpg-admin cluster replication`](#cnpg-admin-cluster-replication) Show diverged replicas and whether the failover quorum allows a failover
 - [`cnpg-admin cluster report`](#cnpg-admin-cluster-report) Write a diagnostics report: status, versions, certificates, backups, pods, events, logs
 - [`cnpg-admin cluster restart`](#cnpg-admin-cluster-restart) Restart every instance (rolling), or one instance
 - [`cnpg-admin cluster restore`](#cnpg-admin-cluster-restore) Create a new cluster from a backup, optionally to a point in time
@@ -855,6 +894,47 @@ Flags:
 
 Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
 
+<a id="cnpg-admin-cluster-destroy"></a>
+
+## cnpg-admin cluster destroy
+
+Destroy one instance of a cluster, as "kubectl cnpg destroy" does: delete its
+pod and its jobs, then delete its PersistentVolumeClaims. With --keep-pvc the
+volumes are detached instead (the Cluster owner reference is removed and they
+are marked cnpg.io/pvcStatus=detached), so the data stays but the operator no
+longer uses them.
+
+spec.instances does not change, so the operator then creates a new instance
+with a new name in its place. Use it to replace a broken replica or one whose
+volume is lost; scale down instead if you want one instance fewer. Destroying
+the primary makes the operator fail over.
+
+INSTANCE is a pod name (pg-main-2) or just its number (2). The API server
+checks the change first (dry run), and you are asked to type the instance
+name; --yes skips the question.
+
+```
+cnpg-admin cluster destroy CLUSTER INSTANCE [flags]
+```
+
+Examples:
+
+```sh
+  cnpg-admin cluster destroy pg-main pg-main-3 -n db
+  cnpg-admin cluster destroy pg-main 3 --keep-pvc -n db
+```
+
+Flags:
+
+```
+      --dry-run[=true|false]    check the change with the API server and print it without deleting anything
+  -k, --keep-pvc[=true|false]   keep the instance's volumes, detached from the cluster
+  -n, --namespace string        namespace of the cluster (default: the context's namespace)
+  -y, --yes[=true|false]        skip the confirmation question
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
 <a id="cnpg-admin-cluster-fence"></a>
 
 ## cnpg-admin cluster fence
@@ -981,6 +1061,96 @@ Flags:
       --raw[=true|false]             print the JSON lines as written
       --since duration               only lines newer than this, such as 10m or 2h
       --tail int                     lines from the end to show; -1 for the whole log (default 200)
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
+<a id="cnpg-admin-cluster-maintenance"></a>
+
+## cnpg-admin cluster maintenance
+
+Open or close a cluster's node maintenance window
+(spec.nodeMaintenanceWindow), as "kubectl cnpg maintenance set|unset" does.
+
+While the window is open the operator lets the nodes under the cluster be
+drained. With reusePVC on (CNPG's default) it removes the PodDisruptionBudgets
+and an instance on a drained node waits for the node, and its volume, to come
+back: the way to go with node-local storage. With reusePVC off an evicted
+instance is rebuilt on another node with a new volume, cloned from the
+primary.
+
+CNPG now recommends spec.enablePDB for drains on network storage, and keeps
+the maintenance window for clusters on node-local storage.
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
+Subcommands:
+
+- [`cnpg-admin cluster maintenance set`](#cnpg-admin-cluster-maintenance-set) Start a node maintenance window
+- [`cnpg-admin cluster maintenance unset`](#cnpg-admin-cluster-maintenance-unset) End the node maintenance window
+
+<a id="cnpg-admin-cluster-maintenance-set"></a>
+
+## cnpg-admin cluster maintenance set
+
+Start a node maintenance window: set spec.nodeMaintenanceWindow.inProgress
+to true. --reuse-pvc sets reusePVC (default: keep the current value, which is
+on unless changed). Run it again with another --reuse-pvc to change reusePVC
+during the window.
+
+The API server checks the change first (dry run), and you are asked to type
+the cluster name; --yes skips the question.
+
+```
+cnpg-admin cluster maintenance set CLUSTER [flags]
+```
+
+Examples:
+
+```sh
+  cnpg-admin cluster maintenance set pg-main -n db
+  cnpg-admin cluster maintenance set pg-main --reuse-pvc=false -n db
+  cnpg-admin cluster maintenance unset pg-main -n db
+```
+
+Flags:
+
+```
+      --dry-run[=true|false]     check the change with the API server and print it without changing anything
+  -n, --namespace string         namespace of the cluster (default: the context's namespace)
+      --reuse-pvc[=true|false]   wait for a drained node and reuse the instance's volume; =false rebuilds it elsewhere on a new volume (default: keep the current value, on unless changed)
+  -y, --yes[=true|false]         skip the confirmation question
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
+<a id="cnpg-admin-cluster-maintenance-unset"></a>
+
+## cnpg-admin cluster maintenance unset
+
+End the node maintenance window: set spec.nodeMaintenanceWindow.inProgress
+to false. reusePVC is left as it is. The operator brings back the
+PodDisruptionBudgets and its usual self-healing. The API server checks the
+change first (dry run).
+
+```
+cnpg-admin cluster maintenance unset CLUSTER [flags]
+```
+
+Aliases: `end`
+
+Examples:
+
+```sh
+  cnpg-admin cluster maintenance unset pg-main -n db
+```
+
+Flags:
+
+```
+      --dry-run[=true|false]   check the change with the API server and print it without changing anything
+  -n, --namespace string       namespace of the cluster (default: the context's namespace)
+  -y, --yes[=true|false]       skip the confirmation question
 ```
 
 Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
@@ -1229,6 +1399,49 @@ Flags:
       --token-file string            read the promotion token from this file
       --without-token[=true|false]   promote now without a token (failover; the former primary must be rebuilt)
   -y, --yes[=true|false]             skip the confirmation question
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
+<a id="cnpg-admin-cluster-replication"></a>
+
+## cnpg-admin cluster replication
+
+Show what decides whether a standby can take over from the primary:
+
+  - Diverged instances (CloudNativePG 1.31+): standbys that replayed WAL past
+    the point where the primary's timeline forked from theirs. They can never
+    follow the primary again, are fenced and are never promoted.
+  - The failover quorum, when spec.postgresql.synchronous.failoverQuorum is
+    on: the operator promotes a standby only when R + W > N, with N the
+    potentially synchronous standbys, W the standbys each commit waits for
+    and R those of the N that could be promoted now. R is worked out here
+    from the instance states the operator reports.
+
+Graded ok, warning (diverged instances, quorum unreadable) or critical
+(failover blocked, or no instance can be promoted). Nothing is changed.
+--fail-on warning|critical exits 3, for monitoring scripts.
+
+```
+cnpg-admin cluster replication [CLUSTER] [flags]
+```
+
+Aliases: `quorum`, `diverged`
+
+Examples:
+
+```sh
+  cnpg-admin cluster replication -A
+  cnpg-admin cluster replication pg-main -n db
+  cnpg-admin cluster replication -A --fail-on critical -o json
+```
+
+Flags:
+
+```
+  -A, --all-namespaces[=true|false]   check clusters in every namespace
+      --fail-on string                exit with status 3 if any cluster is at this level or worse: warning or critical
+  -n, --namespace string              namespace (default: the context's namespace)
 ```
 
 Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
@@ -2265,8 +2478,12 @@ audit log names them. The server's credentials (kubeconfig, or the pod's
 service account with --in-cluster) only need the right to impersonate
 users and groups; see deploy/team-mode. Map claims the way your API server
 does (--oidc-username-claim, --oidc-*-prefix) so RoleBindings match.
+Both prefixes are required ("-" for none), because the server can act as
+anyone and a name from the provider must not match an existing user or group.
 The client secret is read from CNPG_ADMIN_OIDC_CLIENT_SECRET. Sessions are
-kept in memory: run one replica, and a restart signs everyone out.
+kept in memory: run one replica, and a restart signs everyone out. Each
+session is checked again with the provider every --session-recheck, so
+removing someone there ends their session and group changes take effect.
 
 ```
 cnpg-admin serve [flags]
@@ -2285,7 +2502,8 @@ Examples:
   CNPG_ADMIN_OIDC_CLIENT_SECRET=... cnpg-admin serve --auth oidc --in-cluster \
     --addr :8484 --external-url https://cnpg-admin.example.com \
     --oidc-issuer https://login.example.com --oidc-client-id cnpg-admin \
-    --oidc-groups-prefix oidc: --oidc-allowed-groups dba,platform
+    --oidc-username-prefix oidc: --oidc-groups-prefix oidc: \
+    --oidc-scopes profile,email,offline_access --oidc-allowed-groups dba,platform
 ```
 
 Flags:
@@ -2300,12 +2518,13 @@ Flags:
       --oidc-allowed-groups strings   team mode: only admit people in one of these groups (claim values, before the prefix)
       --oidc-client-id string         team mode: OIDC client id (secret from CNPG_ADMIN_OIDC_CLIENT_SECRET)
       --oidc-groups-claim string      team mode: ID token claim holding groups (- for none) (default "groups")
-      --oidc-groups-prefix string     team mode: prefix added to group names, as the API server's --oidc-groups-prefix
+      --oidc-groups-prefix string     team mode, required unless groups are off: prefix added to group names, as the API server's --oidc-groups-prefix (- for none)
       --oidc-issuer string            team mode: OIDC issuer URL
-      --oidc-scopes strings           team mode: scopes to request besides openid (add groups if your provider needs it) (default [profile,email])
+      --oidc-scopes strings           team mode: scopes to request besides openid (add groups if your provider needs it, and offline_access so sessions can be re-checked) (default [profile,email])
       --oidc-username-claim string    team mode: ID token claim used as the Kubernetes user name (default "email")
-      --oidc-username-prefix string   team mode: prefix added to user names, as the API server's --oidc-username-prefix
-      --session-ttl duration          team mode: how long a sign-in lasts (default 8h0m0s)
+      --oidc-username-prefix string   team mode, required: prefix added to user names, as the API server's --oidc-username-prefix (- for none)
+      --session-recheck duration      team mode: how often a session is checked again with the provider (needs a refresh token; add offline_access to --oidc-scopes) (default 15m0s)
+      --session-ttl duration          team mode: the longest a sign-in lasts (one hour at most when the provider gives no refresh token) (default 8h0m0s)
       --timeout duration              how long to wait for each context in the fleet view (default 10s)
 ```
 

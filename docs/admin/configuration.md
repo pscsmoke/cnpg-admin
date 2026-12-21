@@ -34,6 +34,7 @@ never go in this file: use `bearerTokenFile` or `passwordFile`.
 | `CNPG_ADMIN_AUDIT_LOG` | Audit log path, or `off`. Overridden by `--audit-log`. |
 | `XDG_STATE_HOME` | Base for the default audit log (`$XDG_STATE_HOME/cnpg-admin/audit.jsonl`). |
 | `XDG_CONFIG_HOME` | Base for the default settings file on Linux. |
+| `CNPG_ADMIN_AUDIT_KEY_FILE`, `CNPG_ADMIN_AUDIT_KEY` | A key (file, or the key itself) that signs every audit record. Overridden by `--audit-key-file`. |
 | `CNPG_ADMIN_OIDC_CLIENT_SECRET` | Team mode: the OIDC client secret. |
 | Azure and AWS SDK variables (`AZURE_*`, `AWS_PROFILE`, `AWS_REGION`, ...) | Sign-in to Azure Monitor and Amazon Managed Prometheus, through their default credential chains. |
 
@@ -46,6 +47,7 @@ never go in this file: use `bearerTokenFile` or `passwordFile`.
 | `-o, --output` | `table` | `table`, `json` or `yaml`. |
 | `--audit-log` | `~/.local/state/cnpg-admin/audit.jsonl` | Audit file, or `off`. |
 | `--audit-events` | `true` | Also record each change as a Kubernetes Event. |
+| `--audit-key-file` | `$CNPG_ADMIN_AUDIT_KEY_FILE` | Key that signs audit records. |
 | `--config` | `~/.config/cnpg-admin/config.yaml` | Settings file. |
 | `--metrics-url`, `--metrics-type` | from the settings file | A metrics backend for every context. |
 

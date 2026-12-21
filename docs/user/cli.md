@@ -18,11 +18,11 @@ which is generated from `--help`.
 | ---- | -------- | ----- |
 | Contexts | `context list`, `capabilities` | [Getting started](README.md) |
 | Fleet and clusters | `cluster list`, `cluster create`, `cluster delete` | [Clusters](clusters.md) |
-| Operations | `cluster switchover`, `scale`, `restart`, `hibernate`, `wake`, `fence`, `unfence`, `replica promote/demote` | [Clusters](clusters.md) |
+| Operations | `cluster switchover`, `scale`, `restart`, `hibernate`, `wake`, `fence`, `unfence`, `destroy`, `maintenance set/unset`, `replica promote/demote` | [Clusters](clusters.md) |
 | Backups | `backup list`, `backup create`, `backup health`, `backup schedule ...`, `cluster restore` | [Backups and restore](backups-and-restore.md) |
 | Databases and roles | `database list/create/drop`, `role list/create/drop` | [Databases and roles](databases-and-roles.md) |
 | Configuration | `cluster config show/set`, `pooler ...`, `cluster version`, `cluster upgrade` | [Configuration](configuration.md) |
-| Health | `cluster check`, `metrics`, `cluster logs`, `cluster report`, `cluster credentials` | [Monitoring](monitoring.md) |
+| Health | `cluster check`, `cluster replication`, `metrics`, `cluster logs`, `cluster report`, `cluster credentials` | [Monitoring](monitoring.md) |
 | Monitoring setup | `monitoring setup`, `monitoring check` | [Metrics backends](../admin/metrics-backends.md) |
 | Audit | `audit log`, `audit verify`, `audit events`, `cluster query-audit ...` | [Audit](audit.md) |
 | Interfaces | `tui`, `serve` (alias `web`) | [TUI](tui.md), [Web](web.md) |
@@ -89,7 +89,7 @@ another person's edit), the apply is refused; run the command again.
 | ---- | ------- |
 | `0` | Success. |
 | `1` | An error: bad flags, not found, RBAC denied, dry run refused, an unreachable context. |
-| `3` | A check found a problem at or above `--fail-on` (`cluster check`, `backup health`, `metrics`), `monitoring check` found instances without metrics, or `audit verify` found a broken chain. |
+| `3` | A check found a problem at or above `--fail-on` (`cluster check`, `cluster replication`, `backup health`, `metrics`), `monitoring check` found instances without metrics, or `audit verify` found a broken chain. |
 
 Exit code 3 is meant for monitoring and CI: the command worked, and what it
 found is the failure.

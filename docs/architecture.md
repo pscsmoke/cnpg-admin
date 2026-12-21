@@ -128,10 +128,10 @@ sequenceDiagram
   A-->>I: ok, or the exact error
   I-->>U: show plan, API calls, manifest, diff
   U->>I: type "orders-db-2" to confirm
-  I->>L: open the log (refuse if it can't be written)
+  I->>L: append a "started" record (refuse if it can't be written)
   I->>A: apply steps (patches carry test ops / preconditions)
   A-->>I: result
-  I->>L: append the record (+ Kubernetes Event on the cluster)
+  I->>L: append the outcome record (+ Kubernetes Event on the cluster)
 ```
 
 Properties every planner keeps:
@@ -167,7 +167,7 @@ turns each Cluster's status into a health:
 | Health | From the Cluster status |
 | ------ | ----------------------- |
 | Healthy | The operator reports a healthy phase and every instance is ready. |
-| Degraded | Some instances are not ready, or none are. |
+| Degraded | Some instances are not ready, or none are; or failover is blocked or an instance diverged (see [failover readiness](user/monitoring.md#failover-readiness)). |
 | Working | The operator is acting: a switchover, upgrade, new replica. |
 | Unknown | No status yet. |
 
@@ -213,8 +213,10 @@ flowchart TB
   cookie. API writes need a custom header and a same-origin `Origin`; the
   `Host` header must be loopback or listed with `--allowed-host`.
 - **Team mode.** OIDC authorization code flow with PKCE, state and nonce
-  (`coreos/go-oidc`). Sessions are in memory (one replica; restart signs
-  everyone out). Plans are bound to the person who made them. HSTS when
+  (`coreos/go-oidc`); sign-ins in progress live in an encrypted cookie.
+  Sessions are in memory (one replica; restart signs everyone out) and are
+  re-checked with the provider via the refresh token. Plans are bound to
+  the person who made them, at most 20 waiting each. HSTS when
   the external URL is `https`.
 - **Plans are server-side.** `POST .../plan` builds and dry-runs a plan and
   returns its id; `POST /api/plans/{id}/apply` applies it once, within 10
@@ -231,14 +233,16 @@ flowchart TB
 
 Two separate trails, both described in [admin/audit.md](admin/audit.md):
 
-- **Admin audit (what cnpg-admin changed).** `internal/core/audit` writes a
-  JSON line per applied change and password reveal, each carrying the
-  SHA-256 of the previous line, to `~/.local/state/cnpg-admin/audit.jsonl`
-  (or `--audit-log`). Writing is fail-closed: if the log cannot be opened
-  for writing, the change does not run. With `--audit-events` (default on)
+- **Admin audit (what cnpg-admin changed).** `internal/core/audit` writes
+  two JSON lines per change or password reveal, under one ID: `started`
+  before it runs (fail-closed: if that cannot be written, the change does
+  not run) and the outcome after. Each line carries the SHA-256 of the
+  previous line and, with a key (`--audit-key-file`), an HMAC-SHA256, to
+  `~/.local/state/cnpg-admin/audit.jsonl` (or `--audit-log`). With `--audit-events` (default on)
   each record is also a Kubernetes Event on the PostgreSQL `Cluster`
   (`reportingController: cnpg-admin`), which RBAC covers and every admin
-  can see.
+  can see. Each Event carries a hash of the file as it stood when the
+  action began, so `audit verify --events` can anchor the file to them.
 - **Query audit (statements inside PostgreSQL).** pgaudit, turned on by
   writing `pgaudit.*` parameters into the Cluster spec; CNPG loads the
   library and creates the extension. cnpg-admin reads the pgaudit JSON
@@ -284,6 +288,7 @@ so a crafted log line cannot repaint your terminal.
 | Kubeconfig | `--kubeconfig`, `$KUBECONFIG`, `~/.kube/config` |
 | Settings (metrics backends) | `~/.config/cnpg-admin/config.yaml` or `--config` |
 | Admin audit log | `~/.local/state/cnpg-admin/audit.jsonl`, `$XDG_STATE_HOME`, `$CNPG_ADMIN_AUDIT_LOG` or `--audit-log` |
+| Audit signing key | `--audit-key-file`, `$CNPG_ADMIN_AUDIT_KEY_FILE` or `$CNPG_ADMIN_AUDIT_KEY` |
 | Team mode client secret | `$CNPG_ADMIN_OIDC_CLIENT_SECRET` |
 
 Nothing else is stored: no database, no cache, no session files.
