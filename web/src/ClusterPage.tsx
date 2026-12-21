@@ -35,6 +35,7 @@ import { BackupHealthCard, ScheduleForm, SchedulesCard } from './Schedules'
 import { AttachForm, BackupTargetCard, PermissionsForm, ReloadForm, StoreForm } from './Targets'
 import { PoolerForm, PoolersCard, UpgradeCard } from './Poolers'
 import { ConfigEditor } from './Config'
+import { TuningCard } from './Tuning'
 import { ConsoleCard, InspectCard } from './Inspect'
 import { ClientCertsCard } from './ClientCerts'
 import { DatabaseCreateForm, DatabaseDropForm, RestoreForm, RoleCreateForm, RoleDropForm } from './Forms'
@@ -315,6 +316,7 @@ export function ClusterPage({ context, namespace, name, tab }: { context: string
       {d && tab === 'config' && <SlotsCard base={base} access={a} bump={bump} onPlanned={planned} />}
       {d && tab === 'config' && <SchedulingCard base={base} access={a} bump={bump} onPlanned={planned} />}
       {d && tab === 'config' && <ConfigEditor base={base} access={a} bump={bump} onPlanned={planned} />}
+      {d && tab === 'config' && <TuningCard base={base} access={a} bump={bump} onPlanned={planned} />}
       {d && tab === 'config' && (
         <section className="card">
           <div className="card-head">

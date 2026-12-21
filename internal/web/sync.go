@@ -170,3 +170,20 @@ func (s *Server) planScheduling(w http.ResponseWriter, r *http.Request) {
 		func(q *cluster.SchedulingRequest, ns, name string) { q.Namespace, q.Cluster = ns, name },
 		cluster.PlanScheduling)
 }
+
+// clusterTuning suggests PostgreSQL parameters for ?workload= (default
+// oltp); applying goes through the config plan.
+func (s *Server) clusterTuning(w http.ResponseWriter, r *http.Request) {
+	c, ok := s.connect(w, r)
+	if !ok {
+		return
+	}
+	ctx, cancel := readCtx(r)
+	defer cancel()
+	a, err := cluster.GetTuningAdvice(ctx, c.Client, r.PathValue("ns"), r.PathValue("name"), r.URL.Query().Get("workload"))
+	if err != nil {
+		writeErr(w, err, http.StatusUnprocessableEntity)
+		return
+	}
+	writeJSON(w, http.StatusOK, a)
+}
