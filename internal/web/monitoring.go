@@ -91,5 +91,9 @@ func (s *Server) monitoringCheck(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err, http.StatusBadGateway)
 		return
 	}
+	if err := s.metricsAllowed(ctx, r, c, col, r.PathValue("ns")); err != nil {
+		metricsErr(w, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, monitoring.Check(ctx, col.Source, clusters))
 }
