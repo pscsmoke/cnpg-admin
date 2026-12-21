@@ -36,7 +36,11 @@ function niceMax(v: number): number {
   return 10 * p
 }
 
-const clock = (t: number) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+// clock labels a time: hours and minutes, with the day for windows past a day.
+const clock = (t: number, span: number) =>
+  span > 24 * 3600e3
+    ? new Date(t).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+    : new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 
 // LineChart draws one line per series over a shared time axis, with the
 // warning and critical thresholds as dashed rules and a hover crosshair.
@@ -122,7 +126,7 @@ export function LineChart({
           ))}
           {[from, (from + to) / 2, to].map((t, i) => (
             <text key={i} className="chart-axis" x={x(t)} y={height - 4} textAnchor={i === 0 ? 'start' : i === 2 ? 'end' : 'middle'}>
-              {clock(t)}
+              {clock(t, to - from)}
             </text>
           ))}
           {warn !== undefined && warn <= max && warn > 0 && <line className="chart-warn" x1={pad.l} x2={pad.l + w} y1={y(warn)} y2={y(warn)} />}

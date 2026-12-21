@@ -59,7 +59,7 @@ that cannot be reached is listed below the table and never hides the others.`,
 				Restore: restoreHooks(g.loader(), rec),
 				Manage:  manageHooks(g.loader(), rec),
 				Operate: operateHooks(g.loader(), rec),
-				Metrics: metricsHooks(g.loader()),
+				Metrics: metricsHooks(g),
 				Create:  createHooks(g.loader(), rec),
 				Audit:   auditHooks(rec),
 				Fetch: func(ctx context.Context, now time.Time) fleet.Snapshot {
@@ -193,10 +193,11 @@ func createHooks(l kube.Loader, rec *audit.Recorder) *tui.CreateConfig {
 
 // metricsHooks connects the TUI's metrics screen to the core, with one
 // collector, and so one history, per context.
-func metricsHooks(l kube.Loader) *tui.MetricsConfig {
+func metricsHooks(g *globalOptions) *tui.MetricsConfig {
+	l := g.loader()
 	var mu sync.Mutex
 	cols := map[string]*metrics.Collector{}
-	collector := func(kc string) (*metrics.Collector, error) {
+	collector := func(ctx context.Context, kc string) (*metrics.Collector, error) {
 		mu.Lock()
 		defer mu.Unlock()
 		if c, ok := cols[kc]; ok {
@@ -206,24 +207,31 @@ func metricsHooks(l kube.Loader) *tui.MetricsConfig {
 		if err != nil {
 			return nil, err
 		}
-		col := newCollector(c, &metrics.Store{})
+		col, err := newCollector(ctx, g, c, &metrics.Store{})
+		if err != nil {
+			return nil, err
+		}
 		cols[kc] = col
 		return col, nil
 	}
 	return &tui.MetricsConfig{
 		Collect: func(ctx context.Context, kc, ns, name string, now time.Time) (*metrics.Snapshot, error) {
-			col, err := collector(kc)
+			col, err := collector(ctx, kc)
 			if err != nil {
 				return nil, err
 			}
 			return col.Collect(ctx, ns, name, now)
 		},
-		History: func(kc, ns, name string, since time.Time) []*metrics.Snapshot {
-			col, err := collector(kc)
+		History: func(ctx context.Context, kc, ns, name string, since time.Time) ([]*metrics.Snapshot, error) {
+			col, err := collector(ctx, kc)
 			if err != nil {
-				return nil
+				return nil, err
 			}
-			return col.Store.Since(metrics.Key(ns, name), since)
+			if col.Info().Ranges {
+				now := time.Now()
+				return col.Range(ctx, ns, name, since, now, 15*time.Second)
+			}
+			return col.Store.Since(metrics.Key(ns, name), since), nil
 		},
 	}
 }

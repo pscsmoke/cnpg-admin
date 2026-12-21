@@ -597,9 +597,16 @@ export interface MetricPoint {
   instances: Record<string, Record<string, number>>
 }
 
+export interface MetricSource {
+  kind: 'exporter' | 'prometheus' | 'azure' | 'aws'
+  url?: string
+  ranges: boolean
+}
+
 export interface ClusterMetrics {
   definitions: MetricDefinition[]
   snapshot: MetricSnapshot
+  source: MetricSource
   history: MetricPoint[]
 }
 

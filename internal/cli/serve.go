@@ -82,15 +82,16 @@ kept in memory: run one replica, and a restart signs everyone out.`,
 			}
 			scope := fleet.Scope{Namespace: namespace, AllNamespaces: namespace == ""}
 			cfg := web.Config{
-				Contexts:     contexts,
-				List:         fleet.KubeLister(l, scope),
-				Connect:      l.Connect,
-				Timeout:      timeout,
-				AllowedHosts: allowedHosts,
-				Version:      Version,
-				Audit:        cmd.ErrOrStderr(),
-				LocalUser:    localUser(),
-				Recorder:     rec,
+				Contexts:      contexts,
+				List:          fleet.KubeLister(l, scope),
+				Connect:       l.Connect,
+				Timeout:       timeout,
+				AllowedHosts:  allowedHosts,
+				Version:       Version,
+				Audit:         cmd.ErrOrStderr(),
+				LocalUser:     localUser(),
+				Recorder:      rec,
+				MetricsSource: g.metricsSource,
 			}
 			switch auth {
 			case "token":

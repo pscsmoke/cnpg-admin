@@ -161,3 +161,44 @@ func matches(labels, match map[string]string) bool {
 	}
 	return true
 }
+
+// BatchSource reads every instance of a cluster in one call, as a query
+// backend does. The result is keyed by pod; a pod missing from it has no
+// data.
+type BatchSource interface {
+	ReadAll(ctx context.Context, targets []Target) (map[string]Raw, error)
+}
+
+// RangeSource reads raw metrics over a time range, so history can come
+// from a backend's retention instead of this process's memory.
+type RangeSource interface {
+	ReadRange(ctx context.Context, targets []Target, start, end time.Time, step time.Duration) ([]RangeSample, error)
+}
+
+// RangeSample is every instance's raw metrics at one step.
+type RangeSample struct {
+	At   time.Time
+	Pods map[string]Raw
+}
+
+// SourceInfo says where metrics come from, for the interfaces to show.
+type SourceInfo struct {
+	// Kind is "exporter" (live pod proxy), "prometheus", "azure" or "aws".
+	Kind string `json:"kind"`
+	URL  string `json:"url,omitempty"`
+	// Ranges is true when history can be read for any window.
+	Ranges bool `json:"ranges"`
+}
+
+// Describer is implemented by sources that say what they are.
+type Describer interface{ Describe() SourceInfo }
+
+func describe(s Source) SourceInfo {
+	if d, ok := s.(Describer); ok {
+		return d.Describe()
+	}
+	return SourceInfo{Kind: "exporter"}
+}
+
+// Describe implements Describer.
+func (ProxySource) Describe() SourceInfo { return SourceInfo{Kind: "exporter"} }

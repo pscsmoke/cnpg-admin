@@ -336,6 +336,15 @@ TTL apart (30s by default). History is kept in memory for an hour while
 cnpg-admin runs. In the TUI press `M`; in the web dashboard open the Metrics
 tab, and the fleet table gets a Metrics column with a TPS sparkline.
 
+To read from Prometheus, Azure Monitor managed Prometheus (AKS) or Amazon
+Managed Service for Prometheus (EKS) instead, however the metrics got there
+(PodMonitor, the Azure add-on, an OpenTelemetry Collector), pass
+`--metrics-url` or set a backend per context in
+`~/.config/cnpg-admin/config.yaml`. Azure and AWS sign in with their
+standard credential chains. History then comes from the backend (`--window
+24h` in the CLI, up to 7 days in the web), and volume usage is added. See
+[docs/metrics-backends.md](docs/metrics-backends.md).
+
 ### Fleet view (TUI)
 
 ```sh
