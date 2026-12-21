@@ -1,0 +1,161 @@
+# Context "prod-eu": the production fleet in the demo.
+{{template "operator" (dict "version" "1.31.0" "node" "127.0.200.1")}}
+{{template "namespace" "orders"}}
+{{template "namespace" "payments"}}
+{{template "namespace" "analytics"}}
+{{template "objectstore" (dict "ns" "orders" "name" "s3-eu" "servers" (list "orders-db" "ledger"))}}
+{{template "objectstore" (dict "ns" "payments" "name" "s3-eu" "servers" (list "payments-db"))}}
+{{template "objectstore" (dict "ns" "analytics" "name" "s3-eu" "servers" (list "warehouse"))}}
+
+{{template "cluster" (dict "ns" "orders" "name" "orders-db" "net" 11 "instances" 3 "ready" 3 "pg" "18.7" "phase" "Cluster in healthy state" "primary" 1 "store" "s3-eu" "backupAgo" "5h" "certIn" "2000h" "failed" 0 "storage" "100Gi")}}
+{{template "cluster" (dict "ns" "payments" "name" "payments-db" "net" 12 "instances" 3 "ready" 2 "pg" "17.12" "phase" "Cluster in healthy state" "primary" 2 "store" "s3-eu" "backupAgo" "29h" "certIn" "130h" "failed" 3 "storage" "200Gi")}}
+{{template "cluster" (dict "ns" "orders" "name" "ledger" "net" 13 "instances" 3 "ready" 3 "pg" "18.7" "phase" "Switchover in progress" "primary" 1 "store" "s3-eu" "backupAgo" "3h" "certIn" "2000h" "failed" 0 "storage" "50Gi")}}
+{{template "cluster" (dict "ns" "analytics" "name" "warehouse" "net" 14 "instances" 2 "ready" 2 "pg" "14.25" "phase" "Cluster in healthy state" "primary" 1 "store" "s3-eu" "backupAgo" "20h" "certIn" "2000h" "failed" 0 "storage" "500Gi")}}
+
+{{template "backup" (dict "ns" "orders" "cluster" "orders-db" "name" "orders-db-20261220-2100" "ago" "5h10m" "stopped" "5h" "phase" "completed" "id" "20261220T210000" "wal" "41")}}
+{{template "backup" (dict "ns" "orders" "cluster" "orders-db" "name" "orders-db-20261219-2100" "ago" "29h12m" "stopped" "29h" "phase" "completed" "id" "20261219T210000" "wal" "2C")}}
+{{template "backup" (dict "ns" "orders" "cluster" "orders-db" "name" "orders-db-20261218-2100" "ago" "53h11m" "stopped" "53h" "phase" "completed" "id" "20261218T210000" "wal" "13")}}
+{{template "backup" (dict "ns" "orders" "cluster" "orders-db" "name" "orders-db-before-migration" "ago" "74h3m" "stopped" "74h" "phase" "completed" "id" "20261217T235700" "wal" "07")}}
+{{template "backup" (dict "ns" "payments" "cluster" "payments-db" "name" "payments-db-20261220-0100" "ago" "5h" "stopped" "" "phase" "failed" "id" "" "wal" "")}}
+{{template "backup" (dict "ns" "payments" "cluster" "payments-db" "name" "payments-db-20261219-0100" "ago" "29h20m" "stopped" "29h" "phase" "completed" "id" "20261219T010000" "wal" "88")}}
+{{template "backup" (dict "ns" "orders" "cluster" "ledger" "name" "ledger-20261220-2300" "ago" "3h5m" "stopped" "3h" "phase" "completed" "id" "20261220T230000" "wal" "02")}}
+{{template "backup" (dict "ns" "analytics" "cluster" "warehouse" "name" "warehouse-20261220-0600" "ago" "21h" "stopped" "20h" "phase" "completed" "id" "20261220T060000" "wal" "9F")}}
+
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata:
+  name: orders-db-nightly
+  namespace: orders
+spec:
+  schedule: "0 0 21 * * *"
+  cluster:
+    name: orders-db
+  method: plugin
+  pluginConfiguration:
+    name: barman-cloud.cloudnative-pg.io
+  backupOwnerReference: self
+status:
+  lastScheduleTime: {{ago "5h10m"}}
+  lastCheckTime: {{ago "5h10m"}}
+  nextScheduleTime: {{in "18h50m"}}
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata:
+  name: payments-db-nightly
+  namespace: payments
+spec:
+  schedule: "0 0 1 * * *"
+  cluster:
+    name: payments-db
+  method: plugin
+  pluginConfiguration:
+    name: barman-cloud.cloudnative-pg.io
+status:
+  lastScheduleTime: {{ago "5h"}}
+  nextScheduleTime: {{in "19h"}}
+
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: orders-db-orders
+  namespace: orders
+spec:
+  name: orders
+  owner: orders_app
+  cluster:
+    name: orders-db
+  extensions:
+    - name: pg_stat_statements
+      ensure: present
+  schemas:
+    - name: sales
+      owner: orders_app
+status:
+  applied: true
+  observedGeneration: 1
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: orders-db-reporting
+  namespace: orders
+spec:
+  name: reporting
+  owner: reporting_ro
+  cluster:
+    name: orders-db
+status:
+  applied: true
+  observedGeneration: 1
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: DatabaseRole
+metadata:
+  name: orders-db-orders-app
+  namespace: orders
+spec:
+  name: orders_app
+  login: true
+  cluster:
+    name: orders-db
+  connectionLimit: 100
+status:
+  applied: true
+  observedGeneration: 1
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: DatabaseRole
+metadata:
+  name: orders-db-reporting-ro
+  namespace: orders
+spec:
+  name: reporting_ro
+  login: true
+  inRoles: [pg_read_all_data]
+  cluster:
+    name: orders-db
+status:
+  applied: true
+  observedGeneration: 1
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: DatabaseRole
+metadata:
+  name: orders-db-readers
+  namespace: orders
+spec:
+  name: readers
+  cluster:
+    name: orders-db
+status:
+  applied: true
+  observedGeneration: 1
+
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Pooler
+metadata:
+  name: orders-db-pooler-rw
+  namespace: orders
+spec:
+  cluster:
+    name: orders-db
+  instances: 2
+  type: rw
+  pgbouncer:
+    poolMode: transaction
+    parameters:
+      max_client_conn: "1000"
+      default_pool_size: "20"
+status:
+  instances: 2
+
+{{template "event" (dict "ns" "orders" "cluster" "orders-db" "n" 1 "type" "Normal" "reason" "CreatingInstance" "message" "Primary instance (initdb)" "ago" "170h" "count" 1)}}
+{{template "event" (dict "ns" "orders" "cluster" "orders-db" "n" 2 "type" "Normal" "reason" "Starting" "message" "Backup started for 20261220T210000" "ago" "5h10m" "count" 1)}}
+{{template "event" (dict "ns" "orders" "cluster" "orders-db" "n" 3 "type" "Normal" "reason" "Completed" "message" "Backup completed" "ago" "5h" "count" 1)}}
+{{template "event" (dict "ns" "payments" "cluster" "payments-db" "n" 1 "type" "Warning" "reason" "InstanceNotReady" "message" "Instance payments-db-3 is not ready: replication slot lag above threshold" "ago" "40m" "count" 12)}}
+{{template "event" (dict "ns" "payments" "cluster" "payments-db" "n" 2 "type" "Warning" "reason" "BackupFailed" "message" "Backup payments-db-20261220-0100 failed: AccessDenied" "ago" "5h" "count" 1)}}
+{{template "event" (dict "ns" "orders" "cluster" "ledger" "n" 1 "type" "Normal" "reason" "SwitchoverInitiated" "message" "Initiating switchover to ledger-2" "ago" "1m" "count" 1)}}
