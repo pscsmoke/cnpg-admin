@@ -2,6 +2,7 @@ import { useState } from 'react'
 import {
   api,
   clusterPath,
+  errorText,
   type Access,
   type Backup,
   type ClusterDetail,
@@ -34,6 +35,7 @@ import { DatabaseCreateForm, DatabaseDropForm, RestoreForm, RoleCreateForm, Role
 import { ago, duration, when } from './format'
 import { useLoad } from './hooks'
 import { MetricsTab } from './Metrics'
+import { DeleteBackupsButton, failedCount, planBackupDelete, ReplicationCard, RetentionCard } from './Replication'
 import { MonitoringCard } from './Monitoring'
 import { PlanDialog } from './PlanDialog'
 import { href } from './router'
@@ -213,10 +215,15 @@ export function ClusterPage({ context, namespace, name, tab }: { context: string
           onPlanned={planned}
         />
       )}
+      {d && tab === 'backups' && d.backupHealth && (d.backupHealth.objectStore || d.backupHealth.methods.some((m) => m.method === 'barmanObjectStore')) && (
+        <RetentionCard base={base} current={d.backupHealth.retention} objectStore={d.backupHealth.objectStore?.name} access={a} onPlanned={planned} />
+      )}
       {d && tab === 'backups' && (
         <Backups
           base={base}
           canRestore={a?.restore}
+          access={a}
+          onPlanned={planned}
           bump={bump}
           onRestore={(b) => {
             setRestoreBackup(b)
@@ -242,6 +249,7 @@ export function ClusterPage({ context, namespace, name, tab }: { context: string
           onDrop={(role) => setDialog({ kind: 'dropRole', role })}
         />
       )}
+      {d && tab === 'config' && <ReplicationCard base={base} access={a} bump={bump} onPlanned={planned} />}
       {d && tab === 'config' && <ConfigEditor base={base} access={a} bump={bump} onPlanned={planned} />}
       {d && tab === 'restore' && (
         <section className="card">
@@ -673,15 +681,21 @@ function Stat({ label, value, mono, warn, title }: { label: string; value: strin
 function Backups({
   base,
   canRestore,
+  access,
+  onPlanned,
   bump,
   onRestore,
 }: {
   base: string
   canRestore?: Access[string]
+  access?: Access
+  onPlanned: (p: Plan) => void
   bump: number
   onRestore: (backup: string) => void
 }) {
   const list = useLoad(() => api<Backup[]>(`${base}/backups`), `${base}#${bump}`, REFRESH_MS)
+  const [error, setError] = useState<string>()
+  const fail = (e: unknown) => setError(errorText(e))
   if (list.error && !list.data) return <Alert>{list.error}</Alert>
   if (!list.data)
     return (
@@ -692,6 +706,14 @@ function Backups({
   if (list.data.length === 0) return <Empty>No Backup resources for this cluster.</Empty>
   return (
     <section className="card">
+      <div className="card-head">
+        <div>
+          <h2>Backups</h2>
+          <p className="muted">Deleting a Barman Cloud Backup removes only the record; the data stays in the object store until retention removes it.</p>
+        </div>
+        <DeleteBackupsButton base={base} access={access} failed={failedCount(list.data)} onPlanned={onPlanned} onError={fail} />
+      </div>
+      {error && <Alert>{error}</Alert>}
       <table className="table">
         <thead>
           <tr>
@@ -720,11 +742,16 @@ function Backups({
               <td title={when(b.stopped)}>{b.stopped ? `${ago(b.stopped)} ago` : '–'}</td>
               <td className="mono">{b.backupID || '–'}</td>
               <td className="right">
-                {b.phase === 'completed' && (
-                  <ActionButton small access={canRestore} onClick={() => onRestore(b.name)}>
-                    Restore…
+                <span className="row-actions">
+                  {b.phase === 'completed' && (
+                    <ActionButton small access={canRestore} onClick={() => onRestore(b.name)}>
+                      Restore…
+                    </ActionButton>
+                  )}
+                  <ActionButton small danger access={access?.deleteBackup} onClick={() => planBackupDelete(base, { names: [b.name] }).then(onPlanned, fail)}>
+                    Delete…
                   </ActionButton>
-                )}
+                </span>
               </td>
             </tr>
           ))}

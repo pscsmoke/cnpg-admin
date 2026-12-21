@@ -294,3 +294,7 @@ details.more[open] { display: flex; flex-direction: column; gap: 12px; }
 ul.notes { list-style: disc; margin: 8px 0 12px; padding-left: 20px; display: grid; gap: 4px; font-size: 13px; }
 .manifest .toolbar { margin-bottom: 6px; }
 .manifest .toolbar .mono { margin-right: auto; }
+.days-input { width: 5.5em; }
+.diff td { white-space: normal; }
+.diff td:first-child { width: 42%; }
+.diff code { white-space: normal; overflow-wrap: anywhere; }
