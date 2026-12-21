@@ -297,6 +297,42 @@ with `--allowed-host`). It listens on 127.0.0.1 unless you pass `--addr`.
 `--kubeconfig`, `KUBECONFIG` and `~/.kube/config` are read the same way as
 `kubectl`, so exec plugins (EKS, GKE, AKS, OIDC) work unchanged.
 
+#### Team mode (SSO)
+
+For one shared dashboard, run `serve --auth oidc`. People sign in with your
+identity provider (any OIDC provider: Entra ID, Okta, Google, Keycloak, Dex),
+and every Kubernetes call impersonates the signed-in person, with their user
+name and groups. Their own RBAC decides what they can see and change, buttons
+are greyed out per person, the API server's audit log names them, and
+cnpg-admin's audit lines carry `user=`. Single-user mode stays the default.
+
+```sh
+CNPG_ADMIN_OIDC_CLIENT_SECRET=... cnpg-admin serve --auth oidc --in-cluster \
+  --addr :8484 --external-url https://cnpg-admin.example.com \
+  --oidc-issuer https://login.example.com --oidc-client-id cnpg-admin \
+  --oidc-groups-prefix oidc: --oidc-allowed-groups dba,platform
+```
+
+- Register `<external-url>/auth/callback` as the client's redirect URI.
+  Sign-in uses the authorization code flow with PKCE, state and nonce.
+- Map claims the way your API server does (`--oidc-username-claim`, default
+  `email`; `--oidc-groups-claim`, default `groups`; `--oidc-username-prefix`,
+  `--oidc-groups-prefix`), so RoleBindings written for `kubectl` users match.
+  On AKS with Entra ID, use `--oidc-username-claim oid` or `upn` and group
+  object IDs as your bindings do; on EKS, match your access entries or
+  OIDC identity provider config. Identities that map to a `system:` user or
+  group are refused.
+- `--oidc-allowed-groups` admits only members of those groups.
+- cnpg-admin's own credentials (the pod's service account with `--in-cluster`,
+  or a kubeconfig) need only `impersonate` on users and groups:
+  [`deploy/team-mode/rbac.yaml`](deploy/team-mode/rbac.yaml). That right can
+  act as anyone, so guard the service account like a cluster-admin
+  credential. [`deploy/team-mode/deployment.yaml`](deploy/team-mode/deployment.yaml)
+  runs it (build the image with the `Dockerfile`); put HTTPS in front.
+- Sessions live in memory for `--session-ttl` (default 8h): run one replica,
+  and a restart signs everyone out. Group changes apply at the next sign-in.
+  A plan can only be viewed and applied by the person who made it.
+
 Health is rolled up from the Cluster status:
 
 | Health   | Meaning |

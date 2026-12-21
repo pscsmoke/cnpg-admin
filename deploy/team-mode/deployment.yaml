@@ -1,0 +1,88 @@
+# cnpg-admin in team mode, one replica (sessions are kept in memory).
+# Apply rbac.yaml first. Build the image from the repository root:
+#   docker build -t <registry>/cnpg-admin:<version> . && docker push ...
+# then set it below. Put an HTTPS ingress or gateway in front of the
+# Service, and register https://<host>/auth/callback with your provider.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: cnpg-admin-oidc
+  namespace: cnpg-admin
+stringData:
+  client-secret: "<your OIDC client secret>"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cnpg-admin
+  namespace: cnpg-admin
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: cnpg-admin
+  template:
+    metadata:
+      labels:
+        app: cnpg-admin
+    spec:
+      serviceAccountName: cnpg-admin
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: cnpg-admin
+          image: <registry>/cnpg-admin:<version>
+          args:
+            - serve
+            - --auth=oidc
+            - --in-cluster
+            - --addr=:8484
+            - --external-url=https://cnpg-admin.example.com
+            - --oidc-issuer=https://login.example.com
+            - --oidc-client-id=cnpg-admin
+            # Match your API server's OIDC settings so RoleBindings line up.
+            - --oidc-username-claim=email
+            - --oidc-groups-prefix=oidc:
+            - --oidc-allowed-groups=dba,platform
+          env:
+            - name: CNPG_ADMIN_OIDC_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: cnpg-admin-oidc
+                  key: client-secret
+          ports:
+            - name: http
+              containerPort: 8484
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+              httpHeaders:
+                - name: Host
+                  value: cnpg-admin.example.com
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: cnpg-admin
+  namespace: cnpg-admin
+spec:
+  selector:
+    app: cnpg-admin
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
