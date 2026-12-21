@@ -68,6 +68,8 @@ func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST "+c+"/sync/plan", s.planSync)
 	mux.HandleFunc("GET "+c+"/services", s.clusterServices)
 	mux.HandleFunc("POST "+c+"/services/plan", s.planService)
+	mux.HandleFunc("GET "+c+"/slots", s.clusterSlots)
+	mux.HandleFunc("POST "+c+"/slots/plan", s.planSlots)
 	mux.HandleFunc("POST "+c+"/catalog/use/plan", s.planCatalogUse)
 	mux.HandleFunc("POST "+c+"/retention/plan", s.planRetention)
 	mux.HandleFunc("POST "+c+"/backups/delete/plan", s.planBackupDelete)

@@ -123,3 +123,26 @@ func (s *Server) planService(w http.ResponseWriter, r *http.Request) {
 		return cluster.PlanService(ctx, c, req)
 	})
 }
+
+// clusterSlots returns the cluster's replication slot settings.
+func (s *Server) clusterSlots(w http.ResponseWriter, r *http.Request) {
+	c, ok := s.connect(w, r)
+	if !ok {
+		return
+	}
+	ctx, cancel := readCtx(r)
+	defer cancel()
+	sl, err := cluster.GetSlots(ctx, c.Client, r.PathValue("ns"), r.PathValue("name"))
+	if err != nil {
+		writeErr(w, err, http.StatusBadGateway)
+		return
+	}
+	writeJSON(w, http.StatusOK, sl)
+}
+
+// planSlots plans a change to spec.replicationSlots.
+func (s *Server) planSlots(w http.ResponseWriter, r *http.Request) {
+	lifecyclePlan(s, w, r, "cluster.slots",
+		func(q *cluster.SlotsRequest, ns, name string) { q.Namespace, q.Cluster = ns, name },
+		cluster.PlanSlots)
+}

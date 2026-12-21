@@ -1025,3 +1025,19 @@ export interface ImageCatalog {
   components?: { key: string; image: string }[]
   users?: CatalogUser[]
 }
+
+export interface SlotsInfo {
+  namespace: string
+  cluster: string
+  major?: number
+  highAvailability: boolean
+  slotPrefix: string
+  synchronizeLogicalDecoding: boolean
+  synchronizeReplicas: boolean
+  excludePatterns?: string[]
+  updateInterval: number
+  hotStandbyFeedback?: string
+  failoverSlots: boolean
+  summary: string
+  warnings?: string[]
+}

@@ -95,6 +95,9 @@ Every `cnpg-admin` command, with its flags, as `cnpg-admin <command> --help` pri
     - [`cnpg-admin cluster service enable`](#cnpg-admin-cluster-service-enable) Turn the default r or ro Service back on
     - [`cnpg-admin cluster service list`](#cnpg-admin-cluster-service-list) List the default and additional Services, with their addresses
     - [`cnpg-admin cluster service remove`](#cnpg-admin-cluster-service-remove) Remove an additional Service (asks you to type its name)
+  - [`cnpg-admin cluster slots`](#cnpg-admin-cluster-slots) Show or change replication slots: standby slots and logical slot sync for failover
+    - [`cnpg-admin cluster slots set`](#cnpg-admin-cluster-slots-set) Change the slot settings
+    - [`cnpg-admin cluster slots show`](#cnpg-admin-cluster-slots-show) Show the slot settings and whether logical replication survives a failover
   - [`cnpg-admin cluster switchover`](#cnpg-admin-cluster-switchover) Make a replica the primary (planned switchover)
   - [`cnpg-admin cluster sync`](#cnpg-admin-cluster-sync) Show or change synchronous replication (spec.postgresql.synchronous)
     - [`cnpg-admin cluster sync set`](#cnpg-admin-cluster-sync-set) Change synchronous replication after a cluster is created
@@ -1709,6 +1712,7 @@ Subcommands:
 - [`cnpg-admin cluster restore`](#cnpg-admin-cluster-restore) Create a new cluster from a backup, optionally to a point in time
 - [`cnpg-admin cluster scale`](#cnpg-admin-cluster-scale) Change the number of instances (primary plus replicas)
 - [`cnpg-admin cluster service`](#cnpg-admin-cluster-service) List a cluster's Services, add a LoadBalancer or NodePort, turn default ones off
+- [`cnpg-admin cluster slots`](#cnpg-admin-cluster-slots) Show or change replication slots: standby slots and logical slot sync for failover
 - [`cnpg-admin cluster switchover`](#cnpg-admin-cluster-switchover) Make a replica the primary (planned switchover)
 - [`cnpg-admin cluster sync`](#cnpg-admin-cluster-sync) Show or change synchronous replication (spec.postgresql.synchronous)
 - [`cnpg-admin cluster unfence`](#cnpg-admin-cluster-unfence) Start PostgreSQL again in a fenced instance
@@ -3129,6 +3133,92 @@ Flags:
       --dry-run[=true|false]   check the change with the API server and print it without changing anything
   -n, --namespace string       namespace of the cluster (default: the context's namespace)
   -y, --yes[=true|false]       skip the confirmation question
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
+<a id="cnpg-admin-cluster-slots"></a>
+
+## cnpg-admin cluster slots
+
+Show or change spec.replicationSlots: the physical slot the operator keeps for
+each standby, the copying of logical decoding slots to standbys (so logical
+replication from this cluster carries on after a failover or switchover),
+and the copying of user-defined physical slots.
+
+Aliases: `replication-slots`
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
+Subcommands:
+
+- [`cnpg-admin cluster slots set`](#cnpg-admin-cluster-slots-set) Change the slot settings
+- [`cnpg-admin cluster slots show`](#cnpg-admin-cluster-slots-show) Show the slot settings and whether logical replication survives a failover
+
+<a id="cnpg-admin-cluster-slots-set"></a>
+
+## cnpg-admin cluster slots set
+
+Change spec.replicationSlots.
+
+--logical-sync copies logical decoding slots to the standbys, so subscribers
+keep receiving changes after a failover or switchover. It needs PostgreSQL
+17 (or pg_failover_slots before it); on 17 it also sets hot_standby_feedback
+= on in the same patch (--no-feedback leaves it), and only slots created with
+failover = true are copied.
+
+--sync-replicas copies user-defined physical slots to the standbys, minus
+those matching --exclude. --ha=false stops the operator keeping a slot for
+each standby (not recommended). Changes take effect by reload.
+
+```
+cnpg-admin cluster slots set CLUSTER [flags]
+```
+
+Examples:
+
+```sh
+  cnpg-admin cluster slots set pg-main --logical-sync -n db
+  cnpg-admin cluster slots set pg-main --sync-replicas --exclude '^tmp_'
+  cnpg-admin cluster slots set pg-main --logical-sync=false
+```
+
+Flags:
+
+```
+      --dry-run[=true|false]         check the change with the API server and print it without changing anything
+      --exclude stringArray          regular expression of user slots not to copy (repeatable; none clears)
+      --ha[=true|false]              keep a physical slot for each standby (--ha=false drops them) (default true)
+      --logical-sync[=true|false]    copy logical decoding slots to the standbys (--logical-sync=false stops)
+  -n, --namespace string             namespace of the cluster (default: the context's namespace)
+      --no-feedback[=true|false]     with --logical-sync on PostgreSQL 17, do not set hot_standby_feedback = on
+      --sync-replicas[=true|false]   copy user-defined physical slots to the standbys
+      --update-interval int          seconds between standby slot status updates
+  -y, --yes[=true|false]             skip the confirmation question
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
+<a id="cnpg-admin-cluster-slots-show"></a>
+
+## cnpg-admin cluster slots show
+
+Show the slot settings and whether logical replication survives a failover.
+
+```
+cnpg-admin cluster slots show CLUSTER [flags]
+```
+
+Examples:
+
+```sh
+  cnpg-admin cluster slots show pg-main -n db
+```
+
+Flags:
+
+```
+  -n, --namespace string   namespace of the cluster (default: the context's namespace)
 ```
 
 Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
