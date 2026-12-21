@@ -184,7 +184,7 @@ func PlanPermissions(ctx context.Context, c client.Reader, req PermissionRequest
 		Manifests: []any{manifest(after)},
 		Explain: func(err error) error {
 			if strings.Contains(err.Error(), "unknown field") && strings.Contains(err.Error(), "permissions") {
-				return fmt.Errorf("%w (database and schema permissions need CNPG 1.31 or later)", err)
+				return fmt.Errorf("this CNPG version does not support database and schema permissions (CNPG 1.31 or later): %w", err)
 			}
 			return err
 		},

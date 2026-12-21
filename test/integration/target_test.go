@@ -158,7 +158,21 @@ func TestBackupTargetsAgainstAPIServer(t *testing.T) {
 	if pg.Annotations[cluster.ReloadAnnotation] == "" {
 		t.Fatal("reload annotation missing")
 	}
+	// resourcesUpdateStrategy and database permissions arrived in CNPG 1.31.
+	clusterCRD := &unstructured.Unstructured{}
+	clusterCRD.SetAPIVersion("apiextensions.k8s.io/v1")
+	clusterCRD.SetKind("CustomResourceDefinition")
+	if err := c.Get(ctx, types.NamespacedName{Name: "clusters.postgresql.cnpg.io"}, clusterCRD); err != nil {
+		t.Fatal(err)
+	}
+	is131 := strings.Contains(mustJSON(t, clusterCRD.Object["spec"]), `"resourcesUpdateStrategy":{`)
 	out, errOut, err = run(t, append([]string{"cluster", "config", "set", "pg", "--resources-update-strategy", "inPlace", "--cpu-request", "2", "--yes"}, k...)...)
+	if !is131 {
+		if err == nil || !strings.Contains(err.Error(), "in-place resize needs CNPG 1.31") {
+			t.Fatalf("want advice about CNPG 1.31, got %v", err)
+		}
+		return
+	}
 	if err != nil || !strings.Contains(out, "[in-place resize]") {
 		t.Fatalf("in place: %v\n%s%s", err, out, errOut)
 	}

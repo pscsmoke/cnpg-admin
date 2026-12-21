@@ -422,6 +422,14 @@ func PlanConfig(ctx context.Context, c client.Reader, req ConfigRequest) (*chang
 		warnings = append(warnings, fmt.Sprintf("The cluster is not healthy right now (%q).", cl.Status.Phase))
 	}
 	p.Warnings = append(p.Warnings, warnings...)
+	if resStrategy != cl.Spec.ResourcesUpdateStrategy {
+		p.Explain = func(err error) error {
+			if strings.Contains(err.Error(), `unknown field "spec.resourcesUpdateStrategy"`) {
+				return fmt.Errorf("this CNPG version does not support resourcesUpdateStrategy (in-place resize needs CNPG 1.31 or later): %w", err)
+			}
+			return err
+		}
+	}
 	return p, nil
 }
 
