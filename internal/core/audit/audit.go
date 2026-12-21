@@ -274,7 +274,7 @@ func (r *Recorder) Do(ctx context.Context, clients *kube.Clients, actor Actor, e
 	}
 	runErr := run(ctx)
 	rec.Result = Applied
-	if e.Action == "credentials.reveal" {
+	if strings.HasSuffix(e.Action, ".reveal") {
 		rec.Result = Revealed
 	}
 	if runErr != nil {
