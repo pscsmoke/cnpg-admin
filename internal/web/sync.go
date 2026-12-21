@@ -89,3 +89,37 @@ func (s *Server) planBackupDelete(w http.ResponseWriter, r *http.Request) {
 		return p, nil
 	})
 }
+
+// clusterServices lists the cluster's default and additional Services.
+func (s *Server) clusterServices(w http.ResponseWriter, r *http.Request) {
+	c, ok := s.connect(w, r)
+	if !ok {
+		return
+	}
+	ctx, cancel := readCtx(r)
+	defer cancel()
+	sv, err := cluster.GetServices(ctx, c.Client, r.PathValue("ns"), r.PathValue("name"))
+	if err != nil {
+		writeErr(w, err, http.StatusBadGateway)
+		return
+	}
+	writeJSON(w, http.StatusOK, sv)
+}
+
+// planService plans adding, removing, turning off or on a Service
+// (spec.managed.services).
+func (s *Server) planService(w http.ResponseWriter, r *http.Request) {
+	var req cluster.ServiceRequest
+	if err := decode(w, r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, apiError{Error: err.Error()})
+		return
+	}
+	req.Namespace, req.Cluster = r.PathValue("ns"), r.PathValue("name")
+	kind := "cluster.service"
+	if req.Action != "add" && req.Action != "" {
+		kind += "." + req.Action
+	}
+	s.planChange(w, r, kind, func(ctx context.Context, c client.Reader) (*change.Plan, error) {
+		return cluster.PlanService(ctx, c, req)
+	})
+}

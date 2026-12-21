@@ -1,0 +1,48 @@
+package web
+
+import (
+	"context"
+	"testing"
+
+	cnpgv1 "github.com/cloudnative-pg/api/pkg/api/v1"
+	"k8s.io/apimachinery/pkg/types"
+
+	"github.com/pscsmoke/cnpg-admin/internal/core/cluster"
+)
+
+func TestServicesAPI(t *testing.T) {
+	h := newHarness(t, opsCluster())
+	ctx := context.Background()
+	w := h.do("GET", "/api/clusters/prod/db/pg/services", nil)
+	if w.Code != 200 {
+		t.Fatalf("services: %d %s", w.Code, w.Body)
+	}
+	if s := decodeBody[cluster.ServiceSet](t, w); len(s.Services) != 3 || s.Services[0].Name != "pg-rw" {
+		t.Fatalf("services = %+v", s)
+	}
+	w = h.do("POST", "/api/clusters/prod/db/pg/services/plan", map[string]any{"action": "add", "name": "pg-ext", "sourceRanges": []string{"10.0.0.0/8"}})
+	if w.Code != 200 {
+		t.Fatalf("plan: %d %s", w.Code, w.Body)
+	}
+	p := decodeBody[planView](t, w)
+	if p.Kind != "cluster.service" || p.Destructive {
+		t.Fatalf("plan = %+v", p)
+	}
+	if w := h.do("POST", "/api/plans/"+p.ID+"/apply", map[string]string{}); w.Code != 200 {
+		t.Fatalf("apply: %d %s", w.Code, w.Body)
+	}
+	var got cnpgv1.Cluster
+	if err := h.c.Get(ctx, types.NamespacedName{Namespace: "db", Name: "pg"}, &got); err != nil {
+		t.Fatal(err)
+	}
+	if a := got.Spec.Managed.Services.Additional; len(a) != 1 || a[0].ServiceTemplate.ObjectMeta.Name != "pg-ext" {
+		t.Fatalf("additional = %+v", a)
+	}
+	w = h.do("POST", "/api/clusters/prod/db/pg/services/plan", map[string]any{"action": "remove", "name": "pg-ext"})
+	if p := decodeBody[planView](t, w); w.Code != 200 || p.Kind != "cluster.service.remove" || p.Confirm != "pg-ext" {
+		t.Fatalf("remove plan: %d %+v", w.Code, p)
+	}
+	if w := h.do("POST", "/api/clusters/prod/db/pg/services/plan", map[string]any{"action": "disable", "name": "rw"}); w.Code != 422 {
+		t.Fatalf("disable rw: %d %s", w.Code, w.Body)
+	}
+}

@@ -79,6 +79,12 @@ Every `cnpg-admin` command, with its flags, as `cnpg-admin <command> --help` pri
   - [`cnpg-admin cluster restart`](#cnpg-admin-cluster-restart) Restart every instance (rolling), or one instance
   - [`cnpg-admin cluster restore`](#cnpg-admin-cluster-restore) Create a new cluster from a backup, optionally to a point in time
   - [`cnpg-admin cluster scale`](#cnpg-admin-cluster-scale) Change the number of instances (primary plus replicas)
+  - [`cnpg-admin cluster service`](#cnpg-admin-cluster-service) List a cluster's Services, add a LoadBalancer or NodePort, turn default ones off
+    - [`cnpg-admin cluster service add`](#cnpg-admin-cluster-service-add) Add a Service (LoadBalancer by default), or change one added before
+    - [`cnpg-admin cluster service disable`](#cnpg-admin-cluster-service-disable) Turn off the default r or ro Service (asks you to type its name)
+    - [`cnpg-admin cluster service enable`](#cnpg-admin-cluster-service-enable) Turn the default r or ro Service back on
+    - [`cnpg-admin cluster service list`](#cnpg-admin-cluster-service-list) List the default and additional Services, with their addresses
+    - [`cnpg-admin cluster service remove`](#cnpg-admin-cluster-service-remove) Remove an additional Service (asks you to type its name)
   - [`cnpg-admin cluster switchover`](#cnpg-admin-cluster-switchover) Make a replica the primary (planned switchover)
   - [`cnpg-admin cluster sync`](#cnpg-admin-cluster-sync) Show or change synchronous replication (spec.postgresql.synchronous)
     - [`cnpg-admin cluster sync set`](#cnpg-admin-cluster-sync-set) Change synchronous replication after a cluster is created
@@ -1407,6 +1413,7 @@ Subcommands:
 - [`cnpg-admin cluster restart`](#cnpg-admin-cluster-restart) Restart every instance (rolling), or one instance
 - [`cnpg-admin cluster restore`](#cnpg-admin-cluster-restore) Create a new cluster from a backup, optionally to a point in time
 - [`cnpg-admin cluster scale`](#cnpg-admin-cluster-scale) Change the number of instances (primary plus replicas)
+- [`cnpg-admin cluster service`](#cnpg-admin-cluster-service) List a cluster's Services, add a LoadBalancer or NodePort, turn default ones off
 - [`cnpg-admin cluster switchover`](#cnpg-admin-cluster-switchover) Make a replica the primary (planned switchover)
 - [`cnpg-admin cluster sync`](#cnpg-admin-cluster-sync) Show or change synchronous replication (spec.postgresql.synchronous)
 - [`cnpg-admin cluster unfence`](#cnpg-admin-cluster-unfence) Start PostgreSQL again in a fenced instance
@@ -2653,6 +2660,178 @@ Flags:
 ```
       --dry-run[=true|false]   check the change with the API server and print it without changing anything
       --instances int          number of instances, primary included (required)
+  -n, --namespace string       namespace of the cluster (default: the context's namespace)
+  -y, --yes[=true|false]       skip the confirmation question
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
+<a id="cnpg-admin-cluster-service"></a>
+
+## cnpg-admin cluster service
+
+Manage how clients reach a cluster (spec.managed.services).
+
+The operator always creates CLUSTER-rw (the primary), CLUSTER-r (any
+instance) and CLUSTER-ro (replicas). "add" declares more Services, such as
+a LoadBalancer for clients outside Kubernetes; "disable" turns off the
+default r or ro Service. The operator creates, updates and deletes the
+Service objects; cnpg-admin only edits the Cluster.
+
+Aliases: `services`, `svc`
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
+Subcommands:
+
+- [`cnpg-admin cluster service add`](#cnpg-admin-cluster-service-add) Add a Service (LoadBalancer by default), or change one added before
+- [`cnpg-admin cluster service disable`](#cnpg-admin-cluster-service-disable) Turn off the default r or ro Service (asks you to type its name)
+- [`cnpg-admin cluster service enable`](#cnpg-admin-cluster-service-enable) Turn the default r or ro Service back on
+- [`cnpg-admin cluster service list`](#cnpg-admin-cluster-service-list) List the default and additional Services, with their addresses
+- [`cnpg-admin cluster service remove`](#cnpg-admin-cluster-service-remove) Remove an additional Service (asks you to type its name)
+
+<a id="cnpg-admin-cluster-service-add"></a>
+
+## cnpg-admin cluster service add
+
+Declare an additional Service in spec.managed.services.additional. It
+sends clients to the primary (--selector rw, the default), any instance (r)
+or replicas only (ro), as a LoadBalancer (default), NodePort or ClusterIP.
+
+Limit a LoadBalancer to client networks with --source-range, or keep it
+private with your cloud's internal load balancer annotation, for example
+--annotation service.beta.kubernetes.io/azure-load-balancer-internal=true.
+Running add again with the same NAME replaces that Service's settings.
+
+The API server and CloudNativePG's webhook check the change first.
+
+```
+cnpg-admin cluster service add CLUSTER NAME [flags]
+```
+
+Examples:
+
+```sh
+  cnpg-admin cluster service add pg-main pg-main-ext --source-range 203.0.113.0/24 -n db
+  cnpg-admin cluster service add pg-main pg-main-reports --selector ro --type NodePort
+  cnpg-admin cluster service add pg-main pg-main-int \
+    --annotation service.beta.kubernetes.io/aws-load-balancer-scheme=internal
+```
+
+Flags:
+
+```
+      --annotation stringArray           annotation on the Service, key=value (repeatable)
+      --dry-run[=true|false]             check the change with the API server and print it without changing anything
+      --external-traffic-policy string   Cluster or Local (Local keeps client source IPs)
+  -n, --namespace string                 namespace of the cluster (default: the context's namespace)
+      --selector string                  where clients go: rw (primary), r (any instance) or ro (replicas) (default "rw")
+      --source-range strings             client networks a LoadBalancer accepts, as CIDRs (repeatable)
+      --type string                      LoadBalancer, NodePort or ClusterIP (default "LoadBalancer")
+      --update-strategy string           patch (default) or replace (recreates the Service on changes)
+  -y, --yes[=true|false]                 skip the confirmation question
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
+<a id="cnpg-admin-cluster-service-disable"></a>
+
+## cnpg-admin cluster service disable
+
+Turn off the default r or ro Service (asks you to type its name).
+
+```
+cnpg-admin cluster service disable CLUSTER r|ro [flags]
+```
+
+Examples:
+
+```sh
+  cnpg-admin cluster service disable pg-main ro -n db
+```
+
+Flags:
+
+```
+      --dry-run[=true|false]   check the change with the API server and print it without changing anything
+  -n, --namespace string       namespace of the cluster (default: the context's namespace)
+  -y, --yes[=true|false]       skip the confirmation question
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
+<a id="cnpg-admin-cluster-service-enable"></a>
+
+## cnpg-admin cluster service enable
+
+Turn the default r or ro Service back on.
+
+```
+cnpg-admin cluster service enable CLUSTER r|ro [flags]
+```
+
+Examples:
+
+```sh
+  cnpg-admin cluster service enable pg-main ro -n db
+```
+
+Flags:
+
+```
+      --dry-run[=true|false]   check the change with the API server and print it without changing anything
+  -n, --namespace string       namespace of the cluster (default: the context's namespace)
+  -y, --yes[=true|false]       skip the confirmation question
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
+<a id="cnpg-admin-cluster-service-list"></a>
+
+## cnpg-admin cluster service list
+
+List the default and additional Services, with their addresses.
+
+```
+cnpg-admin cluster service list CLUSTER [flags]
+```
+
+Aliases: `ls`
+
+Examples:
+
+```sh
+  cnpg-admin cluster service list pg-main -n db
+```
+
+Flags:
+
+```
+  -n, --namespace string   namespace of the cluster (default: the context's namespace)
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
+<a id="cnpg-admin-cluster-service-remove"></a>
+
+## cnpg-admin cluster service remove
+
+Remove an additional Service (asks you to type its name).
+
+```
+cnpg-admin cluster service remove CLUSTER NAME [flags]
+```
+
+Examples:
+
+```sh
+  cnpg-admin cluster service remove pg-main pg-main-ext -n db
+```
+
+Flags:
+
+```
+      --dry-run[=true|false]   check the change with the API server and print it without changing anything
   -n, --namespace string       namespace of the cluster (default: the context's namespace)
   -y, --yes[=true|false]       skip the confirmation question
 ```

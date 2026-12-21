@@ -69,6 +69,35 @@ Config tab.
 | --- | --- |
 | ![Config tab](../images/web/cluster-config.png) | ![Config plan](../images/web/plan-config.png) |
 
+## Services and external access
+
+The operator always creates `CLUSTER-rw` (the primary), `CLUSTER-r` (any
+instance) and `CLUSTER-ro` (replicas). `cluster service` adds more, such as a
+LoadBalancer for clients outside Kubernetes, and turns the default `r` or `ro`
+Service off. It edits `spec.managed.services`; the operator creates, updates
+and deletes the Service objects.
+
+```sh
+cnpg-admin cluster service list pg-main -n db              # every Service, its state and addresses
+cnpg-admin cluster service add pg-main pg-main-ext --source-range 203.0.113.0/24
+cnpg-admin cluster service add pg-main pg-main-int \
+  --annotation service.beta.kubernetes.io/azure-load-balancer-internal=true
+cnpg-admin cluster service add pg-main pg-main-reports --selector ro --type NodePort
+cnpg-admin cluster service remove pg-main pg-main-ext       # asks you to type the name
+cnpg-admin cluster service disable pg-main ro               # asks you to type pg-main-ro
+cnpg-admin cluster service enable pg-main ro
+```
+
+`add` with a name used before changes that Service. A LoadBalancer without
+source ranges gets a warning: anyone who can reach it can try to log in, so
+limit it with `--source-range` or make it internal with your cloud's
+annotation (`service.beta.kubernetes.io/aws-load-balancer-scheme=internal` on
+EKS, `networking.gke.io/load-balancer-type=Internal` on GKE). The `rw`
+Service cannot be turned off. Each change patches only its own list entry,
+after checking it is still where it was read. Needs CNPG 1.24 or later.
+
+Web: the **Services** card on the Config tab. The TUI does not have it yet.
+
 ## Connection poolers (PgBouncer)
 
 ```sh
