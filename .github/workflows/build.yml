@@ -105,22 +105,23 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: anchore/sbom-action@v0.24.4
         with:
-          path: .
-          syft-version: ${{ env.SYFT_VERSION }}
-          format: spdx-json
-          output-file: sbom/cnpg-admin-source.spdx.json
-          upload-artifact: false
-          upload-release-assets: false
-      - uses: anchore/sbom-action@v0.24.4
+          fetch-depth: 0
+      - uses: anchore/sbom-action/download-syft@v0.24.4
+        id: syft
         with:
-          path: .
           syft-version: ${{ env.SYFT_VERSION }}
-          format: cyclonedx-json
-          output-file: sbom/cnpg-admin-source.cdx.json
-          upload-artifact: false
-          upload-release-assets: false
+      - name: SBOM
+        env:
+          SYFT: ${{ steps.syft.outputs.cmd }}
+        run: |
+          set -euo pipefail
+          version="$(git describe --tags --always --dirty 2>/dev/null || echo dev)"
+          mkdir -p sbom
+          "$SYFT" scan dir:. --source-name cnpg-admin-source --source-version "$version" \
+            -o spdx-json=sbom/cnpg-admin-source.spdx.json \
+            -o cyclonedx-json=sbom/cnpg-admin-source.cdx.json \
+            -o table 2>&1 | tee sbom/cnpg-admin-source.sbom.log
       - uses: actions/upload-artifact@v7
         with:
           name: cnpg-admin-source-sbom
