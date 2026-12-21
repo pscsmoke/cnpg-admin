@@ -110,7 +110,7 @@ export function PlanDialog({ plan, onClose, onApplied }: { plan: Plan; onClose: 
           {needsTyping && (
             <label className="field confirm">
               <span className="field-label">
-                Type <code>{plan.confirm}</code> to {drop ? 'drop it' : create ? 'create it' : 'go ahead'}
+                Type <code>{plan.confirm}</code> to {drop ? 'drop it' : create ? 'create it' : plan.kind === 'cluster.delete' ? 'delete it' : 'go ahead'}
               </span>
               <input
                 value={typed}

@@ -12,6 +12,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/pscsmoke/cnpg-admin/internal/core/backup"
+	"github.com/pscsmoke/cnpg-admin/internal/core/support"
 )
 
 // Health is a one-word state for a cluster.
@@ -40,6 +41,9 @@ type Summary struct {
 	Created        time.Time     `json:"created"`
 	// BackupHealth grades the cluster's backups; nil when not assessed.
 	BackupHealth *backup.Health `json:"backupHealth,omitempty"`
+	// Support grades the operator and PostgreSQL versions and the TLS
+	// certificates; nil when not assessed.
+	Support *support.Report `json:"support,omitempty"`
 }
 
 // ListOptions narrows a list. An empty Namespace means all namespaces.
@@ -63,6 +67,10 @@ func List(ctx context.Context, c client.Client, kubeContext string, opts ListOpt
 	}
 	if len(list.Items) > 0 {
 		assessBackups(ctx, c, opts.Namespace, list.Items, out, now)
+		op := support.FindOperator(ctx, c, opts.Namespace, now)
+		for i := range list.Items {
+			out[i].Support = support.CheckCluster(&list.Items[i], &op, now)
+		}
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].Namespace != out[j].Namespace {

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -12,6 +13,7 @@ import (
 	"github.com/pscsmoke/cnpg-admin/internal/core/backup"
 	"github.com/pscsmoke/cnpg-admin/internal/core/cluster"
 	"github.com/pscsmoke/cnpg-admin/internal/core/output"
+	"github.com/pscsmoke/cnpg-admin/internal/core/support"
 )
 
 var (
@@ -52,6 +54,69 @@ func backupCell(h *backup.Health) string {
 	return backupStyles[h.Level].Render(backupText(h))
 }
 
+var supportStyles = map[support.Level]lipgloss.Style{
+	support.OK:       lipgloss.NewStyle().Foreground(lipgloss.Color("42")),
+	support.Warning:  lipgloss.NewStyle().Foreground(lipgloss.Color("214")),
+	support.Critical: lipgloss.NewStyle().Foreground(lipgloss.Color("203")).Bold(true),
+	support.Unknown:  lipgloss.NewStyle().Foreground(lipgloss.Color("244")),
+}
+
+// supportText is the CHECK cell (versions and certificates) before styling.
+func supportText(r *support.Report) string {
+	if r == nil {
+		return "-"
+	}
+	glyph := map[support.Level]string{support.OK: "✓", support.Warning: "!", support.Critical: "✖", support.Unknown: "?"}[r.Level]
+	return glyph + " " + string(r.Level)
+}
+
+func supportCell(r *support.Report) string {
+	if r == nil {
+		return "-"
+	}
+	return supportStyles[r.Level].Render(supportText(r))
+}
+
+// supportProblem is true when versions or certificates need a look.
+func supportProblem(s cluster.Summary) bool {
+	return s.Support != nil && (s.Support.Level == support.Warning || s.Support.Level == support.Critical)
+}
+
+// supportSummary is the detail line: PostgreSQL, operator and worst finding.
+func supportSummary(r *support.Report) string {
+	if r == nil {
+		return "-"
+	}
+	v := "PostgreSQL " + orDash(r.Postgres.Version)
+	if r.Operator != nil && r.Operator.Version != "" {
+		v += " · operator " + r.Operator.Version
+	}
+	v = supportCell(r) + "  " + v
+	if len(r.Findings) > 0 {
+		worst := r.Findings[0]
+		for _, f := range r.Findings[1:] {
+			if support.Worse(worst.Level, f.Level) != worst.Level {
+				worst = f
+			}
+		}
+		v += dimStyle.Render(" · " + worst.Text)
+	}
+	return v
+}
+
+// certSummary is the soonest certificate expiry.
+func certSummary(r *support.Report, now time.Time) string {
+	if r == nil || r.NextCertExpiry == nil {
+		return "-"
+	}
+	t := *r.NextCertExpiry
+	v := t.Local().Format("2006-01-02") + " next expiry"
+	if t.After(now) {
+		v += " (in " + output.HumanDuration(t.Sub(now)) + ")"
+	}
+	return supportStyles[r.CertLevel].Render(string(r.CertLevel)) + "  " + v
+}
+
 // backupProblem is true when a cluster's backups need a look.
 func backupProblem(s cluster.Summary) bool {
 	return s.BackupHealth != nil && s.BackupHealth.Level != backup.OK
@@ -61,7 +126,7 @@ const (
 	headerLines = 3 // title, status, blank
 	footerLines = 2 // blank, keys
 	maxErrLines = 4
-	detailLines = 12
+	detailLines = 14
 )
 
 func healthCell(h cluster.Health) string {
@@ -101,6 +166,9 @@ func (m Model) render() string {
 	var b strings.Builder
 	b.WriteString(m.titleLine() + "\n")
 	b.WriteString(m.statusLine() + "\n\n")
+	if m.notice != "" {
+		b.WriteString(okStyle.Render("  "+m.notice) + "\n\n")
+	}
 	if m.compact() {
 		// Too short for table and details together: details win.
 		b.WriteString(m.detailView())
@@ -193,13 +261,16 @@ func (m Model) statusLine() string {
 	return line
 }
 
-var columns = []string{"CONTEXT", "NAMESPACE", "NAME", "HEALTH", "READY", "PRIMARY", "LAST BACKUP", "BACKUPS", "AGE"}
+var columns = []string{"CONTEXT", "NAMESPACE", "NAME", "HEALTH", "READY", "PRIMARY", "LAST BACKUP", "BACKUPS", "CHECK", "AGE"}
 
 // colCaps bound the wide, free-text columns so the table fits.
-var colCaps = []int{24, 20, 32, 12, 7, 34, 13, 10, 6}
+var colCaps = []int{24, 20, 32, 12, 7, 34, 13, 10, 10, 6}
 
 // backupCol is the index of the BACKUPS column.
 const backupCol = 7
+
+// supportCol is the index of the CHECK column (versions and certificates).
+const supportCol = 8
 
 func (m Model) cells(s cluster.Summary) []string {
 	now := m.cfg.Now()
@@ -214,7 +285,7 @@ func (m Model) cells(s cluster.Summary) []string {
 	return []string{
 		s.Context, s.Namespace, s.Name, string(s.Health),
 		strconv.Itoa(s.ReadyInstances) + "/" + strconv.Itoa(s.Instances),
-		primary, last, backupText(s.BackupHealth), output.HumanDuration(now.Sub(s.Created)),
+		primary, last, backupText(s.BackupHealth), supportText(s.Support), output.HumanDuration(now.Sub(s.Created)),
 	}
 }
 
@@ -239,6 +310,9 @@ func (m Model) tableHeight() int {
 		used += detailLines
 	}
 	used += m.errLines()
+	if m.notice != "" {
+		used += 2
+	}
 	return max(3, m.height-used)
 }
 
@@ -276,7 +350,7 @@ func (m Model) tableView() string {
 	}
 	// line pads each cell, then styles it; a selected row gets a background
 	// on every cell so the health colour does not end the highlight.
-	line := func(cells []string, health *cluster.Health, bh *backup.Health, selected bool) string {
+	line := func(cells []string, health *cluster.Health, bh *backup.Health, sr *support.Report, selected bool) string {
 		bg := lipgloss.NewStyle()
 		if selected {
 			bg = cursorStyle
@@ -293,6 +367,10 @@ func (m Model) tableView() string {
 				out[i] = backupStyles[bh.Level].Inherit(bg).Render(c)
 				continue
 			}
+			if i == supportCol && sr != nil {
+				out[i] = supportStyles[sr.Level].Inherit(bg).Render(c)
+				continue
+			}
 			out[i] = bg.Render(c)
 		}
 		lead := "  "
@@ -303,11 +381,11 @@ func (m Model) tableView() string {
 	}
 
 	var b strings.Builder
-	b.WriteString(headStyle.Render(ansi.Strip(line(columns, nil, nil, false))))
+	b.WriteString(headStyle.Render(ansi.Strip(line(columns, nil, nil, nil, false))))
 	end := min(len(m.rows), m.offset+m.tableHeight())
 	for r := m.offset; r < end; r++ {
 		h := m.rows[r].Health
-		b.WriteString("\n" + line(all[r], &h, m.rows[r].BackupHealth, r == m.cursor))
+		b.WriteString("\n" + line(all[r], &h, m.rows[r].BackupHealth, m.rows[r].Support, r == m.cursor))
 	}
 	if hidden := len(m.rows) - (end - m.offset); hidden > 0 {
 		b.WriteString("\n" + dimStyle.Render(fmt.Sprintf("  row %d of %d", m.cursor+1, len(m.rows))))
@@ -336,6 +414,8 @@ func (m Model) detailView() string {
 		row("Image", orDash(s.Image)),
 		row("Last backup", last),
 		row("Backups", backupSummary(s.BackupHealth)),
+		row("Versions", supportSummary(s.Support)),
+		row("Certificates", certSummary(s.Support, now)),
 		row("Created", s.Created.Local().Format("2006-01-02 15:04 MST")+" ("+output.HumanDuration(now.Sub(s.Created))+" ago)"),
 	}, "\n")
 	return boxStyle.Width(min(m.width, 100)).Render(body)
@@ -411,12 +491,12 @@ func (m Model) helpView() string {
 		{"enter  d", "show or hide cluster details"},
 		{"/", "filter by context, namespace, name or health"},
 		{"esc", "close details, clear filter"},
-		{"p", "show only clusters that are not Healthy or have backup warnings"},
+		{"p", "show only clusters that are not Healthy, or have backup, version or certificate warnings"},
 		{"s", "sort by health, context, name or age"},
 		{"N", "create a new cluster from a preset (dev, ha, ha-sync), with optional scheduled backups"},
 		{"R", "restore the selected cluster into a new one (point in time optional)"},
 		{"D", "databases and roles of the selected cluster: create, drop"},
-		{"O", "operate the selected cluster: back up now, switch over, scale, logs, credentials"},
+		{"O", "operate the selected cluster: back up now, switch over, scale, logs, credentials, report, delete"},
 		{"B", "backups of the selected cluster: health, schedules (create, edit, suspend, delete)"},
 		{"P", "PgBouncer poolers of the selected cluster: create, scale, pause, pool mode, delete"},
 		{"U", "upgrade PostgreSQL of the selected cluster: minor, major in place, or by import"},
@@ -447,6 +527,15 @@ func (m Model) helpView() string {
 		{string(backup.Critical), "WAL archiving failing, no successful backup, or far too old"},
 	} {
 		b.WriteString("  " + lipgloss.NewStyle().Width(12).Render(backupCell(&backup.Health{Level: backup.Level(l[0])})) + l[1] + "\n")
+	}
+	b.WriteString("\n" + headStyle.Render("Check (versions and certificates)") + "\n")
+	for _, l := range [][2]string{
+		{string(support.OK), "supported PostgreSQL and operator, latest patch, certificates fine"},
+		{string(support.Warning), "end of life within 90 days, a patch behind, or a certificate expiring"},
+		{string(support.Critical), "PostgreSQL or operator past end of life, or a certificate expired or about to"},
+		{string(support.Unknown), "version newer than cnpg-admin's release table (" + support.TableDate + ")"},
+	} {
+		b.WriteString("  " + lipgloss.NewStyle().Width(12).Render(supportCell(&support.Report{Level: support.Level(l[0])})) + l[1] + "\n")
 	}
 	b.WriteString("\n" + dimStyle.Render("Press any key to go back."))
 	return b.String()

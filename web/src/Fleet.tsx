@@ -5,18 +5,20 @@ import { LevelBadge } from './Metrics'
 import { ago, shortImage, when } from './format'
 import { useLoad } from './hooks'
 import { href } from './router'
-import { Alert, BackupBadge, Empty, HealthBadge, Spinner } from './ui'
+import { Alert, BackupBadge, Empty, HealthBadge, Spinner, SupportBadge } from './ui'
 
 const REFRESH_MS = 15000
 // CNPG's phase text for a healthy cluster; not worth repeating under Degraded.
 const HEALTHY_PHASE = 'Cluster in healthy state'
 const HEALTHS: Health[] = ['Healthy', 'Working', 'Degraded', 'Unknown']
 
-type SortKey = 'context' | 'namespace' | 'name' | 'health' | 'instances' | 'lastBackup' | 'backups' | 'metrics' | 'created'
+type SortKey = 'context' | 'namespace' | 'name' | 'health' | 'instances' | 'lastBackup' | 'backups' | 'check' | 'metrics' | 'created'
 
 const healthRank: Record<string, number> = { Degraded: 0, Unknown: 1, Working: 2, Healthy: 3 }
 const backupRank: Record<string, number> = { critical: 0, warning: 1, ok: 2 }
 const backupIssue = (c: ClusterSummary) => !!c.backupHealth && c.backupHealth.level !== 'ok'
+const supportRank: Record<string, number> = { critical: 0, warning: 1, unknown: 2, ok: 3 }
+const supportIssue = (c: ClusterSummary) => c.support?.level === 'warning' || c.support?.level === 'critical'
 const metricRank: Record<string, number> = { critical: 0, warning: 1, ok: 2 }
 const LIVE_KEY = 'cnpg-admin.fleetMetrics'
 
@@ -79,7 +81,7 @@ export function Fleet({ contexts }: { contexts: string[] }) {
   const [selected, setSelected] = useState<string[]>([])
   const [auto, setAuto] = useState(true)
   const [query, setQuery] = useState('')
-  const [health, setHealth] = useState<Health | 'backups' | ''>('')
+  const [health, setHealth] = useState<Health | 'backups' | 'support' | ''>('')
   const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: 'health', desc: false })
   const [live, setLive] = useState(() => localStorage.getItem(LIVE_KEY) !== 'off')
 
@@ -90,6 +92,8 @@ export function Fleet({ contexts }: { contexts: string[] }) {
   const failed = fleet.data?.results.filter((r) => r.error) ?? []
   const backupIssues = all.filter(backupIssue).length
   const backupCritical = all.filter((c) => c.backupHealth?.level === 'critical').length
+  const supportIssues = all.filter(supportIssue).length
+  const supportCritical = all.filter((c) => c.support?.level === 'critical').length
   const multi = (fleet.data?.results.length ?? 0) > 1
   const metrics = useFleetMetrics(all, live, auto ? REFRESH_MS : 0)
   const metricOf = (c: ClusterSummary) => metrics.data?.[`${c.context}/${c.namespace}/${c.name}`]
@@ -98,7 +102,7 @@ export function Fleet({ contexts }: { contexts: string[] }) {
     const q = query.trim().toLowerCase()
     const out = all.filter(
       (c) =>
-        (!health || c.health === health || (health === 'backups' && backupIssue(c))) &&
+        (!health || c.health === health || (health === 'backups' && backupIssue(c)) || (health === 'support' && supportIssue(c))) &&
         (!q || [c.context, c.namespace, c.name, c.primary, c.image, c.phase].some((v) => v.toLowerCase().includes(q))),
     )
     const val = (c: ClusterSummary): string | number => {
@@ -107,6 +111,8 @@ export function Fleet({ contexts }: { contexts: string[] }) {
           return (healthRank[c.health] ?? 9) * 10 + (backupRank[c.backupHealth?.level ?? ''] ?? 3)
         case 'backups':
           return backupRank[c.backupHealth?.level ?? ''] ?? 3
+        case 'check':
+          return supportRank[c.support?.level ?? ''] ?? 4
         case 'metrics':
           return metricRank[metricOf(c)?.level ?? ''] ?? 3
         case 'instances':
@@ -220,6 +226,17 @@ export function Fleet({ contexts }: { contexts: string[] }) {
             <span className="tile-l">Backup warnings{backupCritical > 0 ? ` (${backupCritical} critical)` : ''}</span>
           </button>
         )}
+        {supportIssues > 0 && (
+          <button
+            type="button"
+            className={`tile tile-backup ${health === 'support' ? 'tile-on' : ''}`}
+            onClick={() => setHealth(health === 'support' ? '' : 'support')}
+            title="Clusters on an end-of-life or outdated PostgreSQL or operator, or with certificates about to expire"
+          >
+            <span className="tile-n">{supportIssues}</span>
+            <span className="tile-l">Version or certificate warnings{supportCritical > 0 ? ` (${supportCritical} critical)` : ''}</span>
+          </button>
+        )}
       </div>
 
       {fleet.error && <Alert>Could not refresh: {fleet.error}</Alert>}
@@ -269,6 +286,7 @@ export function Fleet({ contexts }: { contexts: string[] }) {
                 <th>Image</th>
                 {th('lastBackup', 'Last backup')}
                 {th('backups', 'Backups')}
+                {th('check', 'Check')}
                 {live && th('metrics', 'Metrics')}
                 {th('created', 'Age')}
               </tr>
@@ -299,6 +317,9 @@ export function Fleet({ contexts }: { contexts: string[] }) {
                     <td title={when(c.lastBackup)}>{c.lastBackup ? ago(c.lastBackup) + ' ago' : <span className="muted">never</span>}</td>
                     <td>
                       <BackupBadge health={c.backupHealth} />
+                    </td>
+                    <td>
+                      <SupportBadge report={c.support} />
                     </td>
                     {live && (
                       <td>

@@ -1,6 +1,6 @@
 import { useEffect, useRef, type ReactNode } from 'react'
-import type { AccessResult, BackupHealth, Health } from './api'
-import { headline } from './api'
+import type { AccessResult, BackupHealth, Health, SupportReport } from './api'
+import { headline, supportHeadline } from './api'
 
 export function HealthBadge({ health }: { health: Health | string }) {
   return <span className={`badge health-${String(health).toLowerCase()}`}>{health}</span>
@@ -15,6 +15,17 @@ export function BackupBadge({ health }: { health?: BackupHealth }) {
   return (
     <span className={`badge backup-${health.level}`} title={headline(health)}>
       {backupGlyph[health.level]} {health.level}
+    </span>
+  )
+}
+
+const supportGlyph: Record<string, string> = { ok: '✓', warning: '!', critical: '✖', unknown: '?' }
+
+export function SupportBadge({ report }: { report?: SupportReport }) {
+  if (!report) return <span className="muted">–</span>
+  return (
+    <span className={`badge support-${report.level}`} title={supportHeadline(report)}>
+      {supportGlyph[report.level]} {report.level}
     </span>
   )
 }

@@ -198,6 +198,47 @@ unfence the instance/all, `h` hibernate or wake, `p` promote or demote the
 cluster. In the web dashboard: Restart…, Fence…, Hibernate… and Promote/Demote
 cluster… on the cluster page, and per-instance Restart… and Fence… buttons.
 
+### Versions, certificates, logs, reports and deleting a cluster
+
+```sh
+cnpg-admin cluster check -A                                # PostgreSQL + operator vs end of life, cert expiry
+cnpg-admin cluster check orders -n db                      # full report for one cluster
+cnpg-admin cluster check -A --context prod --fail-on critical   # exit 3, for monitoring
+cnpg-admin cluster logs orders -a --since 10m              # every instance, merged by time
+cnpg-admin cluster logs orders -a -f                       # follow every instance
+cnpg-admin cluster report orders -n db > orders.md         # diagnostics report (Markdown; -o json for all)
+cnpg-admin cluster report orders -n db --no-logs --file orders.md
+cnpg-admin cluster delete orders-old -n db --dry-run       # what goes and what stays
+cnpg-admin cluster delete orders-old -n db                 # type db/orders-old to confirm
+```
+
+`check` grades PostgreSQL (past end of life is critical, within 90 days or a
+patch behind is a warning), the CloudNativePG operator (found by its
+Deployment, or the version it stamps on instance pods when you can't list
+Deployments), the CNPG-I plugins a cluster loads, and its TLS certificates
+from `status.certificates.expirations`: the operator renews the ones it made
+7 days ahead, so one inside that window is a warning; ones you provide warn
+at 30 days and are critical at 7. Release dates are a table built into
+cnpg-admin, dated in `internal/core/support/eol.go`; a newer version shows as
+unknown. The fleet views (CLI `check`, TUI `CHECK` column, web Check column)
+use the same grades.
+
+`report` gathers status, conditions, versions, certificates, backup health,
+pods (restarts, last termination), volumes, events, the spec and the recent
+log of every instance. It never reads a Secret; logs can hold SQL with data,
+so `--no-logs` leaves them out.
+
+`delete` removes the Cluster; Kubernetes deletes the pods, volumes, services
+and operator-made secrets it owns. Backups in the object store and volume
+snapshots are kept. The plan lists the volumes, clusters that replicate from
+it, and the Databases, DatabaseRoles, Poolers, ScheduledBackups and Backups
+that stay behind, and you type `NAMESPACE/NAME` to confirm.
+
+In the TUI ops screen: `D` writes the diagnostics report to the current directory, `d`
+deletes the cluster, and in logs `a` switches to every instance. In the web:
+Diagnostics report and Delete… on the cluster page, a Versions and
+certificates card on the overview, and "All instances" in the Logs tab.
+
 ### Connection poolers (PgBouncer)
 
 ```sh

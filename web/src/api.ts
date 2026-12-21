@@ -15,6 +15,58 @@ export interface ClusterSummary {
   lastBackup?: string
   created: string
   backupHealth?: BackupHealth
+  support?: SupportReport
+}
+
+// Versions and certificates (internal/core/support).
+export type SupportLevel = 'ok' | 'warning' | 'critical' | 'unknown'
+
+export interface VersionStatus {
+  version: string
+  line?: string
+  latest?: string
+  eol?: string
+  level: SupportLevel
+  text: string
+}
+
+export interface Operator {
+  version?: string
+  namespace?: string
+  name?: string
+  image?: string
+  source?: string
+  status: VersionStatus
+  error?: string
+}
+
+export interface Certificate {
+  secret: string
+  purpose: string
+  expires?: string
+  managed: boolean
+  level: SupportLevel
+  text: string
+}
+
+export interface SupportReport {
+  level: SupportLevel
+  postgres: VersionStatus
+  major?: number
+  operator?: Operator
+  plugins: { name: string; version: string }[]
+  certificates: Certificate[]
+  nextCertExpiry?: string
+  certLevel: SupportLevel
+  findings: { level: SupportLevel; text: string }[]
+}
+
+export function supportHeadline(r: SupportReport): string {
+  for (const l of ['critical', 'warning'] as const) {
+    const f = r.findings.find((x) => x.level === l)
+    if (f) return f.text
+  }
+  return r.level === 'unknown' ? r.postgres.text : 'Supported versions, certificates fine'
 }
 
 export type BackupLevel = 'ok' | 'warning' | 'critical'
@@ -341,12 +393,21 @@ export interface LogLine {
   logger?: string
   message: string
   raw: string
+  pod?: string
 }
 
 export interface LogResult {
   pod: string
   instances: string[]
   lines: LogLine[]
+  at: string
+}
+
+// Every instance's log merged by time (logs?all=true).
+export interface AllLogResult {
+  instances: string[]
+  lines: LogLine[]
+  errors?: Record<string, string>
   at: string
 }
 

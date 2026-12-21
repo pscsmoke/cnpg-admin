@@ -110,6 +110,11 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
 .backup-ok { background: var(--ok-bg); color: var(--ok); }
 .backup-warning { background: var(--warn-bg); color: var(--warn); }
 .backup-critical { background: var(--bad-bg); color: var(--bad); }
+.support-ok { background: var(--ok-bg); color: var(--ok); }
+.support-warning { background: var(--warn-bg); color: var(--warn); }
+.support-critical { background: var(--bad-bg); color: var(--bad); }
+.support-unknown { background: var(--surface-2); color: var(--muted); }
+.log-pod { color: var(--accent); font-weight: 600; }
 .pill { font-size: 12px; padding: 1px 7px; border-radius: 4px; background: var(--surface-2); color: var(--muted); }
 .pill-ok { background: var(--ok-bg); color: var(--ok); }
 .pill-bad { background: var(--bad-bg); color: var(--bad); }

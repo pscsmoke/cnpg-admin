@@ -56,6 +56,7 @@ func ClusterChecks(namespace, cluster, appSecret, superuserSecret string) []Chec
 		// promotion patch the Cluster; restarting the primary patches its
 		// status; restarting a replica deletes its pod.
 		{Key: "lifecycle", Verb: "patch", Group: cnpgGroup, Resource: "clusters", Namespace: namespace, Name: cluster},
+		{Key: "deleteCluster", Verb: "delete", Group: cnpgGroup, Resource: "clusters", Namespace: namespace, Name: cluster},
 		{Key: "restartPrimary", Verb: "patch", Group: cnpgGroup, Resource: "clusters/status", Namespace: namespace, Name: cluster},
 		{Key: "restartPod", Verb: "delete", Group: "", Resource: "pods", Namespace: namespace},
 		{Key: "listPoolers", Verb: "list", Group: cnpgGroup, Resource: "poolers", Namespace: namespace},
