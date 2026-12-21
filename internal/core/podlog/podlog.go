@@ -174,14 +174,17 @@ func (l Line) String() string {
 // lines come wrapped as {"logger":"postgres","msg":"record","record":{...}};
 // they show as severity, user@database and message. Anything else is kept
 // as it is.
-func Parse(raw string) Line {
+func Parse(raw string) (l Line) {
 	if len(raw) > maxLine {
 		raw = raw[:maxLine] + "…"
 	}
-	l := Line{Message: raw, Raw: raw}
+	l = Line{Message: Clean(raw), Raw: raw}
 	if !strings.HasPrefix(strings.TrimSpace(raw), "{") {
 		return l
 	}
+	defer func() {
+		l.Time, l.Level, l.Logger, l.Message = Clean(l.Time), Clean(l.Level), Clean(l.Logger), Clean(l.Message)
+	}()
 	var v struct {
 		Level  string          `json:"level"`
 		TS     json.RawMessage `json:"ts"`
@@ -232,6 +235,39 @@ func Parse(raw string) Line {
 		l.Message = raw
 	}
 	return l
+}
+
+// Clean makes text from a log safe to print on a terminal. Log lines hold
+// text that database users choose (statements, role and database names),
+// and a JSON log line decodes "\u001b" into a real escape character, so
+// without this anyone who can run a query could send escape sequences to
+// the terminal of whoever reads the log: retitle it, hide or rewrite
+// lines, or on some terminals worse. Tabs and newlines stay; every other
+// control character becomes U+FFFD.
+func Clean(s string) string {
+	if strings.IndexFunc(s, isControl) < 0 {
+		return s
+	}
+	return strings.Map(func(r rune) rune {
+		if isControl(r) {
+			return '\uFFFD'
+		}
+		return r
+	}, s)
+}
+
+func isControl(r rune) bool {
+	switch {
+	case r == '\t' || r == '\n':
+		return false
+	case r < 0x20 || r == 0x7f:
+		return true
+	case r >= 0x80 && r <= 0x9f: // C1 controls, such as the one-byte CSI
+		return true
+	case r == 0x2028 || r == 0x2029 || (r >= 0x202a && r <= 0x202e) || (r >= 0x2066 && r <= 0x2069):
+		return true // line separators and bidirectional overrides
+	}
+	return false
 }
 
 // instant reads zap's ts at full precision; zero when absent or unreadable.

@@ -488,6 +488,12 @@ CNPG_ADMIN_OIDC_CLIENT_SECRET=... cnpg-admin serve --auth oidc --in-cluster \
 - Sessions live in memory for `--session-ttl` (default 8h): run one replica,
   and a restart signs everyone out. Group changes apply at the next sign-in.
   A plan can only be viewed and applied by the person who made it.
+- The audit log is one file on the server, so point `--audit-log` at a
+  volume that outlives the pod (the Deployment mounts one). Kubernetes RBAC
+  does not cover that file, so the Audit page shows each person only their
+  own records; the shared view is the Events on each cluster, which RBAC
+  does cover.
+- With an `https` external URL the server sends `Strict-Transport-Security`.
 
 Health is rolled up from the Cluster status:
 
