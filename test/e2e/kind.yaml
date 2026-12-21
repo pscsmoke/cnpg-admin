@@ -1,0 +1,23 @@
+# Three schedulable nodes: the ha presets need one node per instance.
+# up.sh removes the control plane's taint.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+kubeadmConfigPatches:
+  # etcd in memory (/tmp is a tmpfs in kind nodes): it syncs every write, and
+  # a slow disk makes the control plane time out and the operator lose its
+  # leader lease. The cluster does not survive a Docker restart.
+  - |
+    kind: ClusterConfiguration
+    etcd:
+      local:
+        dataDir: /tmp/etcd
+  # Kubelets from 1.35 on refuse to start on cgroup v1 hosts, which Docker
+  # Desktop on WSL2 can still be. No effect on cgroup v2.
+  - |
+    kind: KubeletConfiguration
+    apiVersion: kubelet.config.k8s.io/v1beta1
+    failCgroupV1: false
+nodes:
+  - role: control-plane
+  - role: worker
+  - role: worker

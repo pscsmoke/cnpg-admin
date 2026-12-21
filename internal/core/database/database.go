@@ -288,6 +288,13 @@ func PlanCreate(ctx context.Context, c client.Reader, req CreateRequest) (*chang
 		d.Spec.Schemas = append(d.Spec.Schemas, cnpgv1.SchemaSpec{DatabaseObjectSpec: cnpgv1.DatabaseObjectSpec{Name: s, Ensure: cnpgv1.EnsurePresent}, Owner: req.Owner})
 	}
 
+	console := false
+	if hasConsole(cl) {
+		if console, _ = needsConnectGrant(ctx, c, req.Namespace); console {
+			grantConnect(d)
+		}
+	}
+
 	p := &change.Plan{Action: "database.create", Target: change.Target{Namespace: req.Namespace, Cluster: req.Cluster}, Title: fmt.Sprintf("Create database %s on cluster %s/%s", req.Name, req.Namespace, req.Cluster)}
 	p.Add("Database", req.Name)
 	p.Add("Owner", req.Owner)
@@ -298,6 +305,9 @@ func PlanCreate(ctx context.Context, c client.Reader, req CreateRequest) (*chang
 	}
 	if len(d.Spec.Schemas) > 0 {
 		p.Add("Schemas", strings.Join(clean(req.Schemas), ", ")+" (owned by "+req.Owner+")")
+	}
+	if console {
+		p.Add("Console", ConsoleRole+" may connect, for the read-only query console")
 	}
 	p.Add("On delete", reclaimWords(reclaim))
 	if !roleDeclared(ctx, c, cl, req.Owner) {

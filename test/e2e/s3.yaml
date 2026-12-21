@@ -1,0 +1,54 @@
+# A throwaway S3 server (Versity S3 Gateway over an emptyDir) for the Barman
+# Cloud plugin. Buckets are directories, so the init container makes one.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: s3
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: s3
+  namespace: s3
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: s3}
+  template:
+    metadata:
+      labels: {app: s3}
+    spec:
+      initContainers:
+        - name: bucket
+          image: versity/versitygw:v1.12.0
+          command: [mkdir, -p, /data/backups]
+          volumeMounts:
+            - {name: data, mountPath: /data}
+      containers:
+        - name: s3
+          image: versity/versitygw:v1.12.0
+          args: [--port, ":7070", posix, /data]
+          env:
+            # Test-only credentials; the server is reachable only inside kind.
+            - {name: ROOT_ACCESS_KEY, value: e2e-access}
+            - {name: ROOT_SECRET_KEY, value: e2e-secret-key}
+          ports:
+            - containerPort: 7070
+          readinessProbe:
+            tcpSocket: {port: 7070}
+            periodSeconds: 2
+          volumeMounts:
+            - {name: data, mountPath: /data}
+      volumes:
+        - name: data
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: s3
+  namespace: s3
+spec:
+  selector: {app: s3}
+  ports:
+    - port: 7070

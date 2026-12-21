@@ -553,9 +553,9 @@ func PlanCreate(ctx context.Context, c client.Reader, req CreateRequest) (*chang
 				return err
 			}
 			if explicit {
-				return fmt.Errorf("this CNPG version cannot generate role passwords (CNPG 1.30+ can); pass --password-secret instead: %w", err)
+				return fmt.Errorf("this CNPG version cannot generate role passwords (CNPG 1.31+ can); pass --password-secret instead: %w", err)
 			}
-			return fmt.Errorf("this CNPG version cannot generate role passwords (CNPG 1.30+ can), which cnpg-admin does by default for a role that can log in; pass --password-secret with a kubernetes.io/basic-auth Secret, or --no-password: %w", err)
+			return fmt.Errorf("this CNPG version cannot generate role passwords (CNPG 1.31+ can), which cnpg-admin does by default for a role that can log in; pass --password-secret with a kubernetes.io/basic-auth Secret, or --no-password: %w", err)
 		}
 	}
 	return p, nil

@@ -140,8 +140,19 @@ read-only by construction, not by parsing the SQL: it logs in as
 statement runs in `BEGIN READ ONLY` and is rolled back; only one statement is
 accepted (extended query protocol); and it runs on a replica when there is
 one. `console-setup` declares that role in the Cluster's `spec.managed.roles`
-with a generated password in Secret `CLUSTER-cnpg-admin-readonly`. The
-connection goes through `pods/portforward`, so the console needs `create` on
+with a generated password in Secret `CLUSTER-cnpg-admin-readonly`.
+
+CNPG 1.31 and later let only granted roles connect to the databases they
+create, so there `console-setup` also grants the role `connect` in every
+`Database` resource. The application database usually has no such resource;
+setup declares one (`CLUSTER-app`, reclaim policy `retain`), which leaves the
+database itself as it is. `database create` includes the grant once the
+console is set up. For databases declared another way, or a console set up by
+an older cnpg-admin, run `console-setup` again: it plans only the grants that
+are missing. The `postgres` database cannot be granted this way, so the
+console cannot query it on those versions.
+
+The connection goes through `pods/portforward`, so the console needs `create` on
 that and `get` on the Secret. Every statement, with its SQL, is written to
 the audit log as `console.query`.
 

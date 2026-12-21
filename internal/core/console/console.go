@@ -42,12 +42,13 @@ import (
 
 	"github.com/pscsmoke/cnpg-admin/internal/core/audit"
 	"github.com/pscsmoke/cnpg-admin/internal/core/change"
+	"github.com/pscsmoke/cnpg-admin/internal/core/database"
 	"github.com/pscsmoke/cnpg-admin/internal/core/kube"
 	"github.com/pscsmoke/cnpg-admin/internal/core/role"
 )
 
 // DefaultRole is the read-only role the console logs in as.
-const DefaultRole = "cnpgadmin_readonly"
+const DefaultRole = database.ConsoleRole
 
 // SecretName is the Secret holding DefaultRole's password for a cluster.
 func SecretName(cluster string) string { return cluster + "-cnpg-admin-readonly" }
@@ -66,7 +67,9 @@ const (
 )
 
 // SetupPlan declares the read-only role on a cluster: a Secret with a
-// generated password and the role in spec.managed.roles. It writes nothing.
+// generated password, the role in spec.managed.roles and, on CNPG 1.31 and
+// later, a CONNECT grant on each database. On a cluster that has the role it
+// plans only the grants that are missing. It writes nothing.
 func SetupPlan(ctx context.Context, c client.Reader, namespace, cluster string) (*change.Plan, error) {
 	var cl cnpgv1.Cluster
 	if err := c.Get(ctx, types.NamespacedName{Namespace: namespace, Name: cluster}, &cl); err != nil {
@@ -78,7 +81,7 @@ func SetupPlan(ctx context.Context, c client.Reader, namespace, cluster string) 
 	if m := cl.Spec.Managed; m != nil {
 		for _, r := range m.Roles {
 			if r.Name == DefaultRole && r.Ensure != cnpgv1.EnsureAbsent {
-				return nil, fmt.Errorf("the query console is already set up on cluster %s (role %s in spec.managed.roles)", cluster, DefaultRole)
+				return grantsPlan(ctx, c, &cl)
 			}
 		}
 	}
@@ -131,8 +134,31 @@ func SetupPlan(ctx context.Context, c client.Reader, namespace, cluster string) 
 	}
 	p.Add("Can", "read every table and statistics view; cannot write, own or create anything")
 	p.Warnings = append(p.Warnings, "pg_read_all_data lets the console read every row of every table, including personal data; Kubernetes RBAC on the Secret and on pods/portforward decides who may use it")
+	if _, err := database.AddConsoleGrants(ctx, c, &cl, p); err != nil {
+		return nil, err
+	}
 	// The Secret holds the password: never print it as a manifest.
 	p.Manifests = nil
+	return p, nil
+}
+
+// grantsPlan lets the role of a console that is already set up connect to
+// the databases it cannot reach yet.
+func grantsPlan(ctx context.Context, c client.Reader, cl *cnpgv1.Cluster) (*change.Plan, error) {
+	p := &change.Plan{
+		Action: "console.setup",
+		Target: change.Target{Namespace: cl.Namespace, Cluster: cl.Name},
+		Title:  fmt.Sprintf("Let the read-only query console connect to the databases of cluster %s/%s", cl.Namespace, cl.Name),
+	}
+	p.Add("Cluster", cl.Namespace+"/"+cl.Name)
+	p.Add("Role", DefaultRole)
+	n, err := database.AddConsoleGrants(ctx, c, cl, p)
+	if err != nil {
+		return nil, err
+	}
+	if n == 0 {
+		return nil, fmt.Errorf("the query console is already set up on cluster %s (role %s in spec.managed.roles)", cl.Name, DefaultRole)
+	}
 	return p, nil
 }
 
@@ -455,7 +481,11 @@ func friendly(err error) error {
 			msg = "the console runs one statement at a time"
 		}
 	case "42501":
-		msg += ": " + DefaultRole + " can only read"
+		if strings.Contains(pe.Detail, "CONNECT privilege") {
+			msg += ": CNPG 1.31 and later let only granted roles connect; run \"cnpg-admin database console-setup\" again to grant it. The postgres database cannot be granted this way"
+		} else {
+			msg += ": " + DefaultRole + " can only read"
+		}
 	case "57014":
 		msg += ": the statement ran past its timeout"
 	case "28P01":

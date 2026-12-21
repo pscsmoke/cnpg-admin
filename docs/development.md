@@ -8,7 +8,7 @@ See [Architecture](architecture.md) first for how the code fits together.
 make build              # bin/cnpg-admin
 make test               # unit tests
 make test-integration   # CLI against a real API server with the CNPG CRDs (envtest)
-make test-e2e           # CLI against a live cluster with the operator (see below)
+make test-e2e           # the binary against a live CNPG operator in kind
 make lint               # go vet + gofmt
 make web                # rebuild the web frontend (needs Node.js 22+)
 make docs               # regenerate docs/reference/cli.md from the commands
@@ -16,35 +16,6 @@ make docs               # regenerate docs/reference/cli.md from the commands
 
 CI runs `lint`, `test`, `build`, `docs-check`, `web-check` and the
 integration tests against CNPG 1.30 and 1.31.
-
-## End-to-end tests
-
-`test/e2e` drives the CLI against a real Kubernetes cluster running the
-CloudNativePG operator, so the operator actually acts on each change: it
-creates a two-instance PostgreSQL 18 cluster, adds a role and a database,
-reads them back with `database inspect` and `drift`, reads sessions and
-`pg_stat_statements`, changes the configuration, switches over, scales to
-three and back, restarts, mounts the pgvector extension image and creates
-the extension, hibernates and wakes the cluster, writes a report and
-deletes it. A run takes about half an hour.
-
-The E2E workflow (`.github/workflows/e2e.yml`) runs it on kind with the
-operator from the CNPG release manifest. It runs on pull requests that
-change Go code, on `main`, nightly and by hand, where you can pick the
-operator version. On failure it uploads the namespace's resources, events,
-pod logs and the operator log with the test log.
-
-To run it yourself, point your kubeconfig at a scratch cluster (never one
-you care about) on Kubernetes 1.35 or later, for image volumes:
-
-```sh
-kind create cluster --name cnpg-admin-e2e
-make e2e-operator        # installs CNPG $(CNPG_VERSION) and waits for it
-make test-e2e            # E2E_NAMESPACE=... to change the namespace
-```
-
-The test refuses to start if the namespace already holds a cluster named
-`pg`, and leaves the namespace behind when it ends.
 
 The Build workflow (`.github/workflows/build.yml`) runs on pull requests,
 pushes to `main`, `v*` tags and by hand (Actions, Build, Run workflow). It
@@ -62,6 +33,48 @@ uploads one artifact per build, on the run's summary page:
   image, checksums and the plain-progress `docker buildx` log.
 
 The build log is uploaded even when the build fails.
+
+## End-to-end tests
+
+The integration tests use a real API server but no operator, so nothing acts
+on what cnpg-admin writes. `make test-e2e` closes that gap: it creates a kind
+cluster (three nodes) with CNPG, cert-manager, the Barman Cloud plugin and an
+S3 server, then runs the built binary against it. It needs Docker, kubectl
+and Go; kind is installed into `.cache/bin`.
+
+```sh
+make test-e2e                          # everything
+make test-e2e E2E_RUN=TestUpgrades     # one test
+make test-e2e E2E_KEEP=1               # keep the namespaces of failed tests
+make e2e-down                          # delete the kind cluster
+```
+
+The cluster stays up between runs, but not over a Docker restart (its etcd is
+in memory, for speed): run `make e2e-down` then. To change `CNPG_VERSION`, run `make
+e2e-down` first. The tests use only `.cache/e2e/kubeconfig`, never your own,
+and refuse a context that is not kind.
+
+| Test | Covers |
+| --- | --- |
+| `TestHALifecycle` | create, credentials, switchover, fence, scale, restart, hibernate, wake, delete |
+| `TestDatabases` | databases, roles, read-only console, drift, pooler |
+| `TestBackupAndRestore` | plugin backup, restore to latest, to a point in time, and with the source gone |
+| `TestInsights` | inspect, sessions, statements, config change, tuning, metrics, logs, image-volume extension, report |
+| `TestUpgrades` | 17 minor update, 17 to 18 with pg_upgrade, backup and restore afterwards |
+
+Tests in `test/e2e` run in parallel (`E2E_PARALLEL`, default 3 at once), each
+in its own namespace. Make changes
+through the CLI, and check them through the Kubernetes API and SQL rather
+than cnpg-admin's own output.
+
+The E2E workflow (`.github/workflows/e2e.yml`) runs them on CNPG 1.31 for
+pull requests that change Go code or the suite, and on 1.30 and 1.31 on
+`main`, nightly and by hand. When it fails it uploads the test log, which
+ends each failed test with its namespace's resources and events, and the
+operator's log.
+
+Not covered yet: team mode, volume snapshots, replica clusters, imports,
+logical replication and maintenance jobs.
 
 ## Rules of the codebase
 
