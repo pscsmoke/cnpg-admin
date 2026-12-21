@@ -40,7 +40,7 @@ import { ActionButton, Alert, BackupBadge, Empty, HealthBadge, Modal, Spinner, S
 
 const REFRESH_MS = 15000
 
-const TABS = [
+export const TABS = [
   ['overview', 'Overview'],
   ['metrics', 'Metrics'],
   ['backups', 'Backups'],
@@ -95,10 +95,6 @@ export function ClusterPage({ context, namespace, name, tab }: { context: string
   const d = detail.data
   return (
     <main className="page">
-      <nav className="crumbs" aria-label="Breadcrumb">
-        <a href="#/">Fleet</a> <span>/</span> <span className="muted">{context}</span> <span>/</span>{' '}
-        <span className="muted">{namespace}</span>
-      </nav>
       <div className="page-head">
         <div>
           <h1>

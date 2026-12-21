@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { toast } from '@/components/toaster'
 import { api, errorText, type Plan } from './api'
 import { duration } from './format'
 import { DiffTable } from './Config'
@@ -41,6 +42,7 @@ export function PlanDialog({ plan, onClose, onApplied }: { plan: Plan; onClose: 
     try {
       const res = await api<{ message: string }>(`/api/plans/${plan.id}/apply`, { method: 'POST', body: { confirm: typed } })
       setDone(res.message)
+      toast(`${plan.title}: applied`, { description: res.message })
     } catch (e) {
       setError(errorText(e))
     } finally {

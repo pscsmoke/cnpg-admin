@@ -1,11 +1,15 @@
-import { api, ApiError, loginURL, signOut, type Session } from './api'
+import type { ReactNode } from 'react'
+import { Database as DatabaseIcon } from 'lucide-react'
+import { api, ApiError, loginURL, type Session } from './api'
 import { AuditPage } from './Audit'
 import { ClusterPage } from './ClusterPage'
 import { CreateCluster } from './CreateCluster'
 import { Fleet } from './Fleet'
 import { useLoad } from './hooks'
 import { useRoute } from './router'
+import { Shell } from './Shell'
 import { Alert, Empty, Spinner } from './ui'
+import { Button } from '@/components/ui/button'
 
 export function App() {
   const route = useRoute()
@@ -19,82 +23,66 @@ export function App() {
   )
   const data = session.data && session.data !== 'login' ? session.data : undefined
 
+  const page = !data ? null : route.page === 'audit' ? (
+    <AuditPage session={data} />
+  ) : route.page === 'cluster' ? (
+    <ClusterPage key={`${route.context}/${route.namespace}/${route.name}`} {...route} />
+  ) : route.page === 'create' ? (
+    <CreateCluster contexts={data.contexts} context={route.context} />
+  ) : (
+    <Fleet contexts={data.contexts} />
+  )
+
+  if (data) {
+    return (
+      <Shell session={data} route={route}>
+        {page}
+      </Shell>
+    )
+  }
   return (
-    <>
-      <header className="topbar">
-        <a href="#/" className="brand">
-          <span className="brand-mark" aria-hidden="true">
-            ◆
-          </span>
-          CNPG Admin
-        </a>
-        {data && (
-          <nav className="topnav">
-            <a href="#/" className={route.page !== 'audit' ? 'topnav-on' : ''}>
-              Fleet
-            </a>
-            <a href="#/audit" className={route.page === 'audit' ? 'topnav-on' : ''}>
-              Audit
-            </a>
-          </nav>
-        )}
-        {data && data.mode === 'team' && (
-          <span className="topbar-meta">
-            {data.contexts.length} context{data.contexts.length === 1 ? '' : 's'} · signed in as{' '}
-            <span title={data.identity?.groups?.length ? `Groups: ${data.identity.groups.join(', ')}` : undefined}>
-              {data.identity?.name || data.identity?.email || data.identity?.user}
-            </span>{' '}
-            · {data.version}{' '}
-            <button type="button" className="btn btn-secondary btn-small" onClick={() => void signOut()}>
-              Sign out
-            </button>
-          </span>
-        )}
-        {data && data.mode !== 'team' && (
-          <span className="topbar-meta">
-            {data.contexts.length} context{data.contexts.length === 1 ? '' : 's'} · acting as your kubeconfig user ·{' '}
-            {data.version}
-          </span>
-        )}
-      </header>
+    <div className="bg-background flex min-h-svh items-start justify-center px-4 pt-[12vh]">
       {session.data === 'login' ? (
-        <main className="page narrow">
-          <h1>Sign in to CNPG Admin</h1>
+        <SignedOut title="Sign in to CNPG Admin">
           <p>
             This shared dashboard acts as you: every change runs with your own Kubernetes permissions and is recorded
             under your name.
           </p>
-          <p>
-            <a className="btn btn-primary" href={loginURL()}>
-              Sign in
-            </a>
-          </p>
-        </main>
+          <Button asChild className="mt-2 w-full">
+            <a href={loginURL()}>Sign in</a>
+          </Button>
+        </SignedOut>
       ) : session.data === null ? (
-        <main className="page narrow">
-          <h1>Open the dashboard link</h1>
+        <SignedOut title="Open the dashboard link">
           <p>
             This dashboard acts with your Kubernetes credentials, so it only answers the browser that opened the link{' '}
             <code>cnpg-admin serve</code> printed in your terminal. Open that link, including its <code>?token=</code> part.
           </p>
-        </main>
+        </SignedOut>
       ) : session.error ? (
-        <main className="page narrow">
+        <SignedOut title="Cannot reach the dashboard">
           <Alert>{session.error}</Alert>
-        </main>
-      ) : !data ? (
+        </SignedOut>
+      ) : (
         <Empty>
           <Spinner /> Connecting…
         </Empty>
-      ) : route.page === 'audit' ? (
-        <AuditPage session={data} />
-      ) : route.page === 'cluster' ? (
-        <ClusterPage key={`${route.context}/${route.namespace}/${route.name}`} {...route} />
-      ) : route.page === 'create' ? (
-        <CreateCluster contexts={data.contexts} context={route.context} />
-      ) : (
-        <Fleet contexts={data.contexts} />
       )}
-    </>
+    </div>
+  )
+}
+
+function SignedOut({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="bg-card w-full max-w-md rounded-xl border p-6 shadow-sm">
+      <div className="mb-4 flex items-center gap-2.5 font-semibold">
+        <span className="bg-primary text-primary-foreground flex size-8 items-center justify-center rounded-lg">
+          <DatabaseIcon className="size-4" />
+        </span>
+        CNPG Admin
+      </div>
+      <h1 className="mb-2 text-xl font-semibold">{title}</h1>
+      <div className="text-muted-foreground flex flex-col gap-3 text-sm">{children}</div>
+    </section>
   )
 }

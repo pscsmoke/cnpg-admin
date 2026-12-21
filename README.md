@@ -416,6 +416,10 @@ cluster (latest, a time, LSN, transaction ID, restore point or end of a
 backup), create and drop databases and roles, back up now, switch over,
 scale, read instance logs (a Logs tab) and show the connection credentials.
 
+The dashboard has light and dark themes (the sun, moon and screen switch in
+the header; the screen follows your system setting) and a command palette:
+press ⌘K or Ctrl+K to jump to any cluster, page or cluster tab.
+
 It acts as you, with your kubeconfig, so Kubernetes RBAC decides what it can
 do; actions RBAC denies are greyed out (checked with
 `SelfSubjectAccessReview`). Every change is built by the same core as the
@@ -498,6 +502,18 @@ build` and `go install` need no Node.js. After changing `web/`, run `make
 web` and commit the result; CI fails if the committed build is stale. For
 frontend work, run `cnpg-admin serve` and `npm run dev` in `web/`, which
 proxies the API (open the Vite URL with `?token=` from the serve link).
+
+The UI uses [shadcn/ui](https://ui.shadcn.com) components (copied into
+`web/src/components/ui`, built on Radix) with Tailwind CSS v4 and Recharts.
+Colours are CSS variables in `web/src/index.css`, light under `:root` and dark
+under `.dark`; use them (`bg-card`, `text-muted-foreground`, `text-success`…)
+rather than fixed colours, so both themes keep their WCAG AA contrast. Older
+screens still use the classes in `web/src/styles.css`, which read the same
+variables. Note two names differ from shadcn's: `--muted` is muted *text*
+(shadcn's `--muted-foreground`) and `--accent` is the brand colour; the
+surfaces are `--muted-background` and `--accent-background`. The server's
+Content-Security-Policy allows styles only from the binary plus a per-page
+nonce, so avoid libraries that inject `<style>` elements without one.
 
 Targets CloudNativePG 1.30 and later. CNPG types come from
 [`github.com/cloudnative-pg/api`](https://pkg.go.dev/github.com/cloudnative-pg/api).
