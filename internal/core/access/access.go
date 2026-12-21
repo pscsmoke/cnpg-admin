@@ -97,6 +97,7 @@ func ClusterChecks(namespace, cluster, appSecret, superuserSecret string) []Chec
 		{Key: "logs", Verb: "get", Group: "", Resource: "pods/log", Namespace: namespace},
 		{Key: "metrics", Verb: "get", Group: "", Resource: "pods/proxy", Namespace: namespace},
 		{Key: "createJob", Verb: "create", Group: "batch", Resource: "jobs", Namespace: namespace},
+		{Key: "createCronJob", Verb: "create", Group: "batch", Resource: "cronjobs", Namespace: namespace},
 		// Inspection runs fixed read-only queries with psql over pods/exec;
 		// the query console port-forwards and reads its role's Secret.
 		{Key: "inspect", Verb: "create", Group: "", Resource: "pods/exec", Namespace: namespace},

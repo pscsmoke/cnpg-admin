@@ -20,6 +20,12 @@
   time, through `pods/portforward`; every statement is audited with its SQL.
   Users who may `get` Secret `CLUSTER-cnpg-admin-readonly` can read every
   table, so grant it as you would read access to the data.
+  The one exception is [database maintenance](../user/maintenance.md):
+  VACUUM, ANALYZE and REINDEX run in a Kubernetes Job that cnpg-admin
+  creates, with `vacuumdb` or `reindexdb` from the cluster's image, as the
+  superuser or application user from the cluster's Secret. cnpg-admin never
+  sees that password, and the Job runs only those tools with fixed flags.
+  Withhold `create` on `jobs` and `cronjobs` to turn it off.
 - **Nothing installed in clusters.** No agent, no CRDs, no webhooks.
 - **Checked, explicit changes.** Every change is dry-run by the API server
   and admission webhooks, shown, confirmed (typed names for risky ones) and

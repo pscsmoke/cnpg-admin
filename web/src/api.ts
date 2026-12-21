@@ -1068,3 +1068,23 @@ export interface SchedulingInfo {
   matchingNodes: number
   warnings?: string[]
 }
+
+export interface MaintenanceRun {
+  name: string
+  kind: 'Job' | 'CronJob'
+  task: string
+  schedule?: string
+  timeZone?: string
+  suspended?: boolean
+  state: string
+  started?: string
+  finished?: string
+  lastRun?: string
+  lastSuccess?: string
+  owner?: string
+}
+
+export interface MaintenanceList {
+  runs: MaintenanceRun[]
+  tasks: string[]
+}

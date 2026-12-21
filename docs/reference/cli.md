@@ -132,6 +132,14 @@ Every `cnpg-admin` command, with its flags, as `cnpg-admin <command> --help` pri
   - [`cnpg-admin foreign-server list`](#cnpg-admin-foreign-server-list) List foreign servers
   - [`cnpg-admin foreign-server remove`](#cnpg-admin-foreign-server-remove) Drop a foreign server (sets it absent on the Database)
   - [`cnpg-admin foreign-server set`](#cnpg-admin-foreign-server-set) Add a foreign server to a database, or change one
+- [`cnpg-admin maintenance`](#cnpg-admin-maintenance) Run VACUUM, ANALYZE or REINDEX on a cluster as a Job, now or on a schedule
+  - [`cnpg-admin maintenance analyze`](#cnpg-admin-maintenance-analyze) Run ANALYZE to refresh planner statistics
+  - [`cnpg-admin maintenance delete`](#cnpg-admin-maintenance-delete) Delete a maintenance schedule, or stop and remove a run
+  - [`cnpg-admin maintenance freeze`](#cnpg-admin-maintenance-freeze) Run VACUUM FREEZE
+  - [`cnpg-admin maintenance list`](#cnpg-admin-maintenance-list) List a cluster's maintenance schedules and runs
+  - [`cnpg-admin maintenance reindex`](#cnpg-admin-maintenance-reindex) Rebuild indexes with REINDEX CONCURRENTLY
+  - [`cnpg-admin maintenance vacuum`](#cnpg-admin-maintenance-vacuum) Run VACUUM ANALYZE
+  - [`cnpg-admin maintenance vacuum-full`](#cnpg-admin-maintenance-vacuum-full) Run VACUUM FULL (exclusive lock; asks you to type the cluster name)
 - [`cnpg-admin metrics`](#cnpg-admin-metrics) Show live metrics: lag, connections, TPS, WAL archiving, slots, wraparound
 - [`cnpg-admin monitoring`](#cnpg-admin-monitoring) Get CNPG metrics into Prometheus, Azure Monitor or Amazon Managed Prometheus, and check they arrive
   - [`cnpg-admin monitoring check`](#cnpg-admin-monitoring-check) Check that the metrics backend has every instance's metrics
@@ -4353,6 +4361,270 @@ Flags:
       --remove-option strings   remove OPTIONS entry; repeat or comma-separate
       --revoke strings          revoke USAGE from role(s), or public; repeat or comma-separate
   -y, --yes[=true|false]        skip the confirmation question
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
+<a id="cnpg-admin-maintenance"></a>
+
+## cnpg-admin maintenance
+
+Maintenance runs vacuumdb or reindexdb from the cluster's own image in a
+Kubernetes Job against its -rw service, or in a CronJob with --schedule.
+cnpg-admin itself sends no SQL; the Job's log has the output.
+
+It runs as the superuser over every database when superuser access is on,
+otherwise as the application user on the application database. Every run
+asks you to type the cluster's name; --yes skips the question.
+
+  vacuum       VACUUM ANALYZE (--no-analyze for VACUUM only); skips locked tables
+  analyze      ANALYZE only, to refresh planner statistics
+  reindex      REINDEX CONCURRENTLY (--blocking without CONCURRENTLY)
+  freeze       VACUUM FREEZE, ahead of transaction ID wraparound
+  vacuum-full  VACUUM FULL: rewrites tables under an exclusive lock
+
+For the node maintenance window (draining Kubernetes nodes), see
+"cnpg-admin cluster maintenance".
+
+Aliases: `maint`
+
+Also takes the [global flags](#cnpg-admin).
+
+Subcommands:
+
+- [`cnpg-admin maintenance analyze`](#cnpg-admin-maintenance-analyze) Run ANALYZE to refresh planner statistics
+- [`cnpg-admin maintenance delete`](#cnpg-admin-maintenance-delete) Delete a maintenance schedule, or stop and remove a run
+- [`cnpg-admin maintenance freeze`](#cnpg-admin-maintenance-freeze) Run VACUUM FREEZE
+- [`cnpg-admin maintenance list`](#cnpg-admin-maintenance-list) List a cluster's maintenance schedules and runs
+- [`cnpg-admin maintenance reindex`](#cnpg-admin-maintenance-reindex) Rebuild indexes with REINDEX CONCURRENTLY
+- [`cnpg-admin maintenance vacuum`](#cnpg-admin-maintenance-vacuum) Run VACUUM ANALYZE
+- [`cnpg-admin maintenance vacuum-full`](#cnpg-admin-maintenance-vacuum-full) Run VACUUM FULL (exclusive lock; asks you to type the cluster name)
+
+<a id="cnpg-admin-maintenance-analyze"></a>
+
+## cnpg-admin maintenance analyze
+
+Run ANALYZE to refresh planner statistics.
+
+```
+cnpg-admin maintenance analyze CLUSTER [flags]
+```
+
+Examples:
+
+```sh
+  cnpg-admin maintenance analyze pg-main -n db
+  cnpg-admin maintenance analyze pg-main --database shop --table public.orders
+  cnpg-admin maintenance analyze pg-main --schedule "0 3 * * 0" --time-zone Europe/Berlin
+```
+
+Flags:
+
+```
+      --as-app[=true|false]    run as the application user instead of the superuser
+  -d, --database strings       database(s) to work on (default: all as the superuser, or the application database)
+      --dry-run[=true|false]   check the change with the API server and print it without creating anything
+  -j, --jobs int               parallel connections
+      --name string            name of the Job or CronJob (default: CLUSTER-analyze[-time])
+  -n, --namespace string       namespace of the cluster (default: the context's namespace)
+      --schedule string        create a CronJob on this schedule: five cron fields ("0 3 * * 0") or @daily
+  -t, --table strings          only these tables (schema.table), in one --database
+      --time-zone string       IANA time zone of the schedule (default: the controller manager's)
+      --ttl duration           remove each finished Job after this long (default 24h)
+  -y, --yes[=true|false]       skip the confirmation question
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
+<a id="cnpg-admin-maintenance-delete"></a>
+
+## cnpg-admin maintenance delete
+
+Delete a maintenance schedule, or stop and remove a run.
+
+```
+cnpg-admin maintenance delete CLUSTER NAME [flags]
+```
+
+Examples:
+
+```sh
+  cnpg-admin maintenance delete pg-main pg-main-vacuum
+```
+
+Flags:
+
+```
+      --dry-run[=true|false]   check the change with the API server and print it without deleting anything
+  -n, --namespace string       namespace of the cluster (default: the context's namespace)
+  -y, --yes[=true|false]       skip the confirmation question
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
+<a id="cnpg-admin-maintenance-freeze"></a>
+
+## cnpg-admin maintenance freeze
+
+Run VACUUM FREEZE.
+
+```
+cnpg-admin maintenance freeze CLUSTER [flags]
+```
+
+Examples:
+
+```sh
+  cnpg-admin maintenance freeze pg-main -n db
+  cnpg-admin maintenance freeze pg-main --database shop --table public.orders
+  cnpg-admin maintenance freeze pg-main --schedule "0 3 * * 0" --time-zone Europe/Berlin
+```
+
+Flags:
+
+```
+      --as-app[=true|false]    run as the application user instead of the superuser
+  -d, --database strings       database(s) to work on (default: all as the superuser, or the application database)
+      --dry-run[=true|false]   check the change with the API server and print it without creating anything
+  -j, --jobs int               parallel connections
+      --name string            name of the Job or CronJob (default: CLUSTER-freeze[-time])
+  -n, --namespace string       namespace of the cluster (default: the context's namespace)
+      --schedule string        create a CronJob on this schedule: five cron fields ("0 3 * * 0") or @daily
+  -t, --table strings          only these tables (schema.table), in one --database
+      --time-zone string       IANA time zone of the schedule (default: the controller manager's)
+      --ttl duration           remove each finished Job after this long (default 24h)
+  -y, --yes[=true|false]       skip the confirmation question
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
+<a id="cnpg-admin-maintenance-list"></a>
+
+## cnpg-admin maintenance list
+
+List a cluster's maintenance schedules and runs.
+
+```
+cnpg-admin maintenance list CLUSTER [flags]
+```
+
+Aliases: `ls`
+
+Flags:
+
+```
+  -n, --namespace string   namespace of the cluster (default: the context's namespace)
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
+<a id="cnpg-admin-maintenance-reindex"></a>
+
+## cnpg-admin maintenance reindex
+
+Rebuild indexes with REINDEX CONCURRENTLY.
+
+```
+cnpg-admin maintenance reindex CLUSTER [flags]
+```
+
+Examples:
+
+```sh
+  cnpg-admin maintenance reindex pg-main -n db
+  cnpg-admin maintenance reindex pg-main --database shop --table public.orders
+  cnpg-admin maintenance reindex pg-main --schedule "0 3 * * 0" --time-zone Europe/Berlin
+```
+
+Flags:
+
+```
+      --as-app[=true|false]     run as the application user instead of the superuser
+      --blocking[=true|false]   reindex without CONCURRENTLY, blocking writes to each table meanwhile
+  -d, --database strings        database(s) to work on (default: all as the superuser, or the application database)
+      --dry-run[=true|false]    check the change with the API server and print it without creating anything
+  -j, --jobs int                parallel connections
+      --name string             name of the Job or CronJob (default: CLUSTER-reindex[-time])
+  -n, --namespace string        namespace of the cluster (default: the context's namespace)
+      --schedule string         create a CronJob on this schedule: five cron fields ("0 3 * * 0") or @daily
+  -t, --table strings           only these tables (schema.table), in one --database
+      --time-zone string        IANA time zone of the schedule (default: the controller manager's)
+      --ttl duration            remove each finished Job after this long (default 24h)
+  -y, --yes[=true|false]        skip the confirmation question
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
+<a id="cnpg-admin-maintenance-vacuum"></a>
+
+## cnpg-admin maintenance vacuum
+
+Run VACUUM ANALYZE.
+
+```
+cnpg-admin maintenance vacuum CLUSTER [flags]
+```
+
+Examples:
+
+```sh
+  cnpg-admin maintenance vacuum pg-main -n db
+  cnpg-admin maintenance vacuum pg-main --database shop --table public.orders
+  cnpg-admin maintenance vacuum pg-main --schedule "0 3 * * 0" --time-zone Europe/Berlin
+```
+
+Flags:
+
+```
+      --as-app[=true|false]       run as the application user instead of the superuser
+  -d, --database strings          database(s) to work on (default: all as the superuser, or the application database)
+      --dry-run[=true|false]      check the change with the API server and print it without creating anything
+  -j, --jobs int                  parallel connections
+      --name string               name of the Job or CronJob (default: CLUSTER-vacuum[-time])
+  -n, --namespace string          namespace of the cluster (default: the context's namespace)
+      --no-analyze[=true|false]   skip the ANALYZE
+      --schedule string           create a CronJob on this schedule: five cron fields ("0 3 * * 0") or @daily
+  -t, --table strings             only these tables (schema.table), in one --database
+      --time-zone string          IANA time zone of the schedule (default: the controller manager's)
+      --ttl duration              remove each finished Job after this long (default 24h)
+  -y, --yes[=true|false]          skip the confirmation question
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
+<a id="cnpg-admin-maintenance-vacuum-full"></a>
+
+## cnpg-admin maintenance vacuum-full
+
+Run VACUUM FULL (exclusive lock; asks you to type the cluster name).
+
+```
+cnpg-admin maintenance vacuum-full CLUSTER [flags]
+```
+
+Examples:
+
+```sh
+  cnpg-admin maintenance vacuum-full pg-main -n db
+  cnpg-admin maintenance vacuum-full pg-main --database shop --table public.orders
+  cnpg-admin maintenance vacuum-full pg-main --schedule "0 3 * * 0" --time-zone Europe/Berlin
+```
+
+Flags:
+
+```
+      --as-app[=true|false]       run as the application user instead of the superuser
+  -d, --database strings          database(s) to work on (default: all as the superuser, or the application database)
+      --dry-run[=true|false]      check the change with the API server and print it without creating anything
+  -j, --jobs int                  parallel connections
+      --name string               name of the Job or CronJob (default: CLUSTER-vacuum-full[-time])
+  -n, --namespace string          namespace of the cluster (default: the context's namespace)
+      --no-analyze[=true|false]   skip the ANALYZE
+      --schedule string           create a CronJob on this schedule: five cron fields ("0 3 * * 0") or @daily
+  -t, --table strings             only these tables (schema.table), in one --database
+      --time-zone string          IANA time zone of the schedule (default: the controller manager's)
+      --ttl duration              remove each finished Job after this long (default 24h)
+  -y, --yes[=true|false]          skip the confirmation question
 ```
 
 Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
