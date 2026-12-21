@@ -84,6 +84,10 @@ rules:
   - apiGroups: ["postgresql.cnpg.io"]
     resources: ["scheduledbackups", "poolers"]
     verbs: ["create", "patch", "delete"]
+  # Image catalogs: every cluster on a catalog follows its entries.
+  - apiGroups: ["postgresql.cnpg.io"]
+    resources: ["imagecatalogs", "clusterimagecatalogs"]
+    verbs: ["create", "patch", "delete"]
   # Restarting one replica deletes its pod.
   - apiGroups: [""]
     resources: ["pods"]

@@ -37,6 +37,16 @@ Every `cnpg-admin` command, with its flags, as `cnpg-admin <command> --help` pri
   - [`cnpg-admin bench fio`](#cnpg-admin-bench-fio) Measure a storage class with fio before putting PostgreSQL on it
   - [`cnpg-admin bench pgbench`](#cnpg-admin-bench-pgbench) Run pgbench against a cluster's -rw service as the application user
 - [`cnpg-admin capabilities`](#cnpg-admin-capabilities) Show which CNPG resources and plugins each context serves
+- [`cnpg-admin catalog`](#cnpg-admin-catalog) Manage image catalogs: which image each PostgreSQL major uses, for every cluster on the catalog
+  - [`cnpg-admin catalog create`](#cnpg-admin-catalog-create) Create an image catalog
+  - [`cnpg-admin catalog delete`](#cnpg-admin-catalog-delete) Delete a catalog nothing uses (asks you to type its name)
+  - [`cnpg-admin catalog list`](#cnpg-admin-catalog-list) List image catalogs with their majors, images and the clusters and poolers using them
+  - [`cnpg-admin catalog remove`](#cnpg-admin-catalog-remove) Remove one major's entry (refused while a cluster uses it)
+  - [`cnpg-admin catalog remove-component`](#cnpg-admin-catalog-remove-component) Remove a component image (refused while a pooler uses it)
+  - [`cnpg-admin catalog set`](#cnpg-admin-catalog-set) Add or change the image of one major (rolls every cluster on it)
+  - [`cnpg-admin catalog set-component`](#cnpg-admin-catalog-set-component) Add or change a component image, such as pgbouncer (rolls poolers on it)
+  - [`cnpg-admin catalog show`](#cnpg-admin-catalog-show) Show one catalog and who uses it
+  - [`cnpg-admin catalog use`](#cnpg-admin-catalog-use) Take a cluster's image from a catalog instead of spec.imageName, keeping its major
 - [`cnpg-admin client-cert`](#cnpg-admin-client-cert) Manage TLS client certificates for passwordless login (list, issue, renew, revoke, auto, get)
   - [`cnpg-admin client-cert auto`](#cnpg-admin-client-cert-auto) Have the operator issue and renew a role's certificate (DatabaseRole, CNPG 1.30+)
   - [`cnpg-admin client-cert get`](#cnpg-admin-client-cert-get) Write a certificate's tls.crt, tls.key and ca.crt to a folder, with a psql connection string
@@ -1137,6 +1147,291 @@ cnpg-admin capabilities
 Aliases: `caps`
 
 Also takes the [global flags](#cnpg-admin).
+
+<a id="cnpg-admin-catalog"></a>
+
+## cnpg-admin catalog
+
+Manage CloudNativePG image catalogs. An ImageCatalog (one namespace) or
+ClusterImageCatalog (--cluster-wide) maps each PostgreSQL major version to an
+image, plus component images such as PgBouncer's. Clusters that reference a
+catalog follow it, so changing an entry rolls every cluster on that major to
+the new image: one change moves a fleet to a new minor release.
+
+"use" moves a cluster from spec.imageName onto a catalog, keeping its major.
+To change a cluster's major, use "cluster upgrade".
+
+Aliases: `catalogs`, `image-catalog`
+
+Also takes the [global flags](#cnpg-admin).
+
+Subcommands:
+
+- [`cnpg-admin catalog create`](#cnpg-admin-catalog-create) Create an image catalog
+- [`cnpg-admin catalog delete`](#cnpg-admin-catalog-delete) Delete a catalog nothing uses (asks you to type its name)
+- [`cnpg-admin catalog list`](#cnpg-admin-catalog-list) List image catalogs with their majors, images and the clusters and poolers using them
+- [`cnpg-admin catalog remove`](#cnpg-admin-catalog-remove) Remove one major's entry (refused while a cluster uses it)
+- [`cnpg-admin catalog remove-component`](#cnpg-admin-catalog-remove-component) Remove a component image (refused while a pooler uses it)
+- [`cnpg-admin catalog set`](#cnpg-admin-catalog-set) Add or change the image of one major (rolls every cluster on it)
+- [`cnpg-admin catalog set-component`](#cnpg-admin-catalog-set-component) Add or change a component image, such as pgbouncer (rolls poolers on it)
+- [`cnpg-admin catalog show`](#cnpg-admin-catalog-show) Show one catalog and who uses it
+- [`cnpg-admin catalog use`](#cnpg-admin-catalog-use) Take a cluster's image from a catalog instead of spec.imageName, keeping its major
+
+<a id="cnpg-admin-catalog-create"></a>
+
+## cnpg-admin catalog create
+
+Create an ImageCatalog (or, with --cluster-wide, a ClusterImageCatalog) with
+one image per PostgreSQL major (at most 8) and optional component images.
+Pin images by digest (image:tag@sha256:...) so the catalog rolls out exactly
+what you tested; a tag alone gets a warning.
+
+```
+cnpg-admin catalog create CATALOG --image MAJOR=IMAGE... [flags]
+```
+
+Examples:
+
+```sh
+  cnpg-admin catalog create postgresql -n db \
+    --image 18=ghcr.io/cloudnative-pg/postgresql:18.1-system-trixie \
+    --image 17=ghcr.io/cloudnative-pg/postgresql:17.7-system-trixie \
+    --component pgbouncer=ghcr.io/cloudnative-pg/pgbouncer:1.25.1
+```
+
+Flags:
+
+```
+      --cluster-wide[=true|false]   create a ClusterImageCatalog, usable from every namespace
+      --component stringArray       KEY=IMAGE, such as pgbouncer=... (repeatable)
+      --dry-run[=true|false]        check the change with the API server and print it without creating anything
+      --image stringArray           MAJOR=IMAGE (repeatable)
+  -n, --namespace string            namespace of the ImageCatalog (default: the context's namespace)
+  -y, --yes[=true|false]            skip the confirmation question
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
+<a id="cnpg-admin-catalog-delete"></a>
+
+## cnpg-admin catalog delete
+
+Delete a catalog nothing uses (asks you to type its name).
+
+```
+cnpg-admin catalog delete CATALOG [flags]
+```
+
+Examples:
+
+```sh
+  cnpg-admin catalog delete postgresql -n db
+```
+
+Flags:
+
+```
+      --cluster-wide[=true|false]   a ClusterImageCatalog instead of an ImageCatalog
+      --dry-run[=true|false]        check the change with the API server and print it without changing anything
+  -n, --namespace string            namespace of the ImageCatalog (default: the context's namespace)
+  -y, --yes[=true|false]            skip the confirmation question
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
+<a id="cnpg-admin-catalog-list"></a>
+
+## cnpg-admin catalog list
+
+List image catalogs with their majors, images and the clusters and poolers using them.
+
+```
+cnpg-admin catalog list [flags]
+```
+
+Aliases: `ls`
+
+Examples:
+
+```sh
+  cnpg-admin catalog list -n db
+  cnpg-admin catalog list -A -o json
+```
+
+Flags:
+
+```
+  -A, --all-namespaces[=true|false]   ImageCatalogs in every namespace
+  -n, --namespace string              namespace of the ImageCatalogs (default: the context's namespace)
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
+<a id="cnpg-admin-catalog-remove"></a>
+
+## cnpg-admin catalog remove
+
+Remove one major's entry (refused while a cluster uses it).
+
+```
+cnpg-admin catalog remove CATALOG MAJOR [flags]
+```
+
+Examples:
+
+```sh
+  cnpg-admin catalog remove postgresql 16 -n db
+```
+
+Flags:
+
+```
+      --cluster-wide[=true|false]   a ClusterImageCatalog instead of an ImageCatalog
+      --dry-run[=true|false]        check the change with the API server and print it without changing anything
+  -n, --namespace string            namespace of the ImageCatalog (default: the context's namespace)
+  -y, --yes[=true|false]            skip the confirmation question
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
+<a id="cnpg-admin-catalog-remove-component"></a>
+
+## cnpg-admin catalog remove-component
+
+Remove a component image (refused while a pooler uses it).
+
+```
+cnpg-admin catalog remove-component CATALOG KEY [flags]
+```
+
+Examples:
+
+```sh
+  cnpg-admin catalog remove-component postgresql pgbouncer -n db
+```
+
+Flags:
+
+```
+      --cluster-wide[=true|false]   a ClusterImageCatalog instead of an ImageCatalog
+      --dry-run[=true|false]        check the change with the API server and print it without changing anything
+  -n, --namespace string            namespace of the ImageCatalog (default: the context's namespace)
+  -y, --yes[=true|false]            skip the confirmation question
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
+<a id="cnpg-admin-catalog-set"></a>
+
+## cnpg-admin catalog set
+
+Add or change the image of one major (rolls every cluster on it).
+
+```
+cnpg-admin catalog set CATALOG MAJOR IMAGE [flags]
+```
+
+Examples:
+
+```sh
+  cnpg-admin catalog set postgresql 18 ghcr.io/cloudnative-pg/postgresql:18.2-system-trixie -n db
+```
+
+Flags:
+
+```
+      --cluster-wide[=true|false]   a ClusterImageCatalog instead of an ImageCatalog
+      --dry-run[=true|false]        check the change with the API server and print it without changing anything
+  -n, --namespace string            namespace of the ImageCatalog (default: the context's namespace)
+  -y, --yes[=true|false]            skip the confirmation question
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
+<a id="cnpg-admin-catalog-set-component"></a>
+
+## cnpg-admin catalog set-component
+
+Add or change a component image, such as pgbouncer (rolls poolers on it).
+
+```
+cnpg-admin catalog set-component CATALOG KEY IMAGE [flags]
+```
+
+Examples:
+
+```sh
+  cnpg-admin catalog set-component postgresql pgbouncer ghcr.io/cloudnative-pg/pgbouncer:1.25.2 --cluster-wide
+```
+
+Flags:
+
+```
+      --cluster-wide[=true|false]   a ClusterImageCatalog instead of an ImageCatalog
+      --dry-run[=true|false]        check the change with the API server and print it without changing anything
+  -n, --namespace string            namespace of the ImageCatalog (default: the context's namespace)
+  -y, --yes[=true|false]            skip the confirmation question
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
+<a id="cnpg-admin-catalog-show"></a>
+
+## cnpg-admin catalog show
+
+Show one catalog and who uses it.
+
+```
+cnpg-admin catalog show CATALOG [flags]
+```
+
+Examples:
+
+```sh
+  cnpg-admin catalog show postgresql -n db
+  cnpg-admin catalog show postgresql --cluster-wide
+```
+
+Flags:
+
+```
+      --cluster-wide[=true|false]   a ClusterImageCatalog instead of an ImageCatalog
+  -n, --namespace string            namespace of the ImageCatalog (default: the context's namespace)
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
+<a id="cnpg-admin-catalog-use"></a>
+
+## cnpg-admin catalog use
+
+Replace a cluster's spec.imageName with spec.imageCatalogRef pointing at the
+catalog's entry for the major the cluster runs. If the catalog's image
+differs from the running one, every instance restarts on it, one at a
+time. You are asked to type the cluster name.
+
+```
+cnpg-admin catalog use CATALOG --cluster CLUSTER [flags]
+```
+
+Examples:
+
+```sh
+  cnpg-admin catalog use postgresql --cluster pg-main -n db
+  cnpg-admin catalog use fleet --cluster pg-main --cluster-wide
+```
+
+Flags:
+
+```
+  -c, --cluster string              the cluster to move onto the catalog
+      --cluster-wide[=true|false]   a ClusterImageCatalog instead of an ImageCatalog
+      --dry-run[=true|false]        check the change with the API server and print it without changing anything
+  -n, --namespace string            namespace of the cluster (default: the context's namespace)
+  -y, --yes[=true|false]            skip the confirmation question
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
 
 <a id="cnpg-admin-client-cert"></a>
 

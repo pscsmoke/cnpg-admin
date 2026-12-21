@@ -316,3 +316,4 @@ ul.notes { list-style: disc; margin: 8px 0 12px; padding-left: 20px; display: gr
 textarea.sql { width: 100%; min-height: 120px; font-size: 13px; resize: vertical; }
 .result-scroll { overflow: auto; max-height: 480px; border: 1px solid var(--border); border-radius: 8px; }
 .result-table td { white-space: pre; max-width: 480px; overflow: hidden; text-overflow: ellipsis; }
+.catalog-block { border-top: 1px solid var(--border, rgba(127,127,127,.25)); padding-top: 12px; margin-top: 12px; }

@@ -43,6 +43,7 @@ import { useLoad } from './hooks'
 import { ForeignDataTab, LogicalTab } from './Logical'
 import { MetricsTab } from './Metrics'
 import { ServicesCard } from './Services'
+import { CatalogsCard } from './Catalogs'
 import { DeleteBackupsButton, failedCount, planBackupDelete, RetentionCard, SyncReplicationCard } from './SyncReplication'
 import { MonitoringCard } from './Monitoring'
 import { LogExportCard, PgbenchForm, PoolerInsights, ReplicaCreateForm } from './Extras'
@@ -239,6 +240,7 @@ export function ClusterPage({ context, namespace, name, tab }: { context: string
       {d && tab === 'logical' && <LogicalTab base={base} access={a} bump={bump} onPlanned={planned} />}
       {d && tab === 'foreign' && <ForeignDataTab base={base} access={a} bump={bump} onPlanned={planned} />}
       {d && tab === 'upgrade' && <UpgradeCard key={bump} base={base} cluster={name} access={a} onPlanned={planned} />}
+      {d && tab === 'upgrade' && <CatalogsCard context={context} namespace={namespace} base={base} cluster={name} access={a} bump={bump} onPlanned={planned} />}
       {d && tab === 'audit' && <QueryAuditCard key={`qa#${bump}`} base={base} access={a} onPlanned={planned} />}
       {d && tab === 'audit' && <StatementsCard base={base} cluster={d} access={a} />}
       {d && tab === 'audit' && <ClusterAdminAudit context={context} namespace={namespace} name={name} bump={bump} />}
