@@ -27,7 +27,7 @@ aggregated ClusterRoles. Each includes the ones above it.
 | Role | Can |
 | ---- | --- |
 | `cnpg-admin-viewer` | See the fleet, clusters, backups, schedules, databases, roles, poolers, events, versions, live metrics and logs. |
-| `cnpg-admin-operator` | Viewer, plus back up now, switch over, scale, restart, fence, hibernate, replica cluster promote/demote, PostgreSQL configuration, query audit settings, backup schedules and poolers. |
+| `cnpg-admin-operator` | Viewer, plus back up now, switch over, scale, restart, fence, hibernate, replica cluster promote/demote, PostgreSQL configuration, query audit settings, backup schedules, poolers and image catalogs. |
 | `cnpg-admin-dba` | Operator, plus databases and roles, connection credentials, creating and restoring clusters, upgrades by import, destroying instances, deleting clusters, database inspection and the read-only SQL console. |
 
 Kubernetes' built-in `view`, `edit` and `admin` roles do **not** cover CNPG
@@ -61,6 +61,7 @@ All CNPG resources are in API group `postgresql.cnpg.io`.
 | Databases | `list`, `create`, `patch`, `delete` `databases` |
 | Roles | `list`, `create`, `patch`, `delete` `databaseroles`; `patch` `clusters` for roles in `spec.managed.roles` |
 | Poolers | `list`, `create`, `patch`, `delete` `poolers` |
+| Image catalogs | `list` `imagecatalogs` and `clusterimagecatalogs`, `clusters` and `poolers` (to show who uses them); `create`, `patch`, `delete` the catalog; `patch` `clusters` to move a cluster onto one |
 | Logical replication | `list`, `create`, `patch`, `delete` `publications` and `subscriptions`; `patch` `clusters` when a subscription adds a source |
 | Foreign data wrappers and servers | `list`, `patch` `databases` |
 | Client certificates | `list` `secrets` to list; `create`, `update`, `delete` `secrets` to issue, renew, revoke; `patch` `databaseroles` for operator issuance; `patch` `clusters` for `--add-hba` / `--remove-hba` |

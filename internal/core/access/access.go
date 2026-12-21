@@ -90,6 +90,9 @@ func ClusterChecks(namespace, cluster, appSecret, superuserSecret string) []Chec
 		// Foreign data wrappers and servers patch the Database resource.
 		{Key: "editForeignData", Verb: "patch", Group: cnpgGroup, Resource: "databases", Namespace: namespace},
 		// An in-place upgrade patches the Cluster; one by import creates one.
+		{Key: "createCatalog", Verb: "create", Group: cnpgGroup, Resource: "imagecatalogs", Namespace: namespace},
+		{Key: "editCatalog", Verb: "patch", Group: cnpgGroup, Resource: "imagecatalogs", Namespace: namespace},
+		{Key: "editClusterCatalog", Verb: "patch", Group: cnpgGroup, Resource: "clusterimagecatalogs"},
 		{Key: "upgrade", Verb: "patch", Group: cnpgGroup, Resource: "clusters", Namespace: namespace, Name: cluster},
 		{Key: "logs", Verb: "get", Group: "", Resource: "pods/log", Namespace: namespace},
 		{Key: "metrics", Verb: "get", Group: "", Resource: "pods/proxy", Namespace: namespace},

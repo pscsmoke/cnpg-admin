@@ -156,3 +156,33 @@ missing backups, extensions and the WAL archive.
 - **TUI:** `U`. **Web:** the **Upgrade** tab.
 
 ![Upgrade tab](../images/web/cluster-upgrade.png)
+
+### Image catalogs
+
+An image catalog maps each PostgreSQL major to one image. `ImageCatalog`
+lives in a namespace; `ClusterImageCatalog` (`--cluster-wide`) is usable from
+any namespace. Every cluster on a catalog follows its entry, so changing the
+entry moves them all to a new minor in one step, and poolers follow its
+component images (such as `pgbouncer`, CNPG 1.30+).
+
+```sh
+cnpg-admin catalog list -A                                  # catalogs, entries, and the clusters and poolers on each
+cnpg-admin catalog create postgresql -n db \
+  --image 18=ghcr.io/cloudnative-pg/postgresql:18.1-system-trixie \
+  --component pgbouncer=ghcr.io/cloudnative-pg/pgbouncer:1.25.1
+cnpg-admin catalog use postgresql --cluster pg-main -n db   # imageName -> imageCatalogRef, same major
+cnpg-admin catalog set postgresql 18 ghcr.io/cloudnative-pg/postgresql:18.2-system-trixie -n db
+cnpg-admin catalog set-component postgresql pgbouncer ghcr.io/cloudnative-pg/pgbouncer:1.25.2 -n db
+cnpg-admin catalog remove postgresql 16 -n db               # refused while a cluster uses 16
+cnpg-admin catalog delete postgresql -n db                  # refused while anything uses it
+```
+
+A change that rolls clusters or poolers lists them in the plan and asks you
+to type the catalog name. The plan warns when an image is not pinned by
+digest, goes back a minor, changes repository, or changes the operating
+system (a new glibc can change collation order, so reindex text indexes).
+`use` keeps the cluster's major; to change major, use `cluster upgrade
+--major`. Each entry change tests that entry is still what was read.
+
+Web: the **Image catalogs** card on the Upgrade tab. The TUI does not have it yet.
+

@@ -34,6 +34,8 @@ func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/contexts/{ctx}/capabilities", s.capabilities)
 	mux.HandleFunc("GET /api/contexts/{ctx}/namespaces/{ns}/create-options", s.createOptions)
 	mux.HandleFunc("POST /api/contexts/{ctx}/namespaces/{ns}/clusters/plan", s.planCreateCluster)
+	mux.HandleFunc("GET /api/contexts/{ctx}/namespaces/{ns}/catalogs", s.catalogs)
+	mux.HandleFunc("POST /api/contexts/{ctx}/namespaces/{ns}/catalogs/plan", s.planCatalog)
 
 	const c = "/api/clusters/{ctx}/{ns}/{name}"
 	mux.HandleFunc("GET "+c, s.clusterDetail)
@@ -66,6 +68,7 @@ func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST "+c+"/sync/plan", s.planSync)
 	mux.HandleFunc("GET "+c+"/services", s.clusterServices)
 	mux.HandleFunc("POST "+c+"/services/plan", s.planService)
+	mux.HandleFunc("POST "+c+"/catalog/use/plan", s.planCatalogUse)
 	mux.HandleFunc("POST "+c+"/retention/plan", s.planRetention)
 	mux.HandleFunc("POST "+c+"/backups/delete/plan", s.planBackupDelete)
 	mux.HandleFunc("POST "+c+"/hibernate/plan", s.planHibernate)

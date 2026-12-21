@@ -1000,3 +1000,28 @@ export interface ServiceSet {
   services: ServiceStatus[]
   warnings?: string[]
 }
+
+export interface CatalogImage {
+  major: number
+  image: string
+  version?: string
+  pinned: boolean
+  extensions?: string[]
+}
+
+export interface CatalogUser {
+  kind: 'Cluster' | 'Pooler'
+  namespace: string
+  name: string
+  major?: number
+  key?: string
+}
+
+export interface ImageCatalog {
+  kind: 'ImageCatalog' | 'ClusterImageCatalog'
+  namespace?: string
+  name: string
+  images: CatalogImage[]
+  components?: { key: string; image: string }[]
+  users?: CatalogUser[]
+}
