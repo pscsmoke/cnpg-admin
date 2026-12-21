@@ -266,10 +266,10 @@ export function MonitoringCard({
                   <span className="mono muted">
                     {file?.name} · scrape every {setup.interval}
                   </span>
-                  <button type="button" className="btn" onClick={copy}>
+                  <button type="button" className="btn btn-secondary" onClick={copy}>
                     {copied ? "Copied" : "Copy"}
                   </button>
-                  <button type="button" className="btn" onClick={download}>
+                  <button type="button" className="btn btn-secondary" onClick={download}>
                     Download
                   </button>
                 </div>
@@ -324,7 +324,7 @@ function CheckPanel({ base }: { base: string }) {
   return (
     <div className="check-panel">
       <div className="toolbar">
-        <button type="button" className="btn" onClick={run} disabled={busy}>
+        <button type="button" className="btn btn-secondary" onClick={run} disabled={busy}>
           {busy ? "Checking…" : "Check where metrics come from"}
         </button>
         {res && (
