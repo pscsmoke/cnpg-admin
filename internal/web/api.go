@@ -53,6 +53,8 @@ func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST "+c+"/schedules/{schedule}/plan", s.planScheduleChange)
 	mux.HandleFunc("POST "+c+"/switchover/plan", s.planSwitchover)
 	mux.HandleFunc("POST "+c+"/scale/plan", s.planScale)
+	mux.HandleFunc("GET "+c+"/config", s.clusterConfig)
+	mux.HandleFunc("POST "+c+"/config/plan", s.planConfig)
 	mux.HandleFunc("POST "+c+"/hibernate/plan", s.planHibernate)
 	mux.HandleFunc("POST "+c+"/fence/plan", s.planFence)
 	mux.HandleFunc("POST "+c+"/restart/plan", s.planRestart)
@@ -415,6 +417,7 @@ func (s *Server) planChange(w http.ResponseWriter, r *http.Request, kind string,
 		Kind:        kind,
 		Title:       p.Title,
 		Details:     p.Details,
+		Diff:        p.Diff,
 		Warnings:    nonNil(p.Warnings),
 		Destructive: p.Destructive,
 		Confirm:     p.Confirm,

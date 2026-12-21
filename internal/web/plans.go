@@ -29,14 +29,16 @@ type stepView struct {
 
 // planView is a checked change as the browser sees it.
 type planView struct {
-	ID          string          `json:"id"`
-	Context     string          `json:"context"`
-	Kind        string          `json:"kind"`
-	Title       string          `json:"title"`
-	Details     []change.Detail `json:"details"`
-	Steps       []stepView      `json:"steps"`
-	Warnings    []string        `json:"warnings"`
-	Destructive bool            `json:"destructive"`
+	ID      string          `json:"id"`
+	Context string          `json:"context"`
+	Kind    string          `json:"kind"`
+	Title   string          `json:"title"`
+	Details []change.Detail `json:"details"`
+	// Diff lists each field the change edits, before and after.
+	Diff        []change.FieldChange `json:"diff,omitempty"`
+	Steps       []stepView           `json:"steps"`
+	Warnings    []string             `json:"warnings"`
+	Destructive bool                 `json:"destructive"`
 	// Confirm, when set, must be typed back to apply.
 	Confirm   string    `json:"confirm,omitempty"`
 	Manifest  string    `json:"manifest,omitempty"` // YAML

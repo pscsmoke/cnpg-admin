@@ -246,6 +246,18 @@ details.more[open] { display: flex; flex-direction: column; gap: 12px; }
 .link { background: none; border: 0; padding: 0; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
 .findings .badge { white-space: nowrap; flex: none; }
 
+.config-table td { vertical-align: middle; }
+.config-table input { min-width: 180px; }
+.config-filter { max-width: 220px; }
+.row-changed td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
+.row-unset td { text-decoration: line-through; color: var(--muted); }
+.row-unset td:last-child { text-decoration: none; }
+.small { font-size: 12px; }
+.diff .diff-old code { background: var(--bad-bg); color: var(--bad); }
+.diff .diff-new code { background: var(--ok-bg); color: var(--ok); }
+.diff { margin-bottom: 12px; }
+.config-kv { margin-top: 12px; }
+
 .topnav { display: flex; gap: 4px; }
 .topnav a { color: var(--muted); padding: 4px 10px; border-radius: 6px; font-size: 13.5px; }
 .topnav a:hover { text-decoration: none; background: var(--surface-2); color: var(--text); }
