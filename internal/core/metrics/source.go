@@ -193,6 +193,9 @@ type SourceInfo struct {
 // Describer is implemented by sources that say what they are.
 type Describer interface{ Describe() SourceInfo }
 
+// Describe says where a source reads from.
+func Describe(s Source) SourceInfo { return describe(s) }
+
 func describe(s Source) SourceInfo {
 	if d, ok := s.(Describer); ok {
 		return d.Describe()

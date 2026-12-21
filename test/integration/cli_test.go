@@ -45,7 +45,11 @@ func startAPIServer(t *testing.T) (client.Client, string) {
 	if crds == "" {
 		t.Skip("CNPG_CRDS not set; run `make test-integration`")
 	}
-	env := &envtest.Environment{CRDInstallOptions: envtest.CRDInstallOptions{Paths: []string{crds}, ErrorIfPathMissing: true}}
+	paths := []string{crds}
+	if dir := os.Getenv("PROMOP_CRDS"); dir != "" {
+		paths = append(paths, dir, azureCRD(t, filepath.Join(dir, "podmonitors.yaml")))
+	}
+	env := &envtest.Environment{CRDInstallOptions: envtest.CRDInstallOptions{Paths: paths, ErrorIfPathMissing: true}}
 	cfg, err := env.Start()
 	if err != nil {
 		t.Fatalf("starting envtest: %v", err)
@@ -93,6 +97,22 @@ func startAPIServer(t *testing.T) (client.Client, string) {
 		t.Fatal(err)
 	}
 	return c, path
+}
+
+// azureCRD writes the AKS add-on's PodMonitor CRD: the Prometheus
+// Operator's under the azmonitoring.coreos.com group, which is what it is.
+func azureCRD(t *testing.T, podMonitors string) string {
+	t.Helper()
+	b, err := os.ReadFile(podMonitors)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "azmonitoring-podmonitors.yaml")
+	if err := os.WriteFile(path, []byte(strings.ReplaceAll(string(b), "monitoring.coreos.com", "azmonitoring.coreos.com")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
 }
 
 func run(t *testing.T, args ...string) (string, string, error) {

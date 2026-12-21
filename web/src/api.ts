@@ -656,3 +656,37 @@ export function formatMetric(unit: MetricUnit, v: number | undefined | null): st
   const a = Math.abs(v)
   return a >= 1e9 ? `${(v / 1e9).toFixed(2)}B` : a >= 1e6 ? `${(v / 1e6).toFixed(1)}M` : a >= 1e4 ? `${(v / 1e3).toFixed(1)}k` : v.toFixed(0)
 }
+
+// Monitoring setup: the configuration that gets metrics into a backend.
+export type MonitoringTarget = 'podmonitor' | 'azure' | 'otel' | 'scrape-config'
+
+export interface MonitoringRequest {
+  target?: MonitoringTarget
+  labels?: Record<string, string>
+  remoteWrite?: string
+  region?: string
+  roleArn?: string
+  tokenSecret?: string
+  collectorNamespace?: string
+  volumeStats?: boolean
+}
+
+export interface MonitoringSetupView {
+  environment: { podMonitor: boolean; azurePodMonitor: boolean; selectorLabels?: Record<string, string>; notes?: string[] }
+  targets: MonitoringTarget[]
+  setup?: {
+    target: MonitoringTarget
+    interval: string
+    files: { name: string; content: string }[]
+    notes: string[]
+    queryUrl?: string
+  }
+  error?: string
+}
+
+export interface MonitoringCheck {
+  source: MetricSource
+  instances: { namespace: string; cluster: string; pod: string; found: boolean; up: boolean; volume: boolean; error?: string }[]
+  ok: boolean
+  hints: string[]
+}

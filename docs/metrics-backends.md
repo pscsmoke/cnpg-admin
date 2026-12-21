@@ -82,6 +82,31 @@ and look at the labels of the result.
 
 ## Getting CNPG metrics into each backend
 
+`cnpg-admin monitoring setup` writes everything in this section for you,
+for one cluster, a namespace or every namespace (`-A`), and
+`cnpg-admin monitoring check` reports which instances the backend has:
+
+| `--target` | Writes | Notes |
+| --- | --- | --- |
+| `podmonitor` | One `monitoring.coreos.com/v1` PodMonitor per cluster, named `<cluster>-metrics` | Adds the labels the only Prometheus selects PodMonitors by. |
+| `azure` | One `azmonitoring.coreos.com/v1` PodMonitor per cluster, with the namespace and pod relabelings | TLS CAs must be in `ama-metrics-mtls-secret` in `kube-system`; the command prints how. |
+| `otel` | Namespace, ServiceAccount, Role(s) or ClusterRole, ConfigMap and a one-replica Collector Deployment (`otel/opentelemetry-collector-contrib:0.167.0`) | `--remote-write` (Prometheus or AMP, SigV4 for AMP), `--role-arn` for IRSA, `--token-secret` for a Prometheus bearer token, `--volume-stats` for kubelet volume stats. |
+| `scrape-config` | A `scrape_configs` block | For Prometheus without the operator, or an AMP managed scraper. |
+
+Without `--target` it picks `azure` when the AKS add-on's CRD is installed,
+else `podmonitor` when the Prometheus Operator's is, else `scrape-config`.
+The scrape interval follows the clusters' `metricsQueriesTTL` (30s by
+default). With `--apply` the objects are dry-run by the API server, then
+created; a second run updates what the first wrote, and an object of the
+same name that cnpg-admin did not write stops the run. Every object carries
+`app.kubernetes.io/managed-by: cnpg-admin`.
+
+For exporter TLS, the OTel Collector needs each cluster's CA certificate (only
+`ca.crt`, never the CA key) copied to a Secret `cnpg-ca-<namespace>-<cluster>`
+in its namespace; the command prints the `kubectl` line to do it.
+
+The examples below show what the generated configuration looks like.
+
 ### Prometheus Operator (any cluster)
 
 The Prometheus Operator adds `namespace` and `pod` itself:
