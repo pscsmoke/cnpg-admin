@@ -121,7 +121,7 @@ func TestReplicationAgainstAPIServer(t *testing.T) {
 	singleWant := []string{"Replication of databases/pg-split: CRITICAL", "no, instance is failed"}
 	if hasDiverged {
 		singleWant = append(singleWant, "pg-split-2: timeline 3, primary moved on to timeline 4 at 0/9000000",
-			"10.2 MiB past the fork", "kubectl cnpg destroy pg-split 2", "R + W ≤ N (0 + 1 ≤ 2)", "no, diverged")
+			"10.2 MiB past the fork", "cnpg-admin cluster destroy pg-split 2 -n databases", "R + W ≤ N (0 + 1 ≤ 2)", "no, diverged")
 	} else {
 		// CNPG 1.30: no divergence reporting, so pg-split-2 counts in R.
 		singleWant = append(singleWant, "none reported by the operator", "R + W ≤ N (1 + 1 ≤ 2)", "pg-split-2               promotable: yes")

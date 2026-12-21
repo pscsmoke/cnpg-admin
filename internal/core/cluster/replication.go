@@ -314,12 +314,13 @@ func (r *Replication) HasReplicationProblem() bool {
 // DivergedRemedy is what to do about a diverged instance.
 const DivergedRemedy = "A diverged instance holds WAL the primary never had, so it cannot follow the primary again and is never promoted. " +
 	"The operator keeps it fenced. To get the standby back, rebuild it from the primary: remove its PGDATA PVC and pod " +
-	"(kubectl cnpg destroy CLUSTER INSTANCE-NUMBER). If the transactions past the fork matter, copy them out of its pg_wal first."
+	"(cnpg-admin cluster destroy, or kubectl cnpg destroy). If the transactions past the fork matter, copy them out of its pg_wal first."
 
-// DestroyCommand is the kubectl cnpg command that rebuilds an instance.
-func DestroyCommand(clusterName, instance string) string {
+// DestroyCommand is the command that rebuilds an instance: cnpg-admin's
+// cluster destroy, which does what kubectl cnpg destroy does.
+func DestroyCommand(namespace, clusterName, instance string) string {
 	id := strings.TrimPrefix(instance, clusterName+"-")
-	return "kubectl cnpg destroy " + clusterName + " " + id
+	return "cnpg-admin cluster destroy " + clusterName + " " + id + " -n " + namespace
 }
 
 // SpareText says how many more promotable standbys can be lost.

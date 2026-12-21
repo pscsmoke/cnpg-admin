@@ -1,6 +1,6 @@
-import type { ClusterDetail, FailoverQuorum, Replication } from './api'
+import type { Access, ClusterDetail, FailoverQuorum, Replication } from './api'
 import { ago, when } from './format'
-import { Alert, Empty, ReplicationBadge, Status } from './ui'
+import { ActionButton, Alert, Empty, ReplicationBadge, Status } from './ui'
 
 export function bytes(n: number): string {
   if (n < 1024) return `${n} B`
@@ -24,7 +24,7 @@ function syncWords(r: Replication): string {
 // ReplicationCard shows whether a standby can take over from the primary:
 // instances that diverged from the primary's timeline and, when it is on,
 // the failover quorum check (R + W > N).
-export function ReplicationCard({ d }: { d: ClusterDetail }) {
+export function ReplicationCard({ d, access, onDestroy }: { d: ClusterDetail; access?: Access; onDestroy: (instance: string) => void }) {
   const r = d.replication
   if (!r) return null
   return (
@@ -69,6 +69,7 @@ export function ReplicationCard({ d }: { d: ClusterDetail }) {
                 <th>Past the fork</th>
                 <th>Detected</th>
                 <th>State</th>
+                <th />
               </tr>
             </thead>
             <tbody>
@@ -86,21 +87,19 @@ export function ReplicationCard({ d }: { d: ClusterDetail }) {
                     <Status value={v.parked ? 'fenced' : 'diverged'} />
                     {v.parked && <div className="sub">parked, PVC recorded</div>}
                   </td>
+                  <td className="right">
+                    <ActionButton small danger access={access?.destroyInstance} onClick={() => onDestroy(v.instance)}>
+                      Rebuild…
+                    </ActionButton>
+                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
           <Alert kind="info">
             A diverged instance replayed WAL the primary never had, so it cannot follow the primary again and is never promoted. The
-            operator keeps it fenced. To get the standby back, rebuild it from the primary by removing its data volume and pod, for
-            example{' '}
-            {r.diverged.map((v, i) => (
-              <span key={v.instance}>
-                {i > 0 && ', '}
-                <code>kubectl cnpg destroy {d.name} {v.instance.replace(`${d.name}-`, '')}</code>
-              </span>
-            ))}
-            . If the transactions past
+            operator keeps it fenced. To get the standby back, rebuild it from the primary: Rebuild… destroys the instance and its
+            volumes, and the operator clones a new one (the same as <code>kubectl cnpg destroy</code>). If the transactions past
             the fork matter, copy them out of its <code>pg_wal</code> first.
           </Alert>
         </>

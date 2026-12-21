@@ -209,7 +209,8 @@ cnpg-admin cluster replication -A --fail-on critical       # exit 3 when automat
 Two things decide whether a standby can take over. A **diverged instance**
 (CloudNativePG 1.31+, `status.divergedInstances`) replayed WAL past the point
 where the primary's timeline forked from its own; the operator fences it and
-never promotes it, and it has to be rebuilt (`kubectl cnpg destroy CLUSTER N`).
+never promotes it, and it has to be rebuilt (`cnpg-admin cluster destroy CLUSTER N`,
+below, or `kubectl cnpg destroy`).
 The **failover quorum** (`spec.postgresql.synchronous.failoverQuorum: true`)
 lets the operator promote only when R + W > N: N potentially synchronous
 standbys, W that each commit waits for, R of the N that could be promoted now.
@@ -220,6 +221,35 @@ diverged instance a warning, and either makes a healthy cluster Degraded. The
 TUI shows it in the details pane, the web dashboard in a Failover column on
 the fleet page and a Failover readiness card on the cluster overview, and
 the diagnostics report has a Replication section.
+
+### Destroying an instance and node maintenance windows
+
+```sh
+cnpg-admin cluster destroy orders orders-3 -n db            # pod, jobs and volumes; the operator adds a replacement
+cnpg-admin cluster destroy orders 3 --keep-pvc -n db        # keep the volumes, detached from the cluster
+cnpg-admin cluster maintenance set orders -n db             # open the node maintenance window (reusePVC kept)
+cnpg-admin cluster maintenance set orders --reuse-pvc=false -n db
+cnpg-admin cluster maintenance unset orders -n db
+```
+
+`destroy` does what `kubectl cnpg destroy` does: it deletes the instance's pod
+and jobs, then deletes its PersistentVolumeClaims, or with `--keep-pvc`
+removes their Cluster owner reference and marks them
+`cnpg.io/pvcStatus=detached`. A later destroy without `--keep-pvc` deletes
+those detached volumes. `spec.instances` does not change, so the operator
+creates a new instance with a new name: use it to replace a broken replica.
+Destroying the primary makes the operator fail over, and the plan says so.
+
+`maintenance` patches `spec.nodeMaintenanceWindow` like `kubectl cnpg
+maintenance set|unset`, one cluster at a time. With reusePVC on (CNPG's
+default) the operator removes the PodDisruptionBudgets and an instance on a
+drained node waits for it; off, it is rebuilt elsewhere on a new volume.
+Unlike the plugin, `unset` leaves reusePVC as it is.
+
+In the TUI ops screen: `z`/`Z` destroy the instance keeping/deleting its
+volumes, `m` open or close the window, `M` open it with reusePVC off or flip
+reusePVC. In the web dashboard: per-instance Destroy… and Node maintenance… on
+the cluster page, with a banner while the window is open.
 
 ### Versions, certificates, logs, reports and deleting a cluster
 

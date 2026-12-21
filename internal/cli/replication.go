@@ -224,7 +224,7 @@ func writeReplication(w io.Writer, d *cluster.Detail) {
 	if len(r.Diverged) > 0 {
 		fmt.Fprintf(w, "\n  What to do: %s\n", cluster.DivergedRemedy)
 		for _, dv := range r.Diverged {
-			fmt.Fprintf(w, "    %s\n", cluster.DestroyCommand(d.Name, dv.Instance))
+			fmt.Fprintf(w, "    %s\n", cluster.DestroyCommand(d.Namespace, d.Name, dv.Instance))
 		}
 	}
 	if r.NoPromotable {
