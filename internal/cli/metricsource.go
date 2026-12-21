@@ -10,8 +10,9 @@ import (
 	"github.com/pscsmoke/cnpg-admin/internal/core/metrics/prom"
 )
 
-// sourceCache keeps one metrics source per context: cloud sign-in and the
-// settings file are read once.
+// sourceCache keeps one query backend per context: cloud sign-in and the
+// settings file are read once. Exporter sources are not cached, because they
+// carry the caller's clients, which in team mode act as a signed-in user.
 type sourceCache struct {
 	mu   sync.Mutex
 	file *config.File
@@ -42,13 +43,12 @@ func (g *globalOptions) metricsSource(ctx context.Context, c *kube.Clients) (met
 		}
 		cfg, ok = g.sources.file.MetricsBackend(c.Context)
 	}
-	var src metrics.Source = metrics.ProxySource{Kubernetes: c.Kubernetes}
-	if ok {
-		p, err := prom.New(ctx, cfg)
-		if err != nil {
-			return nil, err
-		}
-		src = p
+	if !ok {
+		return metrics.ProxySource{Kubernetes: c.Kubernetes}, nil
+	}
+	src, err := prom.New(ctx, cfg)
+	if err != nil {
+		return nil, err
 	}
 	if g.sources.set == nil {
 		g.sources.set = map[string]metrics.Source{}

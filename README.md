@@ -30,6 +30,24 @@ cnpg-admin cluster list -A                   # every namespace
 cnpg-admin cluster list -A --context prod,staging -o json
 ```
 
+### Create a cluster
+
+`cluster create` starts from a preset and lets you override any value:
+`dev` (one instance, 1Gi), `ha` (three instances on different nodes, a
+separate WAL volume, switchover on updates) or `ha-sync` (HA plus quorum
+synchronous replication). Backups are optional: the Barman Cloud plugin to an
+existing ObjectStore, or volume snapshots, with a ScheduledBackup. Like
+restore, the plan is dry-run by the API server, it only ever creates, and you
+type the cluster's name to confirm. In the TUI press `N`; on the web use
+**New cluster** on the fleet page.
+
+```sh
+cnpg-admin cluster create scratch -n dev                       # dev preset
+cnpg-admin cluster create orders -n db --preset ha --pg-version 18 --cpu 2 --memory 8Gi \
+  --backup plugin --object-store s3-store --schedule @daily --immediate
+cnpg-admin cluster create ledger --preset ha-sync --dry-run -o yaml > ledger.yaml   # review or GitOps
+```
+
 ### Restore and point-in-time recovery
 
 Restore creates a **new** cluster from a backup. It never changes the source
@@ -180,6 +198,74 @@ unfence the instance/all, `h` hibernate or wake, `p` promote or demote the
 cluster. In the web dashboard: Restart…, Fence…, Hibernate… and Promote/Demote
 cluster… on the cluster page, and per-instance Restart… and Fence… buttons.
 
+### Connection poolers (PgBouncer)
+
+```sh
+cnpg-admin pooler list -A
+cnpg-admin pooler create pg-main --type rw --instances 2 --mode transaction --param max_client_conn=1000 -n db
+cnpg-admin pooler edit pg-main-pooler-rw --instances 3 --set default_pool_size=40 --unset max_client_conn
+cnpg-admin pooler pause pg-main-pooler-rw      # hold clients during maintenance
+cnpg-admin pooler resume pg-main-pooler-rw
+cnpg-admin pooler delete pg-main-pooler-rw
+```
+
+Poolers are CNPG `Pooler` resources; the operator runs PgBouncer and wires up
+authentication. Pause, scaling down and delete ask for the pooler's name.
+In the TUI press `P`; in the web dashboard use the Poolers tab.
+
+### PostgreSQL upgrades
+
+```sh
+cnpg-admin cluster version pg-main -n db
+cnpg-admin cluster upgrade pg-main --version 17.7 -n db                          # minor: rolling update
+cnpg-admin cluster upgrade pg-main --version 18 --server-name pg-main-pg18 --dry-run   # major, in place
+cnpg-admin cluster upgrade pg-main --major 18                                    # image catalog
+cnpg-admin cluster upgrade pg-main --version 18 --import --new-name pg-main-18   # blue/green by import
+```
+
+A minor upgrade changes the image and the operator rolls the instances. A
+major upgrade in place uses CNPG's offline `pg_upgrade` (CNPG 1.26+): the
+cluster is down while it runs and the replicas are cloned again. Pre-checks
+refuse what CNPG cannot do (another OS in the image, PostgreSQL 17.0-17.5 with
+`max_slot_wal_keep_size` set, hibernated, fenced or replica clusters, an upgrade
+already running) and warn about missing backups, extensions and the WAL
+archive (`--server-name` keeps the old major's archive clean). Asking for the
+old image after a failed upgrade plans a rollback. `--import` instead creates a
+new cluster that loads every database and role with pg_dump and leaves the
+source alone. In the TUI press `U`; in the web dashboard use the Upgrade tab.
+### Configuration: parameters, CPU and memory, volume sizes
+
+```sh
+cnpg-admin cluster config show orders -n db                 # parameters, resources, volumes
+cnpg-admin cluster config set orders work_mem=16MB log_min_duration_statement=250ms -n db
+cnpg-admin cluster config set orders shared_buffers=2GB --memory-request 8Gi --memory-limit 8Gi
+cnpg-admin cluster config set orders --unset max_wal_size --dry-run
+cnpg-admin cluster config set orders --storage-size 100Gi --wal-storage-size 20Gi
+cnpg-admin cluster config set orders --cpu-limit none       # remove the CPU limit
+```
+
+One JSON patch changes `spec.postgresql.parameters`, `spec.resources`,
+`spec.storage.size` and `spec.walStorage.size`. The plan shows a diff, each
+line marked with what it takes to apply: **reload** (no restart), **restart**
+(a parameter PostgreSQL reads only at start, so every instance restarts,
+replicas first), **rolling update** (CPU and memory) or **volume resize**.
+Which parameters need a restart comes from the PostgreSQL 13 to 19 GUC tables,
+for the major version the cluster runs. Parameters the operator manages
+(`archive_command`, `port`, `ssl_*`, ...) and names PostgreSQL does not know
+are refused before anything is sent, because an unknown parameter stops
+PostgreSQL from starting (`--allow-unknown` overrides). Volumes only grow, and
+the plan warns when the storage class does not allow expansion. The plan says
+what happens to the primary (`primaryUpdateStrategy`/`primaryUpdateMethod`),
+is dry-run by the API server and CNPG's webhook, asks you to type the cluster
+name, and the patch is refused if the fields changed since they were read.
+
+In the TUI ops screen press `e`: the parameters are listed with restart
+markers, and you type edits on one line (`work_mem=16MB -max_wal_size
+resources.requests.memory=8Gi storage.size=100Gi`; `tab` copies the selected
+parameter). In the web dashboard, the cluster's Config tab edits parameters
+in place (with autocomplete and restart markers), CPU, memory and volume
+sizes, and the plan dialog shows the diff.
+
 ### Audit: what cnpg-admin changed, and statements inside PostgreSQL
 
 ```sh
@@ -305,6 +391,42 @@ with `--allowed-host`). It listens on 127.0.0.1 unless you pass `--addr`.
 
 `--kubeconfig`, `KUBECONFIG` and `~/.kube/config` are read the same way as
 `kubectl`, so exec plugins (EKS, GKE, AKS, OIDC) work unchanged.
+
+#### Team mode (SSO)
+
+For one shared dashboard, run `serve --auth oidc`. People sign in with your
+identity provider (any OIDC provider: Entra ID, Okta, Google, Keycloak, Dex),
+and every Kubernetes call impersonates the signed-in person, with their user
+name and groups. Their own RBAC decides what they can see and change, buttons
+are greyed out per person, the API server's audit log names them, and
+cnpg-admin's audit lines carry `user=`. Single-user mode stays the default.
+
+```sh
+CNPG_ADMIN_OIDC_CLIENT_SECRET=... cnpg-admin serve --auth oidc --in-cluster \
+  --addr :8484 --external-url https://cnpg-admin.example.com \
+  --oidc-issuer https://login.example.com --oidc-client-id cnpg-admin \
+  --oidc-groups-prefix oidc: --oidc-allowed-groups dba,platform
+```
+
+- Register `<external-url>/auth/callback` as the client's redirect URI.
+  Sign-in uses the authorization code flow with PKCE, state and nonce.
+- Map claims the way your API server does (`--oidc-username-claim`, default
+  `email`; `--oidc-groups-claim`, default `groups`; `--oidc-username-prefix`,
+  `--oidc-groups-prefix`), so RoleBindings written for `kubectl` users match.
+  On AKS with Entra ID, use `--oidc-username-claim oid` or `upn` and group
+  object IDs as your bindings do; on EKS, match your access entries or
+  OIDC identity provider config. Identities that map to a `system:` user or
+  group are refused.
+- `--oidc-allowed-groups` admits only members of those groups.
+- cnpg-admin's own credentials (the pod's service account with `--in-cluster`,
+  or a kubeconfig) need only `impersonate` on users and groups:
+  [`deploy/team-mode/rbac.yaml`](deploy/team-mode/rbac.yaml). That right can
+  act as anyone, so guard the service account like a cluster-admin
+  credential. [`deploy/team-mode/deployment.yaml`](deploy/team-mode/deployment.yaml)
+  runs it (build the image with the `Dockerfile`); put HTTPS in front.
+- Sessions live in memory for `--session-ttl` (default 8h): run one replica,
+  and a restart signs everyone out. Group changes apply at the next sign-in.
+  A plan can only be viewed and applied by the person who made it.
 
 Health is rolled up from the Cluster status:
 

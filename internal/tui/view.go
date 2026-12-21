@@ -80,6 +80,9 @@ func (m Model) render() string {
 	if m.help {
 		return m.helpView()
 	}
+	if m.cs.active {
+		return fit(m.createView()+"\n\n"+m.createFooter(), m.width)
+	}
 	if m.rs.active {
 		return fit(m.restoreView()+"\n\n"+m.restoreFooter(), m.width)
 	}
@@ -381,12 +384,18 @@ func (m Model) footerLine() string {
 	}
 	if m.cfg.Operate != nil {
 		keys = strings.Replace(keys, "enter details", "enter details · O operate · B backups", 1)
+		if m.cfg.Operate.Read != nil {
+			keys = strings.Replace(keys, "B backups", "B backups · P poolers · U upgrade", 1)
+		}
 	}
 	if m.cfg.Manage != nil {
 		keys = strings.Replace(keys, "enter details", "enter details · D dbs & roles", 1)
 	}
 	if m.cfg.Restore != nil {
 		keys = strings.Replace(keys, "enter details", "enter details · R restore", 1)
+	}
+	if m.cfg.Create != nil {
+		keys = strings.Replace(keys, "enter details", "enter details · N new", 1)
 	}
 	if m.cfg.Audit != nil {
 		keys = strings.Replace(keys, "r refresh", "A audit · r refresh", 1)
@@ -404,10 +413,13 @@ func (m Model) helpView() string {
 		{"esc", "close details, clear filter"},
 		{"p", "show only clusters that are not Healthy or have backup warnings"},
 		{"s", "sort by health, context, name or age"},
+		{"N", "create a new cluster from a preset (dev, ha, ha-sync), with optional scheduled backups"},
 		{"R", "restore the selected cluster into a new one (point in time optional)"},
 		{"D", "databases and roles of the selected cluster: create, drop"},
 		{"O", "operate the selected cluster: back up now, switch over, scale, logs, credentials"},
 		{"B", "backups of the selected cluster: health, schedules (create, edit, suspend, delete)"},
+		{"P", "PgBouncer poolers of the selected cluster: create, scale, pause, pool mode, delete"},
+		{"U", "upgrade PostgreSQL of the selected cluster: minor, major in place, or by import"},
 		{"A", "admin audit log: every change and password reveal made with cnpg-admin"},
 		{"O then a", "query audit of the selected cluster: pgaudit settings and audited statements"},
 		{"M", "live metrics of the selected cluster: lag, connections, TPS, WAL archiving, slots"},

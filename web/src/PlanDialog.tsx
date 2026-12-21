@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api, errorText, type Plan } from './api'
 import { duration } from './format'
+import { DiffTable } from './Config'
 import { Alert, Modal } from './ui'
 
 // PlanDialog shows a change the API server accepted in a dry run and applies
@@ -13,6 +14,7 @@ export function PlanDialog({ plan, onClose, onApplied }: { plan: Plan; onClose: 
   const [done, setDone] = useState<string>()
   // Destructive plans that are not drops (such as a failover promotion) stay red but say Apply.
   const drop = plan.destructive && plan.title.startsWith('Drop')
+  const create = plan.kind === 'cluster.create'
   const [left, setLeft] = useState(() => Date.parse(plan.expiresAt) - Date.now())
 
   useEffect(() => {
@@ -73,6 +75,12 @@ export function PlanDialog({ plan, onClose, onApplied }: { plan: Plan; onClose: 
               </div>
             ))}
           </dl>
+          {plan.diff && plan.diff.length > 0 && (
+            <>
+              <h3>Changes</h3>
+              <DiffTable diff={plan.diff} />
+            </>
+          )}
           <h3>API calls</h3>
           <ol className="steps">
             {plan.steps.map((s, i) => (
@@ -102,7 +110,7 @@ export function PlanDialog({ plan, onClose, onApplied }: { plan: Plan; onClose: 
           {needsTyping && (
             <label className="field confirm">
               <span className="field-label">
-                Type <code>{plan.confirm}</code> to {drop ? 'drop it' : 'go ahead'}
+                Type <code>{plan.confirm}</code> to {drop ? 'drop it' : create ? 'create it' : 'go ahead'}
               </span>
               <input
                 value={typed}
@@ -126,7 +134,7 @@ export function PlanDialog({ plan, onClose, onApplied }: { plan: Plan; onClose: 
               disabled={!confirmed || expired || busy}
               onClick={apply}
             >
-              {busy ? 'Applying…' : drop ? 'Drop' : 'Apply'}
+              {busy ? 'Applying…' : drop ? 'Drop' : create ? 'Create' : 'Apply'}
             </button>
           </div>
         </>

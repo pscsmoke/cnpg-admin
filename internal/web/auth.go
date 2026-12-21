@@ -10,6 +10,9 @@ import (
 	"strings"
 )
 
+// Single-user mode (the default) is described below. Team mode (team.go)
+// replaces the token with OIDC sign-in and keeps the Host and CSRF checks.
+//
 // The web server runs as the person who started it, with their kubeconfig.
 // Anyone who can call its API can act on their clusters, so every API call
 // must prove it comes from them:
@@ -40,6 +43,10 @@ func NewToken() (string, error) {
 type guard struct {
 	token string
 	hosts map[string]bool // allowed Host header hostnames, lower case
+	// local is the identity of every request in single-user mode.
+	local *Identity
+	// team, when set, replaces the token with OIDC sessions.
+	team *teamAuth
 }
 
 func newGuard(token string, allowedHosts []string) *guard {
@@ -93,8 +100,12 @@ func (g *guard) wrap(next http.Handler) http.Handler {
 			http.Error(w, "unexpected Host header; open the link cnpg-admin printed, or pass --allowed-host", http.StatusMisdirectedRequest)
 			return
 		}
+		if g.team != nil && strings.HasPrefix(r.URL.Path, "/auth/") {
+			g.team.serveAuth(w, r, g)
+			return
+		}
 		// Swap a token in the URL for a cookie, then reload without it.
-		if t := r.URL.Query().Get("token"); t != "" && !strings.HasPrefix(r.URL.Path, "/api/") {
+		if t := r.URL.Query().Get("token"); g.team == nil && t != "" && !strings.HasPrefix(r.URL.Path, "/api/") {
 			if !g.tokenOK(t) {
 				http.Error(w, "this link's token is not valid for this server; open the newest link cnpg-admin printed", http.StatusUnauthorized)
 				return
@@ -108,9 +119,19 @@ func (g *guard) wrap(next http.Handler) http.Handler {
 			return
 		}
 		if strings.HasPrefix(r.URL.Path, "/api/") {
-			if !g.cookieOK(r) {
-				writeJSON(w, http.StatusUnauthorized, apiError{Error: "not signed in: open the link cnpg-admin printed when it started", Code: "unauthenticated"})
-				return
+			if g.team != nil {
+				id := g.team.identity(r)
+				if id == nil {
+					writeJSON(w, http.StatusUnauthorized, apiError{Error: "not signed in", Code: "login"})
+					return
+				}
+				r = withIdentity(r, id)
+			} else {
+				if !g.cookieOK(r) {
+					writeJSON(w, http.StatusUnauthorized, apiError{Error: "not signed in: open the link cnpg-admin printed when it started", Code: "unauthenticated"})
+					return
+				}
+				r = withIdentity(r, g.local)
 			}
 			if r.Method != http.MethodGet && r.Method != http.MethodHead {
 				if r.Header.Get(csrfHeader) == "" || !g.originOK(r) {

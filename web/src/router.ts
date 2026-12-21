@@ -4,11 +4,13 @@ import { useEffect, useState } from 'react'
 // reload keeps the view:
 //   #/                                    fleet
 //   #/cluster/CTX/NS/NAME[/TAB]           cluster detail
+//   #/new[/CTX]                           new cluster wizard
 //   #/audit                               admin audit log
 
 export type Route =
   | { page: 'fleet' }
   | { page: 'cluster'; context: string; namespace: string; name: string; tab: string }
+  | { page: 'create'; context?: string }
   | { page: 'audit' }
 
 export function parse(hash: string): Route {
@@ -16,6 +18,7 @@ export function parse(hash: string): Route {
   if (parts[0] === 'cluster' && parts.length >= 4) {
     return { page: 'cluster', context: parts[1], namespace: parts[2], name: parts[3], tab: parts[4] ?? 'overview' }
   }
+  if (parts[0] === 'new') return { page: 'create', context: parts[1] }
   if (parts[0] === 'audit') return { page: 'audit' }
   return { page: 'fleet' }
 }
@@ -25,6 +28,7 @@ export function href(r: Route): string {
     const seg = [r.context, r.namespace, r.name].map(encodeURIComponent).join('/')
     return `#/cluster/${seg}${r.tab && r.tab !== 'overview' ? '/' + r.tab : ''}`
   }
+  if (r.page === 'create') return r.context ? `#/new/${encodeURIComponent(r.context)}` : '#/new'
   if (r.page === 'audit') return '#/audit'
   return '#/'
 }

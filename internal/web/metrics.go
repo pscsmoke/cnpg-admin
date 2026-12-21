@@ -13,29 +13,32 @@ import (
 	"github.com/pscsmoke/cnpg-admin/internal/core/metrics"
 )
 
-// collectors keeps one metrics collector, and so one history, per context.
+// collectors keeps one metrics collector, and so one history, per context
+// and person: a collector reads with the clients it was made with and
+// reuses recent readings, so in team mode it must never serve someone else.
 type collectors struct {
 	mu  sync.Mutex
 	set map[string]*metrics.Collector
 }
 
-func (s *Server) collector(ctx context.Context, c *kube.Clients) (*metrics.Collector, error) {
+func (s *Server) collector(r *http.Request, c *kube.Clients) (*metrics.Collector, error) {
+	key := c.Context + "\x00" + owner(r)
 	s.metrics.mu.Lock()
 	defer s.metrics.mu.Unlock()
 	if s.metrics.set == nil {
 		s.metrics.set = map[string]*metrics.Collector{}
 	}
-	col, ok := s.metrics.set[c.Context]
+	col, ok := s.metrics.set[key]
 	if !ok {
 		var src metrics.Source = metrics.ProxySource{Kubernetes: c.Kubernetes}
 		if s.cfg.MetricsSource != nil {
 			var err error
-			if src, err = s.cfg.MetricsSource(ctx, c); err != nil {
+			if src, err = s.cfg.MetricsSource(r.Context(), c); err != nil {
 				return nil, err
 			}
 		}
 		col = &metrics.Collector{Source: src, Client: c.Client, Store: &metrics.Store{}}
-		s.metrics.set[c.Context] = col
+		s.metrics.set[key] = col
 	}
 	return col, nil
 }
@@ -97,7 +100,7 @@ func (s *Server) clusterMetrics(w http.ResponseWriter, r *http.Request) {
 	}
 	defer cancel()
 	ns, name := r.PathValue("ns"), r.PathValue("name")
-	col, err := s.collector(ctx, c)
+	col, err := s.collector(r, c)
 	if err != nil {
 		writeErr(w, err, http.StatusBadGateway)
 		return
@@ -165,7 +168,7 @@ func (s *Server) fleetMetrics(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := readCtx(r)
 	defer cancel()
-	col, err := s.collector(ctx, c)
+	col, err := s.collector(r, c)
 	if err != nil {
 		writeErr(w, err, http.StatusBadGateway)
 		return

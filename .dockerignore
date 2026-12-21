@@ -1,0 +1,4 @@
+/bin/
+/.cache/
+/web/node_modules/
+.git
