@@ -228,3 +228,99 @@ the cluster name; --yes skips the question.`,
 		return cluster.PlanDemote(ctx, c.Client, cluster.DemoteRequest{Namespace: ns, Cluster: name, To: to})
 	})
 }
+
+func newDestroyCommand(g *globalOptions) *cobra.Command {
+	var (
+		namespace string
+		keepPVC   bool
+		fl        changeFlags
+	)
+	cmd := &cobra.Command{
+		Use:   "destroy CLUSTER INSTANCE",
+		Short: "Destroy one instance: its pod, jobs and volumes (or keep the volumes)",
+		Long: `Destroy one instance of a cluster, as "kubectl cnpg destroy" does: delete its
+pod and its jobs, then delete its PersistentVolumeClaims. With --keep-pvc the
+volumes are detached instead (the Cluster owner reference is removed and they
+are marked cnpg.io/pvcStatus=detached), so the data stays but the operator no
+longer uses them.
+
+spec.instances does not change, so the operator then creates a new instance
+with a new name in its place. Use it to replace a broken replica or one whose
+volume is lost; scale down instead if you want one instance fewer. Destroying
+the primary makes the operator fail over.
+
+INSTANCE is a pod name (pg-main-2) or just its number (2). The API server
+checks the change first (dry run), and you are asked to type the instance
+name; --yes skips the question.`,
+		Example: `  cnpg-admin cluster destroy pg-main pg-main-3 -n db
+  cnpg-admin cluster destroy pg-main 3 --keep-pvc -n db`,
+		Args: cobra.ExactArgs(2),
+	}
+	cmd.Flags().BoolVarP(&keepPVC, "keep-pvc", "k", false, "keep the instance's volumes, detached from the cluster")
+	return clusterChange(g, cmd, &namespace, &fl, "deleting", func(ctx context.Context, c *kube.Clients, ns, name string, rest []string) (*change.Plan, error) {
+		return cluster.PlanDestroy(ctx, c.Client, cluster.DestroyRequest{Namespace: ns, Cluster: name, Instance: rest[0], KeepPVC: keepPVC})
+	})
+}
+
+func newMaintenanceCommand(g *globalOptions) *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "maintenance",
+		Short: "Start or end a node maintenance window (for draining nodes)",
+		Long: `Open or close a cluster's node maintenance window
+(spec.nodeMaintenanceWindow), as "kubectl cnpg maintenance set|unset" does.
+
+While the window is open the operator lets the nodes under the cluster be
+drained. With reusePVC on (CNPG's default) it removes the PodDisruptionBudgets
+and an instance on a drained node waits for the node, and its volume, to come
+back: the way to go with node-local storage. With reusePVC off an evicted
+instance is rebuilt on another node with a new volume, cloned from the
+primary.
+
+CNPG now recommends spec.enablePDB for drains on network storage, and keeps
+the maintenance window for clusters on node-local storage.`,
+	}
+	cmd.AddCommand(newMaintenanceSetCommand(g, true), newMaintenanceSetCommand(g, false))
+	return cmd
+}
+
+func newMaintenanceSetCommand(g *globalOptions, on bool) *cobra.Command {
+	var (
+		namespace string
+		reusePVC  bool
+		fl        changeFlags
+	)
+	cmd := &cobra.Command{
+		Use:   "set CLUSTER",
+		Short: "Start a node maintenance window",
+		Long: `Start a node maintenance window: set spec.nodeMaintenanceWindow.inProgress
+to true. --reuse-pvc sets reusePVC (default: keep the current value, which is
+on unless changed). Run it again with another --reuse-pvc to change reusePVC
+during the window.
+
+The API server checks the change first (dry run), and you are asked to type
+the cluster name; --yes skips the question.`,
+		Example: `  cnpg-admin cluster maintenance set pg-main -n db
+  cnpg-admin cluster maintenance set pg-main --reuse-pvc=false -n db
+  cnpg-admin cluster maintenance unset pg-main -n db`,
+		Args: cobra.ExactArgs(1),
+	}
+	if on {
+		cmd.Flags().BoolVar(&reusePVC, "reuse-pvc", false, "wait for a drained node and reuse the instance's volume; =false rebuilds it elsewhere on a new volume (default: keep the current value, on unless changed)")
+	} else {
+		cmd.Use = "unset CLUSTER"
+		cmd.Aliases = []string{"end"}
+		cmd.Short = "End the node maintenance window"
+		cmd.Long = `End the node maintenance window: set spec.nodeMaintenanceWindow.inProgress
+to false. reusePVC is left as it is. The operator brings back the
+PodDisruptionBudgets and its usual self-healing. The API server checks the
+change first (dry run).`
+		cmd.Example = `  cnpg-admin cluster maintenance unset pg-main -n db`
+	}
+	return clusterChange(g, cmd, &namespace, &fl, "changing", func(ctx context.Context, c *kube.Clients, ns, name string, _ []string) (*change.Plan, error) {
+		req := cluster.MaintenanceRequest{Namespace: ns, Cluster: name, InProgress: on}
+		if on && cmd.Flags().Changed("reuse-pvc") {
+			req.ReusePVC = &reusePVC
+		}
+		return cluster.PlanMaintenance(ctx, c.Client, req)
+	})
+}

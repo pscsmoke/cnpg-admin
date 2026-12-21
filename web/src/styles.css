@@ -51,6 +51,8 @@ code { background: var(--surface-2); padding: 1px 4px; border-radius: 4px; }
 .toolbar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
 .row-actions { white-space: nowrap; }
 .row-actions .btn + .btn { margin-left: 6px; }
+.row-actions.wrap { white-space: normal; }
+.row-actions.wrap > .btn { margin: 3px 0 3px 6px; }
 .crumbs { font-size: 12.5px; margin-bottom: 8px; display: flex; gap: 6px; color: var(--muted); }
 
 .btn {

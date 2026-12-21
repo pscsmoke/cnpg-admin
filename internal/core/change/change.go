@@ -36,6 +36,10 @@ type Step struct {
 	Patch  client.Patch
 	// Why says, in words, what the call is for.
 	Why string
+	// Propagation, for Verb Delete, says what happens to the objects the
+	// deleted one owns. Empty leaves it to the API server's default for the
+	// kind (Jobs orphan their pods by default, for instance).
+	Propagation metav1.DeletionPropagation
 }
 
 // MarshalJSON shows a step as its verb, kind, name and reason.
@@ -141,6 +145,9 @@ func (p *Plan) Apply(ctx context.Context, c client.Client, dryRun bool) error {
 				// Delete only the object that was planned, not one recreated
 				// under the same name since.
 				o = append(o, client.Preconditions{UID: &uid})
+			}
+			if s.Propagation != "" {
+				o = append(o, client.PropagationPolicy(s.Propagation))
 			}
 			if dryRun {
 				o = append(o, client.DryRunAll)
