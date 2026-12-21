@@ -101,6 +101,10 @@ async function main() {
     await closeDialogs()
   }
 
+  // New cluster wizard.
+  await go('#/new/prod-eu', 2500)
+  await shot('create-cluster', { full: true })
+
   // Apply one change from the web so the audit log has a web record.
   await go(orders(), 2000)
   await click('Back up now')
@@ -108,10 +112,6 @@ async function main() {
   await page.getByRole('dialog').last().getByRole('button', { name: 'Apply' }).click()
   await page.waitForTimeout(1500)
   await closeDialogs()
-
-  // New cluster wizard.
-  await go('#/new/prod-eu', 2500)
-  await shot('create-cluster', { full: true })
 
   // Admin audit log.
   await go('#/audit', 3000)
