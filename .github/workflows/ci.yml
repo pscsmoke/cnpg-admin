@@ -50,6 +50,24 @@ jobs:
       - run: npm test
       - run: npm run build
 
+  # The generated alert rules (testdata/rules.yaml, kept fresh by a Go
+  # test) must load in Prometheus and fire as the unit tests expect.
+  alert-rules:
+    runs-on: ubuntu-latest
+    env:
+      PROMETHEUS_VERSION: 3.17.0
+    steps:
+      - uses: actions/checkout@v4
+      - name: promtool
+        run: |
+          set -euo pipefail
+          curl -sSLf -o /tmp/prom.tgz "https://github.com/prometheus/prometheus/releases/download/v${PROMETHEUS_VERSION}/prometheus-${PROMETHEUS_VERSION}.linux-amd64.tar.gz"
+          tar -xzf /tmp/prom.tgz -C /tmp --strip-components=1 "prometheus-${PROMETHEUS_VERSION}.linux-amd64/promtool"
+      - working-directory: internal/core/alerts/testdata
+        run: |
+          /tmp/promtool check rules rules.yaml
+          /tmp/promtool test rules rules_test.yaml
+
   integration:
     runs-on: ubuntu-latest
     strategy:

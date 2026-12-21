@@ -56,15 +56,16 @@ func v1(mux http.Handler) http.Handler {
 // JSON the dashboard itself sends and receives.
 var (
 	responseTypes = map[string]any{
-		"GET /api/fleet":         fleetResponse{},
-		"GET " + clusterPath:     cluster.Detail{},
-		clusterGet("config"):     cluster.Config{},
-		clusterGet("tuning"):     cluster.Advice{},
-		clusterGet("forecast"):   forecast.Result{},
-		clusterGet("slots"):      cluster.Slots{},
-		clusterGet("extensions"): cluster.Extensions{},
-		clusterGet("services"):   cluster.ServiceSet{},
-		clusterGet("scheduling"): cluster.Scheduling{},
+		"GET /api/fleet":                 fleetResponse{},
+		"GET /api/contexts/{ctx}/alerts": alertsView{},
+		"GET " + clusterPath:             cluster.Detail{},
+		clusterGet("config"):             cluster.Config{},
+		clusterGet("tuning"):             cluster.Advice{},
+		clusterGet("forecast"):           forecast.Result{},
+		clusterGet("slots"):              cluster.Slots{},
+		clusterGet("extensions"):         cluster.Extensions{},
+		clusterGet("services"):           cluster.ServiceSet{},
+		clusterGet("scheduling"):         cluster.Scheduling{},
 		clusterGet("db-maintenance"): struct {
 			Runs  []maintenance.Run `json:"runs"`
 			Tasks []string          `json:"tasks"`

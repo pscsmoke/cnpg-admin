@@ -3,6 +3,7 @@ import { ArrowDown, ArrowUp, ArrowUpDown, Columns3, Plus, PlusCircle, RefreshCw,
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, XAxis, YAxis } from 'recharts'
 import { api, formatMetric, type ClusterSummary, type Fleet as FleetData, type FleetMetric, type FleetMetrics, type Health } from './api'
 import { Sparkline } from './Charts'
+import { AlertsCell, alertRank, useFleetAlerts } from './Alerts'
 import { LevelBadge } from './Metrics'
 import { ago, shortImage, when } from './format'
 import { useLoad } from './hooks'
@@ -32,7 +33,7 @@ const HEALTHY_PHASE = 'Cluster in healthy state'
 const HEALTHS: Health[] = ['Healthy', 'Working', 'Degraded', 'Unknown']
 const ATTENTION: Health[] = ['Degraded', 'Unknown']
 
-type SortKey = 'context' | 'name' | 'health' | 'instances' | 'lastBackup' | 'backups' | 'check' | 'failover' | 'metrics' | 'created'
+type SortKey = 'context' | 'name' | 'health' | 'instances' | 'lastBackup' | 'backups' | 'check' | 'failover' | 'metrics' | 'alerts' | 'created'
 
 const healthRank: Record<string, number> = { Degraded: 0, Unknown: 1, Working: 2, Healthy: 3 }
 const backupRank: Record<string, number> = { critical: 0, warning: 1, ok: 2 }
@@ -53,6 +54,7 @@ const OPTIONAL = {
   check: 'Version check',
   failover: 'Failover',
   metrics: 'Live metrics',
+  alerts: 'Alerts',
   created: 'Age',
 } as const
 type Col = keyof typeof OPTIONAL
@@ -343,6 +345,9 @@ export function Fleet({ contexts }: { contexts: string[] }) {
   const multi = (fleet.data?.results.length ?? 0) > 1
   const metrics = useFleetMetrics(all, live, auto ? REFRESH_MS : 0)
   const metricOf = (c: ClusterSummary) => metrics.data?.[keyOf(c)]
+  const alertContexts = useMemo(() => [...new Set(all.map((c) => c.context))], [all])
+  const fleetAlerts = useFleetAlerts(alertContexts, !hidden.includes('alerts'), auto ? REFRESH_MS : 0)
+  const alertsOf = (c: ClusterSummary) => fleetAlerts.data?.byCluster[keyOf(c)]
   const shown = (c: Col) => !hidden.includes(c) && (c !== 'context' || multi) && (c !== 'metrics' || live)
 
   const setCols = (next: Col[]) => {
@@ -370,6 +375,8 @@ export function Fleet({ contexts }: { contexts: string[] }) {
           return supportRank[c.replication?.level ?? ''] ?? 4
         case 'metrics':
           return metricRank[metricOf(c)?.level ?? ''] ?? 3
+        case 'alerts':
+          return alertRank(alertsOf(c))
         case 'instances':
           return c.readyInstances - c.instances
         case 'lastBackup':
@@ -386,7 +393,7 @@ export function Fleet({ contexts }: { contexts: string[] }) {
       const d = x < y ? -1 : x > y ? 1 : keyOf(a).localeCompare(keyOf(b))
       return sort.desc ? -d : d
     })
-  }, [all, query, healths, issues, sort, metrics.data])
+  }, [all, query, healths, issues, sort, metrics.data, fleetAlerts.data])
 
   const same = (a: Health[], b: Health[]) => a.length === b.length && a.every((x) => b.includes(x))
   const pick = (hs: Health[]) => {
@@ -651,6 +658,7 @@ export function Fleet({ contexts }: { contexts: string[] }) {
                   {shown('check') && th('check', 'Check')}
                   {shown('failover') && th('failover', 'Failover')}
                   {shown('metrics') && th('metrics', 'Live metrics')}
+                  {shown('alerts') && th('alerts', 'Alerts')}
                   {shown('created') && th('created', 'Age')}
                 </TableRow>
               </TableHeader>
@@ -706,6 +714,15 @@ export function Fleet({ contexts }: { contexts: string[] }) {
                       {shown('metrics') && (
                         <TableCell>
                           <MetricsCell m={metricOf(c)} />
+                        </TableCell>
+                      )}
+                      {shown('alerts') && (
+                        <TableCell>
+                          <AlertsCell
+                            list={alertsOf(c)}
+                            noBackend={fleetAlerts.data?.noBackend.includes(c.context)}
+                            error={fleetAlerts.data?.errors[c.context]}
+                          />
                         </TableCell>
                       )}
                       {shown('created') && <TableCell className="text-muted-foreground">{ago(c.created)}</TableCell>}

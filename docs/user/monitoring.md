@@ -125,6 +125,110 @@ from the kubelet's `kubelet_volume_stats_*` metrics.
 
 Web: the **Capacity forecast** card on the Metrics tab.
 
+## Alerts
+
+cnpg-admin writes Prometheus alert rules for your clusters and shows the
+alerts that fire next to each cluster.
+
+| Alert | Severity | Fires when |
+|-------|----------|------------|
+| `CNPGInstanceDown` | critical | the exporter reports PostgreSQL down for 2 minutes |
+| `CNPGNoStandbyStreaming` | critical | a cluster with standbys has none streaming for 5 minutes |
+| `CNPGReplicationLagHigh` | warning | replay lag over 5 minutes, for 5 minutes |
+| `CNPGWALArchivingStuck` | critical | more than 10 WAL segments wait to be archived, for 10 minutes |
+| `CNPGWALArchivingFailing` | warning | the last archive attempt failed and none succeeded since |
+| `CNPGBackupTooOld` | warning | the last backup is over 26 hours old |
+| `CNPGVolumeAlmostFull` / `CNPGVolumeFull` | warning / critical | a data, WAL or tablespace volume is over 85% / 95% full |
+| `CNPGConnectionsNearMax` | warning | over 90% of `max_connections` in use |
+| `CNPGLongTransaction` | warning | a transaction has run for over an hour |
+| `CNPGInactiveSlotHoldsWAL` | warning | an inactive replication slot holds over 1 GiB of WAL |
+| `CNPGXIDWraparoundRisk` | warning | transaction ID age over 1 billion |
+
+Each rule matches only the clusters it was written for (namespace and
+instance pod names), and every alert has the labels `namespace`,
+`cnpg_cluster`, `severity` and `source=cnpg-admin`, plus a
+`cnpg_admin_check` annotation with the command that looks into it.
+
+```sh
+# Print PrometheusRule objects (one per namespace) for the Prometheus Operator
+cnpg-admin alerts rules -n db
+
+# Create or update them; the objects get the labels your Prometheus selects rules by
+cnpg-admin alerts rules -A --apply --alert-label team=dba
+
+# A plain rules file, for Prometheus without the operator or Amazon Managed Prometheus
+cnpg-admin alerts rules -A --format rules > cnpg-rules.yaml
+aws amp create-rule-groups-namespace --workspace-id ws-... --name cnpg \
+  --data fileb://cnpg-rules.yaml
+
+# Only some alerts
+cnpg-admin alerts rules -n db --only CNPGVolumeFull,CNPGInstanceDown
+```
+
+The rules expect the `namespace` and `pod` labels that a PodMonitor or
+`cnpg-admin monitoring setup` adds. Write them again after creating clusters
+or changing instance counts: they name the clusters. Azure Monitor managed
+Prometheus takes rule groups as Azure resources: convert the rules file with
+Azure's `az-prom-rules-converter`.
+
+The backup age rule uses `cnpg_collector_last_available_backup_timestamp`.
+With the Barman Cloud plugin, check that metric is filled; `cnpg-admin backup
+health` reads the cluster status and works either way.
+
+### Firing alerts
+
+```sh
+cnpg-admin alerts list -A --metrics-url http://prometheus.monitoring:9090
+cnpg-admin alerts list -n db --fail-on critical    # exit 3 if a critical alert fires
+```
+
+`alerts list` reads the `ALERTS` series of cnpg-admin's rules and of
+CloudNativePG's own sample rules (`CNPG…`) from the metrics backend, with
+how long each has fired and the command to look into it. It needs a backend
+whose rule evaluator writes `ALERTS` (Prometheus, or Amazon Managed
+Prometheus with its ruler); the live exporters do not evaluate rules.
+
+In the web dashboard the fleet table has an **Alerts** column (firing count,
+critical in red, the alerts in its tooltip) and each cluster's Overview tab
+has an **Alerts** card. In team mode a person sees the alerts of namespaces
+where they may read metrics (`get pods/proxy`).
+
+### Notifications
+
+Alertmanager sends the notifications. Route on the labels the rules set,
+for example with an `AlertmanagerConfig` next to the clusters:
+
+```yaml
+apiVersion: monitoring.coreos.com/v1alpha1
+kind: AlertmanagerConfig
+metadata:
+  name: cnpg
+  namespace: db
+spec:
+  route:
+    matchers:
+      - name: source
+        value: cnpg-admin
+    groupBy: [namespace, cnpg_cluster, alertname]
+    receiver: dba-slack
+    routes:
+      - matchers: [{ name: severity, value: critical }]
+        receiver: dba-pager
+  receivers:
+    - name: dba-slack
+      slackConfigs:
+        - apiURL: { name: slack-webhook, key: url }
+          channel: "#databases"
+          title: '{{ .CommonAnnotations.summary }}'
+          text: '{{ range .Alerts }}{{ .Annotations.description }} Look into it: {{ .Annotations.cnpg_admin_check }}{{ "\n" }}{{ end }}'
+    - name: dba-pager
+      pagerdutyConfigs:
+        - routingKey: { name: pagerduty, key: routing-key }
+```
+
+`--alert-label team=dba` on `alerts rules` adds your own routing label to
+every alert.
+
 ## Logs
 
 ```sh

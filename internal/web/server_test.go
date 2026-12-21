@@ -41,6 +41,8 @@ type harness struct {
 	now   time.Time
 	// metricsErr, when set, is returned for every metrics read.
 	metricsErr error
+	// alerts are the ALERTS series the test backend returns.
+	alerts []metrics.AlertSeries
 }
 
 func newHarness(t *testing.T, objs ...client.Object) *harness {

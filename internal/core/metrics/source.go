@@ -215,3 +215,16 @@ func describe(s Source) SourceInfo {
 
 // Describe implements Describer.
 func (ProxySource) Describe() SourceInfo { return SourceInfo{Kind: "exporter"} }
+
+// AlertSource is a query backend that can also list alerts: the ALERTS
+// series a Prometheus-compatible rule evaluator writes.
+type AlertSource interface {
+	Alerts(ctx context.Context, query string) ([]AlertSeries, error)
+}
+
+// AlertSeries is one ALERTS series: its labels (alertname, alertstate and
+// the rule's labels) and, when known, when it became active.
+type AlertSeries struct {
+	Labels   map[string]string
+	ActiveAt time.Time
+}

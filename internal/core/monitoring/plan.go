@@ -33,7 +33,19 @@ func PlanApply(ctx context.Context, c client.Reader, s *Setup) (*change.Plan, er
 	if s.QueryURL != "" {
 		p.Add("Query URL", s.QueryURL)
 	}
-	for _, o := range s.Objects {
+	if err := AddObjectSteps(ctx, c, p, s.Objects); err != nil {
+		return nil, err
+	}
+	p.Warnings = append(p.Warnings, s.Notes...)
+	return p, nil
+}
+
+// AddObjectSteps adds a step per object to a plan: create it, or update
+// the version an earlier cnpg-admin run wrote. An object of the same name
+// that cnpg-admin did not write stops the plan. An existing Namespace is
+// kept.
+func AddObjectSteps(ctx context.Context, c client.Reader, p *change.Plan, objs []*unstructured.Unstructured) error {
+	for _, o := range objs {
 		cur := &unstructured.Unstructured{}
 		cur.SetGroupVersionKind(o.GroupVersionKind())
 		err := c.Get(ctx, client.ObjectKeyFromObject(o), cur)
@@ -45,11 +57,11 @@ func PlanApply(ctx context.Context, c client.Reader, s *Setup) (*change.Plan, er
 				p.Warnings = append(p.Warnings, fmt.Sprintf("Namespace %s is new, so the API server checks the objects in it only when they are created: a dry run cannot create the namespace first.", o.GetName()))
 			}
 		case err != nil:
-			return nil, fmt.Errorf("reading %s %s: %w", kind, ref(o), err)
+			return fmt.Errorf("reading %s %s: %w", kind, ref(o), err)
 		case kind == "Namespace":
 			// Kept as it is.
 		case cur.GetLabels()[ManagedByLabel] != ManagedBy:
-			return nil, fmt.Errorf("%s %s already exists and was not written by cnpg-admin; remove it or pick another target", kind, ref(o))
+			return fmt.Errorf("%s %s already exists and was not written by cnpg-admin; remove it or pick another name", kind, ref(o))
 		default:
 			next := o.DeepCopy()
 			next.SetResourceVersion(cur.GetResourceVersion())
@@ -57,8 +69,7 @@ func PlanApply(ctx context.Context, c client.Reader, s *Setup) (*change.Plan, er
 		}
 		p.Manifests = append(p.Manifests, o.Object)
 	}
-	p.Warnings = append(p.Warnings, s.Notes...)
-	return p, nil
+	return nil
 }
 
 func ref(o client.Object) string {
@@ -72,6 +83,8 @@ func createWhy(kind string) string {
 	switch kind {
 	case "PodMonitor":
 		return "scrape the cluster's instances"
+	case "PrometheusRule":
+		return "alert rules for the clusters in this namespace"
 	case "Namespace":
 		return "home for the Collector"
 	case "ServiceAccount":

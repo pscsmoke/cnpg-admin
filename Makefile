@@ -22,7 +22,7 @@ $(CNPG_MANIFEST):
 	curl -sSLf -o $@ https://github.com/cloudnative-pg/cloudnative-pg/releases/download/v$(CNPG_VERSION)/cnpg-$(CNPG_VERSION).yaml
 
 # The Prometheus Operator's PodMonitor and Prometheus CRDs, for monitoring setup.
-$(PROMOP_CRDS)/podmonitors.yaml $(PROMOP_CRDS)/prometheuses.yaml:
+$(PROMOP_CRDS)/podmonitors.yaml $(PROMOP_CRDS)/prometheuses.yaml $(PROMOP_CRDS)/prometheusrules.yaml:
 	mkdir -p $(PROMOP_CRDS)
 	curl -sSLf -o $@ https://raw.githubusercontent.com/prometheus-operator/prometheus-operator/v$(PROMOP_VERSION)/example/prometheus-operator-crd/monitoring.coreos.com_$(notdir $@)
 
@@ -37,7 +37,7 @@ $(BARMAN_CRD):
 	curl -sSLf -o $@ https://raw.githubusercontent.com/cloudnative-pg/plugin-barman-cloud/v$(BARMAN_VERSION)/config/crd/bases/barmancloud.cnpg.io_objectstores.yaml
 
 # Runs the CLI against a real API server (envtest) with the CNPG CRDs installed.
-test-integration: envtest $(CNPG_MANIFEST) $(PROMOP_CRDS)/podmonitors.yaml $(PROMOP_CRDS)/prometheuses.yaml $(BARMAN_CRD)
+test-integration: envtest $(CNPG_MANIFEST) $(PROMOP_CRDS)/podmonitors.yaml $(PROMOP_CRDS)/prometheuses.yaml $(PROMOP_CRDS)/prometheusrules.yaml $(BARMAN_CRD)
 	KUBEBUILDER_ASSETS="$$(cat $(CACHE)/envtest-path)" CNPG_CRDS=$(CNPG_MANIFEST) PROMOP_CRDS=$(PROMOP_CRDS) BARMAN_CRD=$(BARMAN_CRD) \
 		go test -tags integration -count=1 ./test/integration/...
 

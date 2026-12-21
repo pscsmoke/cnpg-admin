@@ -1,6 +1,71 @@
 {
   "components": {
     "schemas": {
+      "AlertsAlert": {
+        "properties": {
+          "check": {
+            "type": "string"
+          },
+          "cluster": {
+            "type": "string"
+          },
+          "labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "name": {
+            "type": "string"
+          },
+          "namespace": {
+            "type": "string"
+          },
+          "pod": {
+            "type": "string"
+          },
+          "severity": {
+            "type": "string"
+          },
+          "since": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "namespace",
+          "state"
+        ],
+        "type": "object"
+      },
+      "AlertsView": {
+        "properties": {
+          "alerts": {
+            "items": {
+              "$ref": "#/components/schemas/AlertsAlert"
+            },
+            "type": "array"
+          },
+          "context": {
+            "type": "string"
+          },
+          "hidden": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "alerts",
+          "context"
+        ],
+        "type": "object"
+      },
       "ApplyRequest": {
         "properties": {
           "confirm": {
@@ -8256,6 +8321,47 @@
         },
         "tags": [
           "cluster version"
+        ]
+      }
+    },
+    "/api/v1/contexts/{ctx}/alerts": {
+      "get": {
+        "operationId": "getContextsAlerts",
+        "parameters": [
+          {
+            "description": "kubeconfig context",
+            "in": "path",
+            "name": "ctx",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertsView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "error"
+          }
+        },
+        "tags": [
+          "context alerts"
         ]
       }
     },

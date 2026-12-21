@@ -203,3 +203,35 @@ func TestDetect(t *testing.T) {
 		t.Error("bad label accepted")
 	}
 }
+
+func TestAlerts(t *testing.T) {
+	var queries []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query().Get("query")
+		queries = append(queries, q)
+		l := map[string]string{"__name__": "ALERTS", "alertname": "CNPGInstanceDown", "namespace": "db", "pod": "pg-2", "severity": "critical"}
+		v := "1"
+		if strings.HasPrefix(q, "ALERTS_FOR_STATE") {
+			l["__name__"], v = "ALERTS_FOR_STATE", "1766300000"
+		} else {
+			l["alertstate"] = "firing"
+		}
+		json.NewEncoder(w).Encode(map[string]any{"status": "success", "data": map[string]any{"resultType": "vector",
+			"result": []any{map[string]any{"metric": l, "value": []any{1766300100.0, v}}}}})
+	}))
+	t.Cleanup(srv.Close)
+	s, err := New(context.Background(), Config{URL: srv.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	as, err := s.Alerts(context.Background(), `ALERTS{source="cnpg-admin"} or ALERTS{alertname=~"CNPG.*"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(as) != 1 || as[0].Labels["alertstate"] != "firing" || as[0].Labels["__name__"] != "" || as[0].ActiveAt.Unix() != 1766300000 {
+		t.Fatalf("alerts = %+v", as)
+	}
+	if len(queries) != 2 || queries[1] != `ALERTS_FOR_STATE{source="cnpg-admin"} or ALERTS_FOR_STATE{alertname=~"CNPG.*"}` {
+		t.Fatalf("queries = %q", queries)
+	}
+}

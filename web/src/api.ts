@@ -1169,3 +1169,22 @@ export interface ExtensionsInfo {
   databases?: { object: string; database: string; extensions?: string[] }[]
   warnings?: string[]
 }
+
+export interface FiringAlert {
+  name: string
+  state: string
+  severity?: string
+  namespace: string
+  cluster?: string
+  pod?: string
+  since?: string
+  summary?: string
+  check?: string
+  labels?: Record<string, string>
+}
+
+export interface AlertsResponse {
+  context: string
+  alerts: FiringAlert[]
+  hidden?: number
+}

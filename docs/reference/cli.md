@@ -6,6 +6,9 @@ Every `cnpg-admin` command, with its flags, as `cnpg-admin <command> --help` pri
 
 ## Commands
 
+- [`cnpg-admin alerts`](#cnpg-admin-alerts) Write Prometheus alert rules for the clusters, and list the alerts that fire
+  - [`cnpg-admin alerts list`](#cnpg-admin-alerts-list) List the CloudNativePG alerts that fire or are pending
+  - [`cnpg-admin alerts rules`](#cnpg-admin-alerts-rules) Print or apply the alert rules for clusters
 - [`cnpg-admin audit`](#cnpg-admin-audit) Show what cnpg-admin changed: the admin audit log
   - [`cnpg-admin audit events`](#cnpg-admin-audit-events) List the audit Events cnpg-admin wrote in Kubernetes, by any admin
   - [`cnpg-admin audit log`](#cnpg-admin-audit-log) List audit records, newest first
@@ -200,6 +203,113 @@ Flags:
       --metrics-url string          Prometheus-compatible query URL for metrics, for every context (overrides the settings file); Azure Monitor and Amazon Managed Prometheus URLs are recognised
   -o, --output string               output format: table, json or yaml (default "table")
 ```
+
+<a id="cnpg-admin-alerts"></a>
+
+## cnpg-admin alerts
+
+Alert rules for CloudNativePG: instance down, no standby streaming, replication
+lag, WAL archiving stuck or failing, backup too old, volume almost full,
+connections near max_connections, long transactions, inactive slots holding
+WAL, and transaction ID wraparound. Each rule is scoped to the clusters it
+was written for, and every alert carries namespace and cnpg_cluster labels
+for Alertmanager routing.
+
+"alerts rules" prints or applies them (PrometheusRule objects, or a plain
+rules file); "alerts list" reads the firing ones back from the metrics
+backend.
+
+Aliases: `alert`
+
+Also takes the [global flags](#cnpg-admin).
+
+Subcommands:
+
+- [`cnpg-admin alerts list`](#cnpg-admin-alerts-list) List the CloudNativePG alerts that fire or are pending
+- [`cnpg-admin alerts rules`](#cnpg-admin-alerts-rules) Print or apply the alert rules for clusters
+
+<a id="cnpg-admin-alerts-list"></a>
+
+## cnpg-admin alerts list
+
+Read the alerts that fire or are pending from the metrics backend (--metrics-url
+or the settings file): the ALERTS series of the rules cnpg-admin writes
+(source=cnpg-admin) and of CloudNativePG's own sample rules (CNPG*). The live
+exporters do not evaluate rules, so this needs a backend whose rule evaluator
+writes ALERTS (Prometheus, or Amazon Managed Prometheus with its ruler).
+
+--fail-on warning or critical exits 3 when a firing alert is at or above that
+severity, for scripts and CI.
+
+```
+cnpg-admin alerts list [flags]
+```
+
+Aliases: `ls`, `firing`
+
+Examples:
+
+```sh
+  cnpg-admin alerts list -A --metrics-url http://prometheus.monitoring:9090
+  cnpg-admin alerts list -n db --fail-on critical
+```
+
+Flags:
+
+```
+  -A, --all-namespaces[=true|false]   every namespace
+      --fail-on string                exit 3 when a firing alert is at least this severe: warning or critical
+  -n, --namespace string              namespace (default: the context's)
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
+<a id="cnpg-admin-alerts-rules"></a>
+
+## cnpg-admin alerts rules
+
+Write alert rules for the clusters named, every cluster in the namespace, or
+every cluster (-A).
+
+--format prometheusrule (default) prints a PrometheusRule per namespace for
+the Prometheus Operator; --apply creates or updates them in the cluster.
+--format rules prints a plain Prometheus rules file, for a Prometheus without
+the operator or Amazon Managed Prometheus (aws amp create-rule-groups-namespace).
+Azure Monitor managed Prometheus takes rule groups as Azure resources: convert
+the rules file with Azure's az-prom-rules-converter.
+
+The rules match clusters by name, so write them again after creating
+clusters or changing instance counts. --alert-label adds labels to every
+alert, for Alertmanager routing (team=dba).
+
+```
+cnpg-admin alerts rules [CLUSTER...] [flags]
+```
+
+Examples:
+
+```sh
+  cnpg-admin alerts rules -n db
+  cnpg-admin alerts rules -A --apply --alert-label team=dba
+  cnpg-admin alerts rules pg-main -n db --format rules > cnpg-rules.yaml
+  cnpg-admin alerts rules -n db --only CNPGVolumeFull,CNPGInstanceDown
+```
+
+Flags:
+
+```
+      --alert-label stringArray       KEY=VALUE label on every alert, for Alertmanager routing; repeatable
+  -A, --all-namespaces[=true|false]   every cluster in every namespace
+      --apply[=true|false]            create or update the PrometheusRule objects instead of printing them
+      --dry-run[=true|false]          check the change with the API server and print it without creating anything
+      --format string                 prometheusrule (Prometheus Operator objects) or rules (plain rules file) (default "prometheusrule")
+  -n, --namespace string              namespace of the clusters (default: the context's)
+      --object-label stringArray      KEY=VALUE label on the PrometheusRule objects (default: what your Prometheus selects rules by); repeatable
+      --only strings                  write only these alerts (comma-separated names)
+  -y, --yes[=true|false]              skip the confirmation question
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
 
 <a id="cnpg-admin-audit"></a>
 
