@@ -125,6 +125,28 @@ func (g *guard) wrap(next http.Handler) http.Handler {
 			return
 		}
 		if strings.HasPrefix(r.URL.Path, "/api/") {
+			// Scripts authenticate with a header instead of the cookie. A
+			// header is never sent by a browser on its own, so such requests
+			// need no cross-site checks.
+			if raw, ok := bearer(r); ok {
+				if g.team != nil {
+					id, err := g.team.bearerIdentity(r, raw)
+					if err != nil {
+						g.team.log.Printf("API bearer token refused: %v", err)
+						writeJSON(w, http.StatusUnauthorized, apiError{Error: "bearer token refused: send an ID token the identity provider issued to this dashboard", Code: "unauthenticated"})
+						return
+					}
+					r = withIdentity(r, id)
+				} else {
+					if !g.tokenOK(raw) {
+						writeJSON(w, http.StatusUnauthorized, apiError{Error: "bearer token refused: use the token cnpg-admin serve printed (or set with --token)", Code: "unauthenticated"})
+						return
+					}
+					r = withIdentity(r, g.local)
+				}
+				next.ServeHTTP(w, r)
+				return
+			}
 			if g.team != nil {
 				id := g.team.identity(r)
 				if id == nil {
@@ -169,4 +191,14 @@ func securityHeaders(w http.ResponseWriter) {
 	// The startup link carries the token; never leak it in a Referer.
 	h.Set("Referrer-Policy", "no-referrer")
 	h.Set("Cache-Control", "no-store")
+}
+
+// bearer returns the token of an "Authorization: Bearer" header.
+func bearer(r *http.Request) (string, bool) {
+	h := r.Header.Get("Authorization")
+	if len(h) > 7 && strings.EqualFold(h[:7], "Bearer ") {
+		t := strings.TrimSpace(h[7:])
+		return t, t != ""
+	}
+	return "", false
 }

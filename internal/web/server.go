@@ -123,6 +123,8 @@ func New(cfg Config) (*Server, error) {
 	}
 	mux := http.NewServeMux()
 	s.routes(mux)
+	mux.HandleFunc("GET /api/v1/openapi.json", s.openAPI)
+	mux.Handle("/api/v1/", v1(mux))
 	mux.Handle("/", spa(cfg.Assets))
 	g := newGuard(cfg.Token, cfg.AllowedHosts)
 	g.local = &Identity{User: cfg.LocalUser, Source: SourceKubeconfig}

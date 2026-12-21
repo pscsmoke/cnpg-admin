@@ -565,3 +565,21 @@ func (t *teamAuth) fail(w http.ResponseWriter, status int, msg string) {
 func htmlEscape(s string) string {
 	return strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", `"`, "&#34;", "'", "&#39;").Replace(s)
 }
+
+// bearerIdentity checks an ID token sent as "Authorization: Bearer", for
+// scripts that call the API without a browser session. The token must be
+// one the identity provider issued to this dashboard's client ID; it is
+// mapped to a Kubernetes identity exactly as a browser sign-in is.
+func (t *teamAuth) bearerIdentity(r *http.Request, raw string) (*Identity, error) {
+	ctx, cancel := context.WithTimeout(oidc.ClientContext(r.Context(), t.client), 15*time.Second)
+	defer cancel()
+	idt, err := t.verifier.Verify(ctx, raw)
+	if err != nil {
+		return nil, fmt.Errorf("ID token rejected: %v", err)
+	}
+	var claims map[string]any
+	if err := idt.Claims(&claims); err != nil {
+		return nil, fmt.Errorf("ID token unreadable: %v", err)
+	}
+	return t.mapClaims(claims)
+}

@@ -82,6 +82,7 @@ Team mode:
 | Threat | Protection |
 | ------ | ---------- |
 | Another local process or website using your session | Random token in the link becomes an `HttpOnly`, `SameSite=Strict` cookie; API writes require a custom header and a same-origin `Origin`. |
+| Scripts calling the API | `Authorization: Bearer` with the session token (single-user; `CNPG_ADMIN_TOKEN`, at least 32 characters, fixes it across restarts) or an OIDC ID token issued to the dashboard's client ID (team mode, mapped and impersonated like a browser sign-in). Browsers never send this header by themselves, so these requests skip the cross-site checks; a refused token is logged. |
 | DNS rebinding | The `Host` header must be loopback or listed with `--allowed-host` (team mode: the external URL's host). |
 | Cross-site scripting | Strict Content-Security-Policy: scripts and styles only from the binary plus a per-response nonce; React escapes content; no inline handlers. |
 | Malicious log content | Terminal control characters are stripped from log and pgaudit fields before display, in the TUI, CLI and web. |

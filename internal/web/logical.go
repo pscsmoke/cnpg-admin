@@ -13,7 +13,7 @@ import (
 
 // logicalRoutes adds logical replication and foreign data endpoints under
 // a cluster's path c.
-func (s *Server) logicalRoutes(mux *http.ServeMux, c string) {
+func (s *Server) logicalRoutes(mux router, c string) {
 	mux.HandleFunc("GET "+c+"/logical", s.logical)
 	mux.HandleFunc("POST "+c+"/publications/plan", s.planPublication)
 	mux.HandleFunc("POST "+c+"/publications/{item}/drop/plan", s.planDropPublication)
