@@ -116,6 +116,10 @@ func runChange(cmd *cobra.Command, g *globalOptions, namespace string, fl change
 	if err != nil {
 		return err
 	}
+	if strings.HasPrefix(plan.Action, "monitoring.") {
+		fmt.Fprintf(errOut, "Done in context %s. Metrics arrive after the first scrapes; check with: %s\n", clients.Context, followUp(cmd, ns))
+		return nil
+	}
 	fmt.Fprintf(errOut, "Done in context %s. The operator applies it next; check with: %s\n", clients.Context, followUp(cmd, ns))
 	return nil
 }
@@ -125,6 +129,11 @@ func followUp(cmd *cobra.Command, ns string) string {
 	group := cmd.Parent()
 	for group.HasParent() && group.Parent().HasParent() {
 		group = group.Parent()
+	}
+	for _, sub := range []string{"list", "check"} {
+		if c, _, err := group.Find([]string{sub}); err == nil && c != group {
+			return fmt.Sprintf("cnpg-admin %s %s -n %s", group.Name(), sub, ns)
+		}
 	}
 	return fmt.Sprintf("cnpg-admin %s list -n %s", group.Name(), ns)
 }

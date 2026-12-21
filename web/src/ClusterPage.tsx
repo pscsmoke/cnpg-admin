@@ -34,6 +34,7 @@ import { DatabaseCreateForm, DatabaseDropForm, RestoreForm, RoleCreateForm, Role
 import { ago, duration, when } from './format'
 import { useLoad } from './hooks'
 import { MetricsTab } from './Metrics'
+import { MonitoringCard } from './Monitoring'
 import { PlanDialog } from './PlanDialog'
 import { href } from './router'
 import { ActionButton, Alert, BackupBadge, Empty, HealthBadge, Modal, Spinner, Status, SupportBadge } from './ui'
@@ -185,6 +186,7 @@ export function ClusterPage({ context, namespace, name, tab }: { context: string
         />
       )}
       {d && tab === 'metrics' && <MetricsTab base={base} />}
+      {d && tab === 'metrics' && <MonitoringCard base={base} onPlanned={planned} />}
       {d && tab === 'logs' && <Logs base={base} cluster={d} access={a} />}
       {d && tab === 'poolers' && (
         <PoolersCard

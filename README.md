@@ -386,6 +386,22 @@ standard credential chains. History then comes from the backend (`--window
 24h` in the CLI, up to 7 days in the web), and volume usage is added. See
 [docs/metrics-backends.md](docs/metrics-backends.md).
 
+To get the metrics there, `cnpg-admin monitoring setup` writes (or, with
+`--apply`, creates after a dry run) a Prometheus Operator PodMonitor, an AKS
+Azure Monitor PodMonitor, an OpenTelemetry Collector that remote-writes to
+Prometheus or Amazon Managed Prometheus, or a plain scrape config, with
+exporter TLS handled per cluster. `cnpg-admin monitoring check` then says
+which instances the backend has. The web Metrics tab has the same, under
+"Send metrics to a backend".
+
+```sh
+cnpg-admin monitoring setup -n db                      # detects the target, prints YAML
+cnpg-admin monitoring setup -A --target otel --apply \
+    --remote-write https://aps-workspaces.eu-west-1.amazonaws.com/workspaces/ws-1234/api/v1/remote_write \
+    --role-arn arn:aws:iam::123456789012:role/cnpg-otel
+cnpg-admin monitoring check -A --metrics-url https://aps-workspaces.eu-west-1.amazonaws.com/workspaces/ws-1234
+```
+
 ### Fleet view (TUI)
 
 ```sh

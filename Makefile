@@ -2,6 +2,8 @@ CNPG_VERSION      ?= 1.31.0
 ENVTEST_K8S       ?= 1.37.0
 CACHE             := $(CURDIR)/.cache
 CNPG_MANIFEST     := $(CACHE)/cnpg-$(CNPG_VERSION).yaml
+PROMOP_VERSION    ?= 0.95.2
+PROMOP_CRDS       := $(CACHE)/prometheus-operator-$(PROMOP_VERSION)
 VERSION           ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS           := -X github.com/pscsmoke/cnpg-admin/internal/cli.Version=$(VERSION)
 
@@ -17,10 +19,15 @@ $(CNPG_MANIFEST):
 	mkdir -p $(CACHE)
 	curl -sSLf -o $@ https://github.com/cloudnative-pg/cloudnative-pg/releases/download/v$(CNPG_VERSION)/cnpg-$(CNPG_VERSION).yaml
 
+# The Prometheus Operator's PodMonitor and Prometheus CRDs, for monitoring setup.
+$(PROMOP_CRDS)/podmonitors.yaml $(PROMOP_CRDS)/prometheuses.yaml:
+	mkdir -p $(PROMOP_CRDS)
+	curl -sSLf -o $@ https://raw.githubusercontent.com/prometheus-operator/prometheus-operator/v$(PROMOP_VERSION)/example/prometheus-operator-crd/monitoring.coreos.com_$(notdir $@)
+
 # Runs the CLI against a real API server (envtest) with the CNPG CRDs installed.
-test-integration: $(CNPG_MANIFEST)
+test-integration: $(CNPG_MANIFEST) $(PROMOP_CRDS)/podmonitors.yaml $(PROMOP_CRDS)/prometheuses.yaml
 	go run sigs.k8s.io/controller-runtime/tools/setup-envtest@latest use $(ENVTEST_K8S) --bin-dir $(CACHE)/envtest -p path > $(CACHE)/envtest-path
-	KUBEBUILDER_ASSETS="$$(cat $(CACHE)/envtest-path)" CNPG_CRDS=$(CNPG_MANIFEST) \
+	KUBEBUILDER_ASSETS="$$(cat $(CACHE)/envtest-path)" CNPG_CRDS=$(CNPG_MANIFEST) PROMOP_CRDS=$(PROMOP_CRDS) \
 		go test -tags integration -count=1 ./test/integration/...
 
 lint:
