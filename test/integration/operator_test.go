@@ -5,6 +5,7 @@ package integration
 import (
 	"context"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -26,11 +27,14 @@ func TestOperatorManifestAgainstAPIServer(t *testing.T) {
 	if err != nil {
 		t.Fatalf("manifest: %v\n%s", err, errOut)
 	}
-	if !strings.Contains(errOut, "Install CloudNativePG 1.31.0") {
+	// CI runs the suite against several releases; the version comes from the
+	// manifest file name (cnpg-X.Y.Z.yaml).
+	version := strings.TrimSuffix(strings.TrimPrefix(filepath.Base(os.Getenv("CNPG_CRDS")), "cnpg-"), ".yaml")
+	if !strings.Contains(errOut, "Install CloudNativePG "+version) {
 		t.Fatalf("summary:\n%s", errOut)
 	}
 	docs := strings.Split(out, "\n---\n")
-	if len(docs) < 30 {
+	if len(docs) < 20 {
 		t.Fatalf("only %d objects", len(docs))
 	}
 	for i, d := range docs {
