@@ -33,6 +33,7 @@ import { ConfigEditor } from './Config'
 import { DatabaseCreateForm, DatabaseDropForm, RestoreForm, RoleCreateForm, RoleDropForm } from './Forms'
 import { ago, duration, when } from './format'
 import { useLoad } from './hooks'
+import { ForeignDataTab, LogicalTab } from './Logical'
 import { MetricsTab } from './Metrics'
 import { MonitoringCard } from './Monitoring'
 import { PlanDialog } from './PlanDialog'
@@ -48,6 +49,8 @@ export const TABS = [
   ['databases', 'Databases'],
   ['roles', 'Roles'],
   ['poolers', 'Poolers'],
+  ['logical', 'Logical'],
+  ['foreign', 'FDW'],
   ['config', 'Config'],
   ['logs', 'Logs'],
   ['upgrade', 'Upgrade'],
@@ -198,6 +201,8 @@ export function ClusterPage({ context, namespace, name, tab }: { context: string
           onPlanned={planned}
         />
       )}
+      {d && tab === 'logical' && <LogicalTab base={base} access={a} bump={bump} onPlanned={planned} />}
+      {d && tab === 'foreign' && <ForeignDataTab base={base} access={a} bump={bump} onPlanned={planned} />}
       {d && tab === 'upgrade' && <UpgradeCard key={bump} base={base} cluster={name} access={a} onPlanned={planned} />}
       {d && tab === 'audit' && <QueryAuditCard key={`qa#${bump}`} base={base} access={a} onPlanned={planned} />}
       {d && tab === 'audit' && <StatementsCard base={base} cluster={d} access={a} />}

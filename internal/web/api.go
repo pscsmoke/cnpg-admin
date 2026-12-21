@@ -65,6 +65,7 @@ func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST "+c+"/poolers/{pooler}/plan", s.planPoolerChange)
 	mux.HandleFunc("GET "+c+"/version", s.version)
 	mux.HandleFunc("POST "+c+"/upgrade/plan", s.planUpgrade)
+	s.logicalRoutes(mux, c)
 	mux.HandleFunc("GET "+c+"/logs", s.logs)
 	mux.HandleFunc("POST "+c+"/delete/plan", s.planDelete)
 	mux.HandleFunc("GET "+c+"/report", s.diagnostics)

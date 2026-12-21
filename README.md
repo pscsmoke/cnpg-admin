@@ -254,6 +254,43 @@ Poolers are CNPG `Pooler` resources; the operator runs PgBouncer and wires up
 authentication. Pause, scaling down and delete ask for the pooler's name.
 In the TUI press `P`; in the web dashboard use the Poolers tab.
 
+### Logical replication
+
+```sh
+cnpg-admin publication create orders_pub -c pg-main --table sales.orders --table 'sales.items(id, sku, qty)' -n db
+cnpg-admin publication create everything -c pg-main --all-tables
+cnpg-admin subscription create orders_sub -c pg-new --publication orders_pub --from-cluster pg-main -n db
+cnpg-admin subscription sources pg-new     # the externalClusters a subscription can use
+cnpg-admin subscription list -A
+cnpg-admin subscription drop orders_sub -c pg-new          # stops replication, drops its slot
+cnpg-admin publication drop orders_pub -c pg-main --keep   # stop managing, leave it in PostgreSQL
+```
+
+These are CNPG `Publication` and `Subscription` resources. `--from-cluster`
+adds the publisher to the subscriber's `externalClusters` in the same change
+(as `postgres` with `PUBLISHER-superuser`, or `--source-user` and
+`--source-secret`). The tables must exist on the subscriber first, and
+sequence values are not replicated: copy them before moving writers (the
+kubectl cnpg plugin's `subscription sync-sequences` does this with SQL,
+which cnpg-admin does not run).
+
+### Foreign data wrappers and servers
+
+```sh
+cnpg-admin fdw set postgres_fdw -c pg-main -d shop --grant app        # also declares the extension
+cnpg-admin foreign-server set erp -c pg-main -d shop --fdw postgres_fdw --option host=erp.example.com --option dbname=erp --grant app
+cnpg-admin foreign-server set erp -c pg-main -d shop --option port=5433 --remove-option dbname
+cnpg-admin fdw list -A
+cnpg-admin foreign-server remove erp -c pg-main -d shop
+```
+
+Wrappers and servers live in the `fdws` and `servers` lists of a Database
+resource. User mappings are not managed by CNPG, so create them with SQL;
+credential options such as `password` are refused because they would be
+stored in the resource in plain text.
+
+In the TUI press `L` for both; in the web dashboard use the Logical and FDW tabs.
+
 ### PostgreSQL upgrades
 
 ```sh

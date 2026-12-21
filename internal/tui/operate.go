@@ -76,6 +76,7 @@ const (
 	oConfig
 	oQueryAudit
 	oQAClasses
+	oLogical
 )
 
 type (
@@ -169,6 +170,9 @@ type opsScreen struct {
 	qaLogs   *podlog.AuditResult
 	qaLogErr error
 	qaIn     textinput.Model
+
+	// logical replication and foreign data (key L)
+	lg logicalState
 
 	// credentials
 	user   credentials.User
@@ -273,6 +277,8 @@ func (m Model) updateOperate(msg tea.Msg) (tea.Model, tea.Cmd) {
 			back = oBackups
 		case oPoolers, oPoolerNew:
 			back = oPoolers
+		case oLogical:
+			back = oLogical
 		}
 		if o.from == oConfig {
 			o.stage, o.plan, o.err = oConfig, nil, nil
@@ -291,6 +297,10 @@ func (m Model) updateOperate(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if back == oPoolers {
 			m2, cmd := m.reloadOperate()
 			return m2, tea.Batch(cmd, m2.loadPoolers())
+		}
+		if back == oLogical {
+			o.lg.form = nil
+			return m, m.loadLogical()
 		}
 		return m.reloadOperate()
 	case configMsg:
@@ -330,6 +340,8 @@ func (m Model) updateOperate(msg tea.Msg) (tea.Model, tea.Cmd) {
 			o.flash, o.err = "✓ Diagnostics report written to "+msg.path, nil
 		}
 		return m, nil
+	case logicalMsg:
+		return m.updateLogical(msg)
 	case qaSettingsMsg, qaLogsMsg:
 		return m.updateQueryAudit(msg)
 	case credsMsg:
@@ -371,6 +383,8 @@ func (m Model) operateKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.poolersKeys(msg)
 	case oPoolerNew:
 		return m.poolerNewKeys(msg)
+	case oLogical:
+		return m.logicalKeys(msg)
 	case oUpgrade:
 		return m.upgradeKeys(msg)
 	case oConfig:
@@ -411,6 +425,11 @@ func (m Model) operateKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		return m.startUpgrade()
+	case "L":
+		if m.cfg.Operate.Read == nil {
+			return m, nil
+		}
+		return m.startLogical()
 	case "e":
 		return m.openConfig()
 	case "b":
@@ -805,6 +824,8 @@ func (m Model) operateView() string {
 		return b.String() + m.backupsView()
 	case oPoolers, oPoolerNew:
 		return b.String() + m.poolersView()
+	case oLogical:
+		return b.String() + m.logicalView()
 	case oUpgrade:
 		return b.String() + m.upgradeView()
 	case oConfig:
@@ -1060,7 +1081,8 @@ func (m Model) operateFooter() string {
 	switch m.os.stage {
 	case oMain:
 		return dimStyle.Render(ansi.Truncate("↑/↓ instance · b back up now · B backups · w switch over · i scale · l logs · a query audit · c credentials · D report · r reload · esc back", m.width, "…")) + "\n" +
-			dimStyle.Render(ansi.Truncate("e config · x/X restart instance/cluster · f/F fence instance/all · h hibernate · p promote/demote · P poolers · u upgrade · d delete cluster", m.width, "…"))
+			dimStyle.Render(ansi.Truncate("e config · x/X restart instance/cluster · f/F fence instance/all · h hibernate · p promote/demote · P poolers · u upgrade · d delete cluster", m.width, "…")) + "\n" +
+			dimStyle.Render(ansi.Truncate("L logical replication & foreign data", m.width, "…"))
 	case oScale:
 		keys = "+/- or type · enter check · esc cancel"
 	case oReplica:
@@ -1085,6 +1107,12 @@ func (m Model) operateFooter() string {
 		keys = "↑/↓ pooler · n new · p pause/resume · +/- instances · t session/transaction · x delete · r reload · esc back"
 	case oPoolerNew:
 		keys = "type instances · tab type · m pool mode · enter check · esc cancel"
+	case oLogical:
+		if m.os.lg.form != nil {
+			keys = "type · tab/↑/↓ field · enter check · esc cancel"
+		} else {
+			keys = "↑/↓ select · n publication · s subscription · f wrapper · v server · x drop · K drop resource, keep object · r reload · esc back"
+		}
 	case oUpgrade:
 		keys = "tab next field · ←/→ method · enter check · esc back"
 	case oConfig:
