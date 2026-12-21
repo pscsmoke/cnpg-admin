@@ -24,6 +24,7 @@ import {
 } from './Operations'
 import { ClusterAdminAudit, QueryAuditCard, StatementsCard } from './QueryAudit'
 import { BackupHealthCard, ScheduleForm, SchedulesCard } from './Schedules'
+import { ConfigEditor } from './Config'
 import { DatabaseCreateForm, DatabaseDropForm, RestoreForm, RoleCreateForm, RoleDropForm } from './Forms'
 import { ago, when } from './format'
 import { useLoad } from './hooks'
@@ -34,12 +35,13 @@ import { ActionButton, Alert, BackupBadge, Empty, HealthBadge, Modal, Spinner, S
 
 const REFRESH_MS = 15000
 
-const TABS = [
+export const TABS = [
   ['overview', 'Overview'],
   ['metrics', 'Metrics'],
   ['backups', 'Backups'],
   ['databases', 'Databases'],
   ['roles', 'Roles'],
+  ['config', 'Config'],
   ['logs', 'Logs'],
   ['audit', 'Audit'],
   ['restore', 'Restore'],
@@ -206,6 +208,7 @@ export function ClusterPage({ context, namespace, name, tab }: { context: string
           onDrop={(role) => setDialog({ kind: 'dropRole', role })}
         />
       )}
+      {d && tab === 'config' && <ConfigEditor base={base} access={a} bump={bump} onPlanned={planned} />}
       {d && tab === 'restore' && (
         <section className="card">
           <h2>Restore into a new cluster</h2>

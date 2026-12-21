@@ -89,12 +89,14 @@ type Entry struct {
 	Cluster   string          `json:"cluster,omitempty"`
 	Title     string          `json:"title"`
 	Details   []change.Detail `json:"details,omitempty"`
-	Steps     []Step          `json:"steps,omitempty"`
+	// Diff is each field the change edits, before and after.
+	Diff  []change.FieldChange `json:"diff,omitempty"`
+	Steps []Step               `json:"steps,omitempty"`
 }
 
 // EntryOf describes a change plan.
 func EntryOf(p *change.Plan) Entry {
-	e := Entry{Action: p.Action, Namespace: p.Target.Namespace, Cluster: p.Target.Cluster, Title: p.Title, Details: p.Details}
+	e := Entry{Action: p.Action, Namespace: p.Target.Namespace, Cluster: p.Target.Cluster, Title: p.Title, Details: p.Details, Diff: p.Diff}
 	if e.Action == "" {
 		e.Action = "change"
 	}

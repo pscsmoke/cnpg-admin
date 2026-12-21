@@ -13,6 +13,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { api, signOut, type Fleet as FleetData, type Session } from './api'
+import { TABS } from './ClusterPage'
 import { href, type Route } from './router'
 import { useTheme, type Theme } from './theme'
 import {
@@ -216,16 +217,8 @@ function AppSidebar({ session, route }: { session: Session; route: Route }) {
   )
 }
 
-const TAB_LABEL: Record<string, string> = {
-  overview: 'Overview',
-  metrics: 'Metrics',
-  backups: 'Backups',
-  databases: 'Databases',
-  roles: 'Roles',
-  logs: 'Logs',
-  audit: 'Audit',
-  restore: 'Restore',
-}
+// The cluster page's own tab list, so new tabs show up here too.
+const TAB_LABEL: Record<string, string> = Object.fromEntries(TABS)
 
 function Crumbs({ route }: { route: Route }) {
   const items: { label: string; to?: string }[] = [{ label: 'Fleet', to: '#/' }]

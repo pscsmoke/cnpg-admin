@@ -36,6 +36,9 @@ type OperateConfig struct {
 	// Credentials reads the app or superuser credentials, masked unless
 	// reveal is true.
 	Credentials func(ctx context.Context, kubeContext, namespace, name string, u credentials.User, reveal bool) (*credentials.Credentials, error)
+	// Config reads a cluster's parameters, resources and volume sizes for
+	// the config screen (key e). Nil hides it.
+	Config func(ctx context.Context, kubeContext, namespace, name string) (*cluster.Config, error)
 	// QueryAudit turns on the query audit stage (key a). Nil hides it.
 	QueryAudit *QueryAuditConfig
 	// LogRefresh is how often a followed log is read again; zero means 3s.
@@ -56,6 +59,7 @@ const (
 	oBackups
 	oSchedNew
 	oSchedEdit
+	oConfig
 	oQueryAudit
 	oQAClasses
 )
@@ -119,6 +123,12 @@ type opsScreen struct {
 	cronIn      textinput.Model
 	methodIdx   int
 
+	// config editing
+	config     *cluster.Config
+	cfgErr     error
+	cfgLoading bool
+	cfgCursor  int
+	editIn     textinput.Model
 	// query audit
 	qa       *cluster.QueryAudit
 	qaErr    error
@@ -197,6 +207,13 @@ func (m Model) updateOperate(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if o.from == oBackups || o.from == oSchedNew || o.from == oSchedEdit {
 			back = oBackups
 		}
+		if o.from == oConfig {
+			o.stage, o.plan, o.err = oConfig, nil, nil
+			o.editIn.SetValue("")
+			m, cmd := m.readConfig(nil)
+			m, cmd2 := m.reloadOperate()
+			return m, tea.Batch(cmd, cmd2)
+		}
 		o.stage, o.plan, o.err = back, nil, nil
 		if o.from == oQueryAudit {
 			o.stage = oQueryAudit
@@ -205,6 +222,16 @@ func (m Model) updateOperate(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m3, tea.Batch(cmd, cmd2)
 		}
 		return m.reloadOperate()
+	case configMsg:
+		if msg.key != key(o.src) {
+			return m, nil
+		}
+		o.cfgLoading, o.cfgErr = false, msg.err
+		if msg.err == nil {
+			o.config = msg.cfg
+			o.cfgCursor = max(0, min(o.cfgCursor, len(msg.cfg.Parameters)-1))
+		}
+		return m, nil
 	case logsMsg:
 		if msg.gen != o.gen || o.stage != oLogs {
 			return m, nil
@@ -261,6 +288,8 @@ func (m Model) operateKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.backupsKeys(msg)
 	case oSchedNew, oSchedEdit:
 		return m.schedFormKeys(msg)
+	case oConfig:
+		return m.configKeys(msg)
 	case oQueryAudit, oQAClasses:
 		return m.queryAuditKeys(msg)
 	}
@@ -285,6 +314,8 @@ func (m Model) operateKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		o.flash, o.err = "", nil
 		o.stage = oBackups
 		return m, nil
+	case "e":
+		return m.openConfig()
 	case "b":
 		s := o.src
 		now := m.cfg.Now()
@@ -628,6 +659,8 @@ func (m Model) operateView() string {
 		return b.String() + m.credsView()
 	case oBackups, oSchedNew, oSchedEdit:
 		return b.String() + m.backupsView()
+	case oConfig:
+		return b.String() + m.configView()
 	case oQueryAudit, oQAClasses:
 		return b.String() + m.queryAuditView()
 	case oPlanning:
@@ -759,6 +792,9 @@ func (m Model) opsChangeView() string {
 	for _, d := range p.Details {
 		lines = append(lines, row(d.Label, d.Value))
 	}
+	if len(p.Diff) > 0 {
+		lines = append(lines, diffLines(p.Diff)...)
+	}
 	for _, s := range p.Steps {
 		lines = append(lines, dimStyle.Render(fmt.Sprintf("→ %s %s %s: %s", s.Verb, s.Kind, s.Object.GetName(), s.Why)))
 	}
@@ -858,7 +894,7 @@ func (m Model) operateFooter() string {
 	switch m.os.stage {
 	case oMain:
 		return dimStyle.Render(ansi.Truncate("↑/↓ instance · b back up now · B backups · w switch over · i scale · l logs · a query audit · c credentials · r reload · esc back", m.width, "…")) + "\n" +
-			dimStyle.Render(ansi.Truncate("x restart instance · X restart cluster · f fence/unfence instance · F fence/unfence all · h hibernate/wake · p promote/demote cluster", m.width, "…"))
+			dimStyle.Render(ansi.Truncate("e config · x restart instance · X restart cluster · f fence/unfence instance · F fence/unfence all · h hibernate/wake · p promote/demote cluster", m.width, "…"))
 	case oScale:
 		keys = "+/- or type · enter check · esc cancel"
 	case oReplica:
@@ -879,6 +915,8 @@ func (m Model) operateFooter() string {
 		keys = "type the cron (6 fields, seconds first, or @daily) · tab method · enter check · esc cancel"
 	case oSchedEdit:
 		keys = "type the new cron · enter check · esc cancel"
+	case oConfig:
+		keys = "type edits · ↑/↓ parameter · tab copy it to the edit line · enter check · ctrl+r reload · esc back"
 	case oQueryAudit:
 		keys = "↑/↓ pgup/pgdn scroll · e turn on/change classes · o turn off · r reload · esc back"
 	case oQAClasses:
@@ -887,4 +925,34 @@ func (m Model) operateFooter() string {
 		keys = "ctrl+c quit"
 	}
 	return dimStyle.Render(ansi.Truncate(keys, m.width, "…"))
+}
+
+// diffLines shows a plan's diff, old values in red and new in green, each
+// with what it takes to apply.
+func diffLines(diff []change.FieldChange) []string {
+	width := 0
+	for _, d := range diff {
+		width = max(width, len(d.Field))
+	}
+	var out []string
+	for _, d := range diff {
+		tag := ""
+		switch d.Effect {
+		case change.Restart, change.Rolling:
+			tag = "  " + errStyle.Render("["+string(d.Effect)+"]")
+		case change.None:
+		default:
+			tag = "  " + dimStyle.Render("["+string(d.Effect)+"]")
+		}
+		switch {
+		case d.Removed:
+			out = append(out, errStyle.Render(fmt.Sprintf("- %-*s %s", width, d.Field, d.From))+dimStyle.Render("  (unset)")+tag)
+		case d.From != "":
+			out = append(out, errStyle.Render(fmt.Sprintf("- %-*s %s", width, d.Field, d.From)))
+			fallthrough
+		default:
+			out = append(out, okStyle.Render(fmt.Sprintf("+ %-*s %s", width, d.Field, d.To))+tag)
+		}
+	}
+	return out
 }

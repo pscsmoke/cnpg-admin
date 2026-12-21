@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { toast } from '@/components/toaster'
 import { api, errorText, type Plan } from './api'
 import { duration } from './format'
+import { DiffTable } from './Config'
 import { Alert, Modal } from './ui'
 
 // PlanDialog shows a change the API server accepted in a dry run and applies
@@ -76,6 +77,12 @@ export function PlanDialog({ plan, onClose, onApplied }: { plan: Plan; onClose: 
               </div>
             ))}
           </dl>
+          {plan.diff && plan.diff.length > 0 && (
+            <>
+              <h3>Changes</h3>
+              <DiffTable diff={plan.diff} />
+            </>
+          )}
           <h3>API calls</h3>
           <ol className="steps">
             {plan.steps.map((s, i) => (
