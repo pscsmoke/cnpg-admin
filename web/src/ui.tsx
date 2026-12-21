@@ -1,6 +1,6 @@
 import { useEffect, useRef, type ReactNode } from 'react'
-import type { AccessResult, BackupHealth, Health, SupportReport } from './api'
-import { headline, supportHeadline } from './api'
+import type { AccessResult, BackupHealth, Health, Replication, SupportReport } from './api'
+import { headline, quorumHeadline, supportHeadline } from './api'
 
 export function HealthBadge({ health }: { health: Health | string }) {
   return <span className={`badge health-${String(health).toLowerCase()}`}>{health}</span>
@@ -30,11 +30,24 @@ export function SupportBadge({ report }: { report?: SupportReport }) {
   )
 }
 
+// ReplicationBadge shows whether every standby can take over: diverged
+// instances and the failover quorum. The tooltip says why.
+export function ReplicationBadge({ r }: { r?: Replication }) {
+  if (!r) return <span className="muted">–</span>
+  const text = r.level === 'ok' ? (r.quorum ? 'quorum ok' : 'ok') : r.quorum && (r.quorum.empty || !r.quorum.failoverAllowed) ? 'blocked' : r.diverged.length > 0 ? `${r.diverged.length} diverged` : r.level
+  const tip = r.problems.length > 0 ? r.problems.join('\n') : `Failover quorum ${quorumHeadline(r.quorum)}; no diverged instances`
+  return (
+    <span className={`badge support-${r.level}`} title={tip}>
+      {supportGlyph[r.level]} {text}
+    </span>
+  )
+}
+
 export function Status({ value }: { value: string }) {
   const v = value.toLowerCase()
   const tone = ['healthy', 'applied', 'completed', 'true', 'ready'].includes(v)
     ? 'ok'
-    : ['failed', 'error', 'false', 'degraded', 'fenced'].includes(v)
+    : ['failed', 'error', 'false', 'degraded', 'fenced', 'diverged'].includes(v)
       ? 'bad'
       : 'neutral'
   return <span className={`pill pill-${tone}`}>{value || '–'}</span>

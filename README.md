@@ -198,6 +198,29 @@ unfence the instance/all, `h` hibernate or wake, `p` promote or demote the
 cluster. In the web dashboard: Restart…, Fence…, Hibernate… and Promote/Demote
 cluster… on the cluster page, and per-instance Restart… and Fence… buttons.
 
+### Diverged replicas and failover quorum
+
+```sh
+cnpg-admin cluster replication -A                          # every cluster: sync mode, quorum verdict, diverged instances
+cnpg-admin cluster replication orders -n db                # one cluster: R, W, N, each standby and why it does or doesn't count
+cnpg-admin cluster replication -A --fail-on critical       # exit 3 when automatic failover is blocked
+```
+
+Two things decide whether a standby can take over. A **diverged instance**
+(CloudNativePG 1.31+, `status.divergedInstances`) replayed WAL past the point
+where the primary's timeline forked from its own; the operator fences it and
+never promotes it, and it has to be rebuilt (`kubectl cnpg destroy CLUSTER N`).
+The **failover quorum** (`spec.postgresql.synchronous.failoverQuorum: true`)
+lets the operator promote only when R + W > N: N potentially synchronous
+standbys, W that each commit waits for, R of the N that could be promoted now.
+cnpg-admin reads N and W from the cluster's FailoverQuorum object and works
+out R from the instance states the operator reports (healthy, not diverged,
+not fenced, a member of the cluster). A blocked failover is critical, a
+diverged instance a warning, and either makes a healthy cluster Degraded. The
+TUI shows it in the details pane, the web dashboard in a Failover column on
+the fleet page and a Failover readiness card on the cluster overview, and
+the diagnostics report has a Replication section.
+
 ### Versions, certificates, logs, reports and deleting a cluster
 
 ```sh

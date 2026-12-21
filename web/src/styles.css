@@ -294,3 +294,14 @@ details.more[open] { display: flex; flex-direction: column; gap: 12px; }
 ul.notes { list-style: disc; margin: 8px 0 12px; padding-left: 20px; display: grid; gap: 4px; font-size: 13px; }
 .manifest .toolbar { margin-bottom: 6px; }
 .manifest .toolbar .mono { margin-right: auto; }
+
+/* Failover readiness: N, W, R and the verdict. */
+.quorum { display: flex; flex-wrap: wrap; gap: 12px; margin: 14px 0; align-items: stretch; }
+.quorum-num { display: flex; flex-direction: column; min-width: 120px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; }
+.quorum-num.warn .quorum-value { color: var(--bad); }
+.quorum-label { font-weight: 600; color: var(--muted); font-size: 12px; }
+.quorum-value { font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.quorum-verdict { flex: 1; min-width: 220px; display: flex; flex-direction: column; justify-content: center; gap: 2px; padding: 8px 12px; border-radius: 8px; }
+.quorum-verdict.ok { background: var(--ok-bg); color: var(--ok); }
+.quorum-verdict.bad { background: var(--bad-bg); color: var(--bad); }
+.quorum-verdict strong { font-size: 18px; }

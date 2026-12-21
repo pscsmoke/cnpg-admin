@@ -126,7 +126,7 @@ const (
 	headerLines = 3 // title, status, blank
 	footerLines = 2 // blank, keys
 	maxErrLines = 4
-	detailLines = 14
+	detailLines = 15
 )
 
 func healthCell(h cluster.Health) string {
@@ -416,6 +416,7 @@ func (m Model) detailView() string {
 		row("Backups", backupSummary(s.BackupHealth)),
 		row("Versions", supportSummary(s.Support)),
 		row("Certificates", certSummary(s.Support, now)),
+		row("Replication", replicationSummary(s.Replication)),
 		row("Created", s.Created.Local().Format("2006-01-02 15:04 MST")+" ("+output.HumanDuration(now.Sub(s.Created))+" ago)"),
 	}, "\n")
 	return boxStyle.Width(min(m.width, 100)).Render(body)
@@ -429,6 +430,33 @@ func backupSummary(h *backup.Health) string {
 		return backupCell(h)
 	}
 	return backupCell(h) + "  " + h.Headline() + dimStyle.Render(" · B for details")
+}
+
+// replicationSummary is the detail line for diverged instances and the
+// failover quorum.
+func replicationSummary(r *cluster.Replication) string {
+	if r == nil {
+		return "-"
+	}
+	lvl := support.OK
+	switch r.Level {
+	case cluster.ReplWarning:
+		lvl = support.Warning
+	case cluster.ReplCritical:
+		lvl = support.Critical
+	}
+	v := supportStyles[lvl].Render(r.Level) + "  quorum " + r.Quorum.Headline()
+	if n := len(r.Diverged); n > 0 {
+		names := make([]string, n)
+		for i, d := range r.Diverged {
+			names[i] = d.Instance
+		}
+		v += " · diverged " + strings.Join(names, ", ")
+	}
+	if len(r.Problems) > 0 && r.Level == cluster.ReplCritical {
+		v += dimStyle.Render(" · " + r.Problems[0])
+	}
+	return v
 }
 
 func orDash(s string) string {
@@ -514,7 +542,7 @@ func (m Model) helpView() string {
 	b.WriteString("\n" + headStyle.Render("Health") + "\n")
 	for _, h := range [][2]string{
 		{string(cluster.Healthy), "operator reports healthy and every instance is ready"},
-		{string(cluster.Degraded), "some instances are not ready, or none are"},
+		{string(cluster.Degraded), "some instances are not ready, a replica diverged, or failover is blocked"},
 		{string(cluster.Working), "operator is acting: switchover, upgrade, new replica"},
 		{string(cluster.Unknown), "operator has not reported status yet"},
 	} {

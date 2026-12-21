@@ -35,9 +35,10 @@ import { ago, duration, when } from './format'
 import { useLoad } from './hooks'
 import { MetricsTab } from './Metrics'
 import { MonitoringCard } from './Monitoring'
+import { ReplicationCard } from './Replication'
 import { PlanDialog } from './PlanDialog'
 import { href } from './router'
-import { ActionButton, Alert, BackupBadge, Empty, HealthBadge, Modal, Spinner, Status, SupportBadge } from './ui'
+import { ActionButton, Alert, BackupBadge, Empty, HealthBadge, Modal, ReplicationBadge, Spinner, Status, SupportBadge } from './ui'
 
 const REFRESH_MS = 15000
 
@@ -376,6 +377,8 @@ function Overview({
   onBackups: () => void
 }) {
   const bh = d.backupHealth
+  const rp = d.replication
+  const diverged = new Set(rp?.diverged.map((v) => v.instance) ?? [])
   const fqdn = (svc: string) => `${svc}.${d.namespace}.svc`
   return (
     <>
@@ -443,6 +446,15 @@ function Overview({
           {d.support.findings.length > 1 && ` (and ${d.support.findings.length - 1} more below)`}
         </Alert>
       )}
+      {rp && rp.level !== 'ok' && (
+        <Alert kind={rp.level === 'critical' ? 'error' : 'warn'}>
+          <ReplicationBadge r={rp} /> {rp.problems[0]}
+          {rp.problems.length > 1 && ` (and ${rp.problems.length - 1} more)`}.{' '}
+          <button type="button" className="link" onClick={() => document.getElementById('replication')?.scrollIntoView({ behavior: 'smooth' })}>
+            Failover readiness
+          </button>
+        </Alert>
+      )}
       {!bh && d.lastFailedBackup && (!d.lastBackup || Date.parse(d.lastFailedBackup) > Date.parse(d.lastBackup)) && (
         <Alert kind="warn">The last backup failed at {when(d.lastFailedBackup)}.</Alert>
       )}
@@ -470,12 +482,12 @@ function Overview({
                     <td className="mono">{i.name}</td>
                     <td>{i.role === 'primary' ? <strong>primary</strong> : i.role}</td>
                     <td>
-                      <Status value={i.fenced ? 'fenced' : i.status} />
+                      <Status value={diverged.has(i.name) ? 'diverged' : i.fenced ? 'fenced' : i.status} />
                     </td>
                     <td>{i.timeline ?? '–'}</td>
                     <td className="mono">{i.ip || '–'}</td>
                     <td className="right row-actions">
-                      {i.role !== 'primary' && i.status === 'healthy' && !i.fenced && (
+                      {i.role !== 'primary' && i.status === 'healthy' && !i.fenced && !diverged.has(i.name) && (
                         <ActionButton small access={access?.switchover} onClick={() => onSwitchover(i.name)}>
                           Promote…
                         </ActionButton>
@@ -514,6 +526,8 @@ function Overview({
           </dl>
         </section>
       </div>
+
+      <ReplicationCard d={d} />
 
       {d.support && <SupportCard r={d.support} />}
 

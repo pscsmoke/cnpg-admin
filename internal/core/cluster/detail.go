@@ -100,6 +100,12 @@ func Get(ctx context.Context, c client.Reader, kubeContext, namespace, name stri
 		d.EventsError = err.Error()
 	}
 	d.Events = evs
+	var fq *cnpgv1.FailoverQuorum
+	var qerr error
+	if QuorumEnabled(&cl) {
+		fq, qerr = ReadQuorum(ctx, c, namespace, name)
+	}
+	d.applyReplication(AssessReplication(&cl, fq, qerr))
 	op := support.FindOperator(ctx, c, namespace, now)
 	d.Support = support.CheckCluster(&cl, &op, now)
 	if h, err := backup.CheckCluster(ctx, c, namespace, name, now, backup.HealthOptions{}); err == nil {
