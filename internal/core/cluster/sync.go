@@ -575,7 +575,7 @@ func explainSync(err error) error {
 	if strings.Contains(msg, "unknown field") {
 		switch {
 		case strings.Contains(msg, "FailureDomainKeys"):
-			return fmt.Errorf("%w (the installed CNPG predates failure-domain keys; upgrade CNPG)", err)
+			return fmt.Errorf("%w (the installed CNPG predates failure-domain keys; upgrade CNPG to 1.31 or later)", err)
 		case strings.Contains(msg, "failoverQuorum"):
 			return fmt.Errorf("%w (the installed CNPG predates failoverQuorum; upgrade CNPG)", err)
 		case strings.Contains(msg, "dataDurability"):

@@ -10,6 +10,7 @@ import (
 	cnpgv1 "github.com/cloudnative-pg/api/pkg/api/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/types"
 )
 
@@ -48,15 +49,37 @@ func TestSyncAgainstAPIServer(t *testing.T) {
 	if err != nil || !strings.Contains(out, "asynchronous") {
 		t.Fatalf("show: %v\n%s", err, out)
 	}
-	out, errOut, err := run(t, append([]string{"cluster", "sync", "set", "pg", "--number", "1", "--pod-failure-domain-keys", "topology.kubernetes.io/zone", "--failover-quorum"}, k...)...)
+	// Failure-domain keys arrived in CNPG 1.31; 1.30 refuses them, and
+	// the error says to upgrade.
+	crd := &unstructured.Unstructured{}
+	crd.SetAPIVersion("apiextensions.k8s.io/v1")
+	crd.SetKind("CustomResourceDefinition")
+	if err := c.Get(ctx, types.NamespacedName{Name: "clusters.postgresql.cnpg.io"}, crd); err != nil {
+		t.Fatal(err)
+	}
+	hasKeys := strings.Contains(mustJSON(t, crd.Object["spec"]), `"podFailureDomainKeys"`)
+	on := []string{"cluster", "sync", "set", "pg", "--number", "1", "--failover-quorum"}
+	if !hasKeys {
+		_, _, err := run(t, append(append(on, "--pod-failure-domain-keys", "topology.kubernetes.io/zone"), k...)...)
+		if err == nil || !strings.Contains(err.Error(), "predates failure-domain keys") {
+			t.Fatalf("keys on an older CNPG: %v", err)
+		}
+	} else {
+		on = append(on, "--pod-failure-domain-keys", "topology.kubernetes.io/zone")
+	}
+	out, errOut, err := run(t, append(on, k...)...)
 	if err != nil {
 		t.Fatalf("turn on: %v\n%s\n%s", err, out, errOut)
 	}
 	sy := get("pg").Spec.PostgresConfiguration.Synchronous
-	if sy == nil || sy.Number != 1 || sy.Method != "any" || !sy.FailoverQuorum || sy.PodFailureDomainKeys[0] != "topology.kubernetes.io/zone" {
+	if sy == nil || sy.Number != 1 || sy.Method != "any" || !sy.FailoverQuorum || (hasKeys && sy.PodFailureDomainKeys[0] != "topology.kubernetes.io/zone") {
 		t.Fatalf("synchronous = %+v", sy)
 	}
-	if _, _, err := run(t, append([]string{"cluster", "sync", "set", "pg", "--number", "2", "--durability", "preferred", "--pod-failure-domain-keys", "none"}, k...)...); err != nil {
+	edit := []string{"cluster", "sync", "set", "pg", "--number", "2", "--durability", "preferred"}
+	if hasKeys {
+		edit = append(edit, "--pod-failure-domain-keys", "none")
+	}
+	if _, _, err := run(t, append(edit, k...)...); err != nil {
 		t.Fatalf("edit: %v", err)
 	}
 	if sy := get("pg").Spec.PostgresConfiguration.Synchronous; sy.Number != 2 || sy.DataDurability != "preferred" || len(sy.PodFailureDomainKeys) != 0 {
@@ -67,7 +90,7 @@ func TestSyncAgainstAPIServer(t *testing.T) {
 	if err != nil || !strings.Contains(out, "deprecated") {
 		t.Fatalf("show legacy: %v\n%s", err, out)
 	}
-	if _, errOut, err := run(t, append([]string{"cluster", "sync", "set", "legacy", "--node-failure-domain-keys", "topology.kubernetes.io/zone"}, k...)...); err != nil {
+	if _, errOut, err := run(t, append([]string{"cluster", "sync", "set", "legacy", "--failover-quorum"}, k...)...); err != nil {
 		t.Fatalf("migrate: %v\n%s", err, errOut)
 	}
 	lg := get("legacy")
