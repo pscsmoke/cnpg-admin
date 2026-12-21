@@ -63,6 +63,23 @@ uploads one artifact per build, on the run's summary page:
 
 The build log is uploaded even when the build fails.
 
+## Releasing
+
+1. Check that CI and E2E passed on the `main` commit to release.
+2. Tag it and push the tag:
+
+   ```sh
+   git tag -a v0.1.0 -m "cnpg-admin v0.1.0" && git push origin v0.1.0
+   ```
+
+3. The Build workflow builds the tag and puts the binaries, SBOMs, Headlamp
+   plugin, image archive and one `SHA256SUMS` on a draft release with
+   generated notes (`hack/release.sh`). A tag with a dash, such as
+   `v0.2.0-rc.1`, is marked as a pre-release.
+4. Edit the notes and publish the draft on GitHub.
+
+Re-running the workflow updates a draft, and never a published release.
+
 ## Rules of the codebase
 
 - `internal/core` holds all Kubernetes and CNPG logic. `internal/cli`,
