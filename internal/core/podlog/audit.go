@@ -61,6 +61,10 @@ func ParseAudit(raw string) (AuditEntry, bool) {
 		Class: str(a["class"]), Command: str(a["command"]), ObjectType: str(a["object_type"]), ObjectName: str(a["object_name"]),
 		Statement: str(a["statement"]), Parameter: str(a["parameter"]),
 	}
+	for _, f := range []*string{&e.Time, &e.Pod, &e.User, &e.Database, &e.Client, &e.AuditType, &e.StatementID, &e.SubstatementID,
+		&e.Class, &e.Command, &e.ObjectType, &e.ObjectName, &e.Statement, &e.Parameter} {
+		*f = Clean(*f)
+	}
 	if len(e.Statement) > maxLine {
 		e.Statement = e.Statement[:maxLine] + "…"
 	}

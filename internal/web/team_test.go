@@ -340,6 +340,7 @@ func TestTeamSignInRefusals(t *testing.T) {
 		{"not in an allowed group", map[string]any{"email": "eve@example.com", "groups": []string{"eng"}}, "not in a group"},
 		{"no username claim", map[string]any{"groups": []string{"dba"}}, "no &#34;email&#34; claim"},
 		{"unverified email", map[string]any{"email": "eve@example.com", "email_verified": false, "groups": "dba"}, "not verified"},
+		{"unverified email as a string", map[string]any{"email": "eve@example.com", "email_verified": "false", "groups": "dba"}, "not verified"},
 	}
 	for _, c := range cases {
 		sc, w := h.signIn(c.claims, "/")
@@ -394,5 +395,46 @@ func TestTeamMetricsCollectorsPerPerson(t *testing.T) {
 	a1, a2, b := get("alice"), get("alice"), get("bob")
 	if a1 != a2 || a1 == b {
 		t.Fatalf("collectors: alice %p %p, bob %p", a1, a2, b)
+	}
+}
+
+// The audit file holds everyone's changes and RBAC does not cover it, so in
+// team mode a person reads only their own records.
+func TestTeamAuditLogShowsOnlyOwnRecords(t *testing.T) {
+	h := newTeamHarness(t, nil, pgCluster())
+	log := &audit.File{Path: h.auditPath}
+	for _, u := range []string{"oidc:alice@example.com", "oidc:bob@example.com", "oidc:alice@example.com.evil"} {
+		rec := audit.Record{ID: u, Time: h.now, Interface: audit.Web, Actor: audit.Actor{KubeUser: u, Source: SourceOIDC},
+			Entry: audit.Entry{Action: "database.drop", Namespace: "secret-ns", Cluster: "pg", Title: "by " + u}, Result: audit.Applied}
+		if err := log.Append(&rec); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sc, _ := h.signIn(map[string]any{"email": "alice@example.com", "email_verified": true, "groups": []string{"dba"}}, "/")
+	if sc == nil {
+		t.Fatal("no session")
+	}
+	// A filter in the request cannot widen it.
+	for _, path := range []string{"/api/audit", "/api/audit?actor=bob", "/api/audit?actor="} {
+		w := h.send("GET", path, []*http.Cookie{sc}, nil)
+		if w.Code != http.StatusOK {
+			t.Fatalf("%s: %d %s", path, w.Code, w.Body)
+		}
+		if body := w.Body.String(); strings.Contains(body, "bob@example.com") || strings.Contains(body, ".evil") {
+			t.Errorf("%s shows other people's records: %s", path, body)
+		}
+	}
+	if w := h.send("GET", "/api/audit", []*http.Cookie{sc}, nil); !strings.Contains(w.Body.String(), "by oidc:alice@example.com") {
+		t.Errorf("own record missing: %s", w.Body)
+	}
+	if w := h.send("GET", "/api/audit", nil, nil); w.Code != http.StatusUnauthorized {
+		t.Errorf("anonymous audit read: %d", w.Code)
+	}
+}
+
+func TestTeamHTTPSSetsHSTS(t *testing.T) {
+	h := newTeamHarness(t, nil)
+	if w := h.send("GET", "/", nil, nil); w.Header().Get("Strict-Transport-Security") == "" {
+		t.Error("no Strict-Transport-Security header behind an https external URL")
 	}
 }

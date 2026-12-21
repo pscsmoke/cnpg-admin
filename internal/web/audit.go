@@ -49,6 +49,18 @@ func (s *Server) auditLog(w http.ResponseWriter, r *http.Request) {
 		Action: q.Get("action"), Context: q.Get("context"), Namespace: q.Get("namespace"), Cluster: q.Get("cluster"),
 		Actor: q.Get("actor"), Result: q.Get("result"), Interface: q.Get("via"), Limit: 500,
 	}
+	if s.team {
+		// The file holds every person's changes in every namespace, and
+		// Kubernetes RBAC does not cover it. In team mode each person
+		// sees their own records; the shared view is the cluster's
+		// Events, which RBAC does cover.
+		id := identityOf(r)
+		if id == nil || id.User == "" {
+			writeJSON(w, http.StatusUnauthorized, apiError{Error: "not signed in", Code: "login"})
+			return
+		}
+		f.KubeUser = id.User
+	}
 	if v := q.Get("since"); v != "" {
 		d, err := time.ParseDuration(v)
 		if err != nil || d <= 0 {

@@ -11,6 +11,21 @@ metadata:
 stringData:
   client-secret: "<your OIDC client secret>"
 ---
+# The audit log: every change and password reveal made through the
+# dashboard. cnpg-admin refuses to change anything when it cannot write
+# this file, and the container's own filesystem is read-only, so it needs
+# a volume. A PersistentVolumeClaim keeps the log across restarts.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: cnpg-admin-audit
+  namespace: cnpg-admin
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 1Gi
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -31,6 +46,7 @@ spec:
       serviceAccountName: cnpg-admin
       securityContext:
         runAsNonRoot: true
+        fsGroup: 65532
         seccompProfile:
           type: RuntimeDefault
       containers:
@@ -41,6 +57,7 @@ spec:
             - --auth=oidc
             - --in-cluster
             - --addr=:8484
+            - --audit-log=/var/lib/cnpg-admin/audit.jsonl
             - --external-url=https://cnpg-admin.example.com
             - --oidc-issuer=https://login.example.com
             - --oidc-client-id=cnpg-admin
@@ -64,6 +81,9 @@ spec:
               httpHeaders:
                 - name: Host
                   value: cnpg-admin.example.com
+          volumeMounts:
+            - name: audit
+              mountPath: /var/lib/cnpg-admin
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -73,6 +93,10 @@ spec:
             requests:
               cpu: 50m
               memory: 64Mi
+      volumes:
+        - name: audit
+          persistentVolumeClaim:
+            claimName: cnpg-admin-audit
 ---
 apiVersion: v1
 kind: Service

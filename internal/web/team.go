@@ -327,10 +327,10 @@ func (t *teamAuth) mapClaims(claims map[string]any) (*Identity, error) {
 		return nil, fmt.Errorf("your ID token has no %q claim, which this server uses as your Kubernetes user name", t.cfg.UsernameClaim)
 	}
 	if t.cfg.UsernameClaim == "email" {
-		if v, ok := claims["email_verified"]; ok {
-			if b, isBool := v.(bool); isBool && !b {
-				return nil, errors.New("your email address is not verified with the identity provider")
-			}
+		// Present and anything but true is unverified. Some providers send
+		// the string "false", which must not pass as verified.
+		if v, ok := claims["email_verified"]; ok && v != true && v != "true" {
+			return nil, errors.New("your email address is not verified with the identity provider")
 		}
 	}
 	var groups []string

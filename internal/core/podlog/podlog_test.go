@@ -70,3 +70,25 @@ func TestReadChecksTheInstance(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+func TestParseStripsTerminalControls(t *testing.T) {
+	// A JSON log line decodes \u001b into a real escape character.
+	raw := `{"level":"info","ts":"2026-01-02T03:04:05Z","logger":"postgres","msg":"record","record":{"error_severity":"ERROR","user_name":"app","database_name":"db","message":"syntax error \u001b]0;owned\u0007\u001b[2J\r\u009b31m","query":"select 1\n\tfrom t"}}`
+	l := Parse(raw)
+	for _, r := range l.String() {
+		if r == 0x1b || r == 0x07 || r == '\r' || r == 0x9b {
+			t.Fatalf("control character %U left in %q", r, l.String())
+		}
+	}
+	if !strings.Contains(l.Message, "select 1\n\tfrom t") {
+		t.Errorf("tabs and newlines must stay: %q", l.Message)
+	}
+	if got := Parse("plain \x1b[31mred"); strings.ContainsRune(got.Message, 0x1b) {
+		t.Errorf("plain line kept an escape: %q", got.Message)
+	}
+	a := `{"logger":"pgaudit","msg":"record","record":{"user_name":"a\u001bpp","database_name":"db","audit":{"class":"DDL","command":"CREATE TABLE","statement":"create table x\u001b[2J()"}}}`
+	e, ok := ParseAudit(a)
+	if !ok || strings.ContainsRune(e.Statement+e.User, 0x1b) {
+		t.Errorf("pgaudit entry kept an escape: %+v ok=%v", e, ok)
+	}
+}

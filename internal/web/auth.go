@@ -47,6 +47,9 @@ type guard struct {
 	local *Identity
 	// team, when set, replaces the token with OIDC sessions.
 	team *teamAuth
+	// https is true when people reach the server over HTTPS (team mode
+	// with an https external URL); browsers are then told to keep to it.
+	https bool
 }
 
 func newGuard(token string, allowedHosts []string) *guard {
@@ -96,6 +99,9 @@ func (g *guard) originOK(r *http.Request) bool {
 func (g *guard) wrap(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		securityHeaders(w)
+		if g.https {
+			w.Header().Set("Strict-Transport-Security", "max-age=31536000")
+		}
 		if !g.hostOK(r) {
 			http.Error(w, "unexpected Host header; open the link cnpg-admin printed, or pass --allowed-host", http.StatusMisdirectedRequest)
 			return

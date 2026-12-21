@@ -125,7 +125,9 @@ type Filter struct {
 	Namespace string
 	Cluster   string
 	// Actor matches the Kubernetes user or the local account, ignoring case.
-	Actor     string
+	Actor string
+	// KubeUser, when set, keeps only records by exactly this Kubernetes user.
+	KubeUser  string
 	Result    string
 	Interface string
 	// Limit keeps only the newest records; 0 keeps all.
@@ -142,6 +144,7 @@ func (f Filter) Match(r Record) bool {
 	case f.Namespace != "" && r.Namespace != f.Namespace:
 	case f.Cluster != "" && r.Cluster != f.Cluster:
 	case f.Actor != "" && !strings.Contains(strings.ToLower(r.Actor.KubeUser+" "+r.Actor.OSUser), strings.ToLower(f.Actor)):
+	case f.KubeUser != "" && r.Actor.KubeUser != f.KubeUser:
 	case f.Result != "" && r.Result != f.Result:
 	case f.Interface != "" && r.Interface != f.Interface:
 	default:

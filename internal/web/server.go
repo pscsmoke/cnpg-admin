@@ -122,6 +122,7 @@ func New(cfg Config) (*Server, error) {
 			return nil, err
 		}
 		g.team = t
+		g.https = t.secure
 		g.hosts[strings.ToLower(t.externalHost())] = true
 	}
 	s.team = g.team != nil
