@@ -226,7 +226,48 @@ export interface Database {
   message?: string
   extensions?: string[]
   schemas?: string[]
+  grants?: Grant[]
   created: string
+}
+
+export interface Grant {
+  schema?: string
+  privilege: string
+  role: string
+  type: 'grant' | 'revoke'
+}
+
+export interface StoreServer {
+  name: string
+  firstRecoverability?: string
+  lastSuccessful?: string
+  lastFailed?: string
+}
+
+export interface StoreInfo {
+  namespace: string
+  name: string
+  provider: 's3' | 'azure' | 'gcs' | ''
+  destinationPath: string
+  endpointURL?: string
+  endpointCA?: string
+  auth: string
+  secret?: string
+  retention?: string
+  walCompression?: string
+  dataCompression?: string
+  encryption?: string
+  maxParallel?: number
+  clusters: string[]
+  servers: StoreServer[]
+  created: string
+  error?: string
+}
+
+export interface BackupTargets {
+  stores: StoreInfo[]
+  inCore: { namespace: string; name: string; destinationPath: string; retention?: string }[]
+  pluginMissing: boolean
 }
 
 export interface Role {
@@ -483,7 +524,7 @@ export interface VersionInfo {
 }
 
 
-export type Effect = 'reload' | 'restart' | 'rolling update' | 'volume resize' | ''
+export type Effect = 'reload' | 'restart' | 'rolling update' | 'in-place resize' | 'volume resize' | ''
 
 export interface FieldChange {
   field: string
@@ -518,6 +559,7 @@ export interface ClusterConfig {
   walStorageSize?: string
   primaryUpdateStrategy: string
   primaryUpdateMethod: string
+  resourcesUpdateStrategy: string
   catalog?: ParameterInfo[]
 }
 

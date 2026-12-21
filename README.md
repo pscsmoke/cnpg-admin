@@ -118,6 +118,11 @@ cnpg-admin role create readers -c pg-main                               # a grou
 cnpg-admin role create alice -c pg-main --login --in-role readers --password-secret alice-pg
 cnpg-admin database create orders -c pg-main --owner orders_app --extension pg_stat_statements --schema sales
 
+cnpg-admin database grant orders -c pg-main --privilege connect,temporary --role orders_app   # CNPG 1.31+
+cnpg-admin database revoke orders -c pg-main --privilege connect --role public
+cnpg-admin database grant orders -c pg-main --schema sales --privilege usage --role readers
+cnpg-admin database grants orders -c pg-main           # what the resource grants and revokes
+
 cnpg-admin database drop orders -c pg-main --dry-run   # show and check only
 cnpg-admin database drop orders -c pg-main             # asks you to type "orders"
 cnpg-admin role drop alice -c pg-main --keep           # stop managing; the role stays
@@ -274,6 +279,35 @@ archive (`--server-name` keeps the old major's archive clean). Asking for the
 old image after a failed upgrade plans a rollback. `--import` instead creates a
 new cluster that loads every database and role with pg_dump and leaves the
 source alone. In the TUI press `U`; in the web dashboard use the Upgrade tab.
+### Backup targets (Barman Cloud plugin ObjectStores)
+
+```sh
+ACCESS_KEY_ID=... ACCESS_SECRET_KEY=... cnpg-admin backup target create s3-main \
+    --destination s3://acme-pg-backups/prod --credentials-from-env --retention 30d --wal-compression zstd -n db
+cnpg-admin backup target create minio --destination s3://pg/backups --endpoint https://minio.minio:9000 \
+    --endpoint-ca minio-ca --secret minio-creds -n db
+cnpg-admin backup target create eks --destination s3://acme-pg/prod --auth iam -n db          # IRSA / Pod Identity
+cnpg-admin backup target create aks --destination https://acme.blob.core.windows.net/pg/prod --auth azure-ad -n db
+cnpg-admin backup target create gke --destination gs://acme-pg/prod --auth gke -n db
+cnpg-admin backup target list -A                       # stores, their clusters, and clusters still on in-core
+cnpg-admin backup target attach pg-main --store s3-main -n db
+cnpg-admin backup target edit s3-main --credentials-from-env -n db    # rotate keys
+cnpg-admin backup target migrate pg-legacy -n db       # in-core barmanObjectStore -> plugin, same bucket
+cnpg-admin backup target detach pg-main -n db
+cnpg-admin backup target delete s3-main -n db          # the bucket's files stay
+```
+
+A backup target is an `ObjectStore` of the Barman Cloud plugin, in the same
+namespace as its clusters. Credentials come from an existing Secret or are
+written to a new one from the environment or files (`--credential-file
+gcsCredentials=key.json`), never from flags, and are never shown or logged.
+Attaching sets the plugin as the cluster's WAL archiver (the operator adds a
+sidecar, so pods roll). In-core Barman Cloud is removed in CNPG 1.32:
+`migrate` copies its configuration and retention into an ObjectStore, switches
+the cluster with the same server name and moves its schedules to the plugin.
+In the TUI press `B`, then `t` (attach), `T` (stop archiving) or `m`
+(migrate); the web dashboard's Backups tab also creates and edits targets.
+
 ### Configuration: parameters, CPU and memory, volume sizes
 
 ```sh
@@ -283,7 +317,13 @@ cnpg-admin cluster config set orders shared_buffers=2GB --memory-request 8Gi --m
 cnpg-admin cluster config set orders --unset max_wal_size --dry-run
 cnpg-admin cluster config set orders --storage-size 100Gi --wal-storage-size 20Gi
 cnpg-admin cluster config set orders --cpu-limit none       # remove the CPU limit
+cnpg-admin cluster config set orders --resources-update-strategy inPlace --cpu-request 4   # resize running pods
+cnpg-admin cluster reload orders -n db                      # as kubectl cnpg reload: reread Secrets/ConfigMaps
 ```
+
+With `--resources-update-strategy inPlace` (CNPG 1.31+ on Kubernetes 1.33+)
+CPU and memory changes are marked **in-place resize**: the running pods are
+resized and only recreated when their node cannot fit the new size.
 
 One JSON patch changes `spec.postgresql.parameters`, `spec.resources`,
 `spec.storage.size` and `spec.walStorage.size`. The plan shows a diff, each

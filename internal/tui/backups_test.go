@@ -125,3 +125,40 @@ func TestBackupsScreenSchedules(t *testing.T) {
 		t.Fatalf("esc should go back: %v", m.os.stage)
 	}
 }
+
+func TestBackupTargetKeysAndReload(t *testing.T) {
+	m, c, _ := newOperateModel(t)
+	sel, _ := m.Selected()
+	m = pressExec(m, "O")
+	m = pressExec(m, "R")
+	if m.os.stage != oReview || !strings.Contains(screen(m), "Reload cluster "+sel.Name) {
+		t.Fatalf("R should plan a reload:\n%s", screen(m))
+	}
+	m = pressExec(m, "y")
+	var cl cnpgv1.Cluster
+	if err := c.Get(context.Background(), types.NamespacedName{Namespace: sel.Namespace, Name: sel.Name}, &cl); err != nil || cl.Annotations[cluster.ReloadAnnotation] == "" {
+		t.Fatalf("annotations = %v, %v", cl.Annotations, err)
+	}
+
+	m = pressExec(m, "B")
+	if !strings.Contains(screen(m), "Target") {
+		t.Fatalf("screen:\n%s", screen(m))
+	}
+	m = pressExec(m, "t")
+	if m.os.stage != oTarget {
+		t.Fatalf("t should ask for a store: %v", m.os.stage)
+	}
+	for range 40 {
+		m = press(m, "backspace")
+	}
+	m = typeText(m, "nope")
+	m = pressExec(m, "enter")
+	if !strings.Contains(screen(m), "nope") {
+		t.Fatalf("screen:\n%s", screen(m))
+	}
+	m = press(m, "esc")
+	m = pressExec(m, "m")
+	if !strings.Contains(screen(m), "does not use in-core Barman Cloud") {
+		t.Fatalf("screen:\n%s", screen(m))
+	}
+}

@@ -12,6 +12,7 @@ import (
 //	-work_mem                          unset a parameter
 //	resources.requests.memory=8Gi      CPU and memory ("none" removes a value)
 //	storage.size=50Gi walStorage.size=20Gi
+//	resourcesUpdateStrategy=inPlace     resize CPU and memory in place
 //
 // Values with spaces go in single or double quotes.
 func ParseEdits(line string) (ConfigRequest, error) {
@@ -55,6 +56,8 @@ func ParseEdits(line string) (ConfigRequest, error) {
 			req.StorageSize = v
 		case "walStorage.size":
 			req.WALStorageSize = v
+		case "resourcesUpdateStrategy":
+			req.ResourcesUpdateStrategy = v
 		default:
 			k = strings.TrimPrefix(k, "postgresql.parameters.")
 			if req.Set == nil {

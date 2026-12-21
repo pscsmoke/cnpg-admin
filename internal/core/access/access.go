@@ -29,7 +29,10 @@ type Result struct {
 	Reason  string `json:"reason,omitempty"`
 }
 
-const cnpgGroup = "postgresql.cnpg.io"
+const (
+	cnpgGroup   = "postgresql.cnpg.io"
+	barmanGroup = "barmancloud.cnpg.io"
+)
 
 // ClusterChecks are the questions behind the actions on one cluster.
 // appSecret and superuserSecret name the credential Secrets; an empty name
@@ -40,6 +43,7 @@ func ClusterChecks(namespace, cluster, appSecret, superuserSecret string) []Chec
 		{Key: "restore", Verb: "create", Group: cnpgGroup, Resource: "clusters", Namespace: namespace},
 		{Key: "createDatabase", Verb: "create", Group: cnpgGroup, Resource: "databases", Namespace: namespace},
 		{Key: "dropDatabase", Verb: "delete", Group: cnpgGroup, Resource: "databases", Namespace: namespace},
+		{Key: "editDatabase", Verb: "patch", Group: cnpgGroup, Resource: "databases", Namespace: namespace},
 		{Key: "createRole", Verb: "create", Group: cnpgGroup, Resource: "databaseroles", Namespace: namespace},
 		{Key: "dropRole", Verb: "delete", Group: cnpgGroup, Resource: "databaseroles", Namespace: namespace},
 		{Key: "editCluster", Verb: "patch", Group: cnpgGroup, Resource: "clusters", Namespace: namespace, Name: cluster},
@@ -50,6 +54,13 @@ func ClusterChecks(namespace, cluster, appSecret, superuserSecret string) []Chec
 		{Key: "createSchedule", Verb: "create", Group: cnpgGroup, Resource: "scheduledbackups", Namespace: namespace},
 		{Key: "editSchedule", Verb: "patch", Group: cnpgGroup, Resource: "scheduledbackups", Namespace: namespace},
 		{Key: "deleteSchedule", Verb: "delete", Group: cnpgGroup, Resource: "scheduledbackups", Namespace: namespace},
+		// Backup targets: Barman Cloud plugin ObjectStores (and the
+		// credentials Secret a new one may come with).
+		{Key: "listObjectStores", Verb: "list", Group: barmanGroup, Resource: "objectstores", Namespace: namespace},
+		{Key: "createObjectStore", Verb: "create", Group: barmanGroup, Resource: "objectstores", Namespace: namespace},
+		{Key: "editObjectStore", Verb: "patch", Group: barmanGroup, Resource: "objectstores", Namespace: namespace},
+		{Key: "deleteObjectStore", Verb: "delete", Group: barmanGroup, Resource: "objectstores", Namespace: namespace},
+		{Key: "createSecret", Verb: "create", Group: "", Resource: "secrets", Namespace: namespace},
 		{Key: "switchover", Verb: "patch", Group: cnpgGroup, Resource: "clusters/status", Namespace: namespace, Name: cluster},
 		{Key: "scale", Verb: "patch", Group: cnpgGroup, Resource: "clusters", Namespace: namespace, Name: cluster},
 		// Hibernation, fencing, the rolling restart and replica cluster

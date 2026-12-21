@@ -138,6 +138,7 @@ func (m Model) configView() string {
 	b.WriteString(row("Storage", st))
 	b.WriteString(row("WAL storage", or(c.WALStorageSize, "on the data volume")))
 	b.WriteString(row("Primary update", c.PrimaryUpdateStrategy+", "+c.PrimaryUpdateMethod))
+	b.WriteString(row("Resources update", c.ResourcesUpdateStrategy))
 
 	names := o.paramNames()
 	b.WriteString("\n" + headStyle.Render("Parameters") + dimStyle.Render("  spec.postgresql.parameters, on top of the operator's defaults") + "\n")
@@ -169,6 +170,6 @@ func (m Model) configView() string {
 		b.WriteString(errStyle.Render("  ✗ "+o.err.Error()) + "\n")
 	}
 	b.WriteString(headStyle.Render("Edit ") + o.editIn.View() + "\n")
-	b.WriteString(dimStyle.Render("  name=value sets · -name unsets · resources.requests.cpu= resources.limits.memory= (none removes) · storage.size= walStorage.size="))
+	b.WriteString(dimStyle.Render("  name=value sets · -name unsets · resources.requests.cpu= resources.limits.memory= (none removes) · storage.size= walStorage.size= · resourcesUpdateStrategy=inPlace"))
 	return b.String()
 }

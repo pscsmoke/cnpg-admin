@@ -86,6 +86,23 @@ func (m Model) backupsKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		o.cronIn.SetValue(sc.Spec)
 		o.cronIn.CursorEnd()
 		return m, o.cronIn.Focus()
+	case "t":
+		o.flash, o.err = "", nil
+		o.stage = oTarget
+		o.cronIn = newInput(253, "ObjectStore in "+s.Namespace)
+		if h := o.health(); h != nil && h.ObjectStore != nil {
+			o.cronIn.SetValue(h.ObjectStore.Name)
+			o.cronIn.CursorEnd()
+		}
+		return m, o.cronIn.Focus()
+	case "T":
+		return m.opsPlan(func(ctx context.Context, c client.Reader) (*change.Plan, error) {
+			return backup.PlanDetach(ctx, c, backup.DetachRequest{Namespace: s.Namespace, Cluster: s.Name})
+		})
+	case "m":
+		return m.opsPlan(func(ctx context.Context, c client.Reader) (*change.Plan, error) {
+			return backup.PlanMigrate(ctx, c, backup.MigrateRequest{Namespace: s.Namespace, Cluster: s.Name})
+		})
 	case "s":
 		sc, ok := o.selectedSchedule()
 		if !ok {
@@ -150,6 +167,29 @@ func (m Model) schedFormKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	return m, cmd
 }
 
+// targetKeys reads the ObjectStore to attach the cluster to.
+func (m Model) targetKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	o := &m.os
+	s := o.src
+	switch msg.String() {
+	case "esc":
+		o.stage, o.err = oBackups, nil
+		return m, nil
+	case "enter":
+		store := strings.TrimSpace(o.cronIn.Value())
+		if store == "" {
+			o.err = fmt.Errorf("type the name of an ObjectStore in %s (create one with: cnpg-admin backup target create, or in the web dashboard)", s.Namespace)
+			return m, nil
+		}
+		return m.opsPlan(func(ctx context.Context, c client.Reader) (*change.Plan, error) {
+			return backup.PlanAttach(ctx, c, backup.AttachRequest{Namespace: s.Namespace, Cluster: s.Name, Store: store})
+		})
+	}
+	var cmd tea.Cmd
+	o.cronIn, cmd = o.cronIn.Update(msg)
+	return m, cmd
+}
+
 func (m Model) backupsView() string {
 	o := m.os
 	now := m.cfg.Now()
@@ -187,6 +227,16 @@ func (m Model) backupsView() string {
 		wal = backupStyles[backup.Critical].Render("failing") + " " + h.WAL.Message
 	}
 	row("WAL", wal)
+	target := dimStyle.Render("none · t to attach an ObjectStore")
+	if st := h.ObjectStore; st != nil {
+		target = st.Name + dimStyle.Render(" (server "+st.ServerName+")")
+	}
+	for _, mt := range h.Methods {
+		if mt.Method == "barmanObjectStore" {
+			target = backupStyles[backup.Warning].Render("in-core Barman Cloud") + dimStyle.Render(" · removed in CNPG 1.32, m to migrate to the plugin")
+		}
+	}
+	row("Target", target)
 	last := "never"
 	if t := h.LastSuccessful; t != nil {
 		last = t.Local().Format("2006-01-02 15:04 MST") + " (" + output.HumanDuration(now.Sub(*t)) + " ago)"
@@ -260,6 +310,9 @@ func (m Model) backupsView() string {
 	case oSchedEdit:
 		sc, _ := o.selectedSchedule()
 		b.WriteString("\n" + headStyle.Render("New cron for "+sc.Name+" ") + o.cronIn.View())
+	case oTarget:
+		b.WriteString("\n" + headStyle.Render("Archive to ObjectStore ") + o.cronIn.View() + "\n")
+		b.WriteString(dimStyle.Render("  the Barman Cloud plugin becomes the WAL archiver; pods are recreated one by one"))
 	}
 	return strings.TrimRight(b.String(), "\n")
 }

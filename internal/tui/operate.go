@@ -70,6 +70,7 @@ const (
 	oBackups
 	oSchedNew
 	oSchedEdit
+	oTarget
 	oPoolers
 	oPoolerNew
 	oUpgrade
@@ -269,7 +270,7 @@ func (m Model) updateOperate(msg tea.Msg) (tea.Model, tea.Cmd) {
 		o.flash = "✓ " + o.plan.Title + ". The operator carries it out next."
 		back := oMain
 		switch o.from {
-		case oBackups, oSchedNew, oSchedEdit:
+		case oBackups, oSchedNew, oSchedEdit, oTarget:
 			back = oBackups
 		case oPoolers, oPoolerNew:
 			back = oPoolers
@@ -367,6 +368,8 @@ func (m Model) operateKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.backupsKeys(msg)
 	case oSchedNew, oSchedEdit:
 		return m.schedFormKeys(msg)
+	case oTarget:
+		return m.targetKeys(msg)
 	case oPoolers:
 		return m.poolersKeys(msg)
 	case oPoolerNew:
@@ -413,6 +416,12 @@ func (m Model) operateKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.startUpgrade()
 	case "e":
 		return m.openConfig()
+	case "R":
+		s := o.src
+		now := m.cfg.Now()
+		return m.opsPlan(func(ctx context.Context, c client.Reader) (*change.Plan, error) {
+			return cluster.PlanReload(ctx, c, cluster.ReloadRequest{Namespace: s.Namespace, Cluster: s.Name}, now)
+		})
 	case "b":
 		s := o.src
 		now := m.cfg.Now()
@@ -801,7 +810,7 @@ func (m Model) operateView() string {
 		return b.String() + m.logsView()
 	case oCreds:
 		return b.String() + m.credsView()
-	case oBackups, oSchedNew, oSchedEdit:
+	case oBackups, oSchedNew, oSchedEdit, oTarget:
 		return b.String() + m.backupsView()
 	case oPoolers, oPoolerNew:
 		return b.String() + m.poolersView()
@@ -1059,7 +1068,7 @@ func (m Model) operateFooter() string {
 	var keys string
 	switch m.os.stage {
 	case oMain:
-		return dimStyle.Render(ansi.Truncate("↑/↓ instance · b back up now · B backups · w switch over · i scale · l logs · a query audit · c credentials · D report · r reload · esc back", m.width, "…")) + "\n" +
+		return dimStyle.Render(ansi.Truncate("↑/↓ instance · b back up now · B backups · w switch over · i scale · l logs · a query audit · c credentials · D report · r refresh · R reload · esc back", m.width, "…")) + "\n" +
 			dimStyle.Render(ansi.Truncate("e config · x/X restart instance/cluster · f/F fence instance/all · h hibernate · p promote/demote · P poolers · u upgrade · d delete cluster", m.width, "…"))
 	case oScale:
 		keys = "+/- or type · enter check · esc cancel"
@@ -1076,11 +1085,13 @@ func (m Model) operateFooter() string {
 	case oCreds:
 		keys = "v show/hide password · s app/superuser · esc back"
 	case oBackups:
-		keys = "↑/↓ schedule · n new schedule · e edit cron · s suspend/resume · x delete · b back up now · r reload · esc back"
+		keys = "↑/↓ schedule · n new schedule · e edit cron · s suspend/resume · x delete · b back up now · t backup target · T stop archiving · m migrate in-core · r reload · esc back"
 	case oSchedNew:
 		keys = "type the cron (6 fields, seconds first, or @daily) · tab method · enter check · esc cancel"
 	case oSchedEdit:
 		keys = "type the new cron · enter check · esc cancel"
+	case oTarget:
+		keys = "type the ObjectStore name · enter check · esc cancel"
 	case oPoolers:
 		keys = "↑/↓ pooler · n new · p pause/resume · +/- instances · t session/transaction · x delete · r reload · esc back"
 	case oPoolerNew:
