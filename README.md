@@ -466,7 +466,8 @@ cnpg-admin's audit lines carry `user=`. Single-user mode stays the default.
 CNPG_ADMIN_OIDC_CLIENT_SECRET=... cnpg-admin serve --auth oidc --in-cluster \
   --addr :8484 --external-url https://cnpg-admin.example.com \
   --oidc-issuer https://login.example.com --oidc-client-id cnpg-admin \
-  --oidc-groups-prefix oidc: --oidc-allowed-groups dba,platform
+  --oidc-username-prefix oidc: --oidc-groups-prefix oidc: \
+  --oidc-scopes profile,email,offline_access --oidc-allowed-groups dba,platform
 ```
 
 - Register `<external-url>/auth/callback` as the client's redirect URI.
@@ -478,6 +479,12 @@ CNPG_ADMIN_OIDC_CLIENT_SECRET=... cnpg-admin serve --auth oidc --in-cluster \
   object IDs as your bindings do; on EKS, match your access entries or
   OIDC identity provider config. Identities that map to a `system:` user or
   group are refused.
+- `--oidc-username-prefix` and `--oidc-groups-prefix` are required. The
+  server can act as anyone, so without a prefix a name that the identity
+  provider controls could match a user or group that already has rights in
+  the cluster. Pass `-` for no prefix, as for the API server, once you have
+  checked that cannot happen. The groups prefix is not needed with
+  `--oidc-groups-claim -`.
 - `--oidc-allowed-groups` admits only members of those groups.
 - cnpg-admin's own credentials (the pod's service account with `--in-cluster`,
   or a kubeconfig) need only `impersonate` on users and groups:
@@ -485,8 +492,15 @@ CNPG_ADMIN_OIDC_CLIENT_SECRET=... cnpg-admin serve --auth oidc --in-cluster \
   act as anyone, so guard the service account like a cluster-admin
   credential. [`deploy/team-mode/deployment.yaml`](deploy/team-mode/deployment.yaml)
   runs it (build the image with the `Dockerfile`); put HTTPS in front.
-- Sessions live in memory for `--session-ttl` (default 8h): run one replica,
-  and a restart signs everyone out. Group changes apply at the next sign-in.
+- Sessions live in memory for at most `--session-ttl` (default 8h): run one
+  replica, and a restart signs everyone out.
+- Every `--session-recheck` (default 15m) a session is checked again with
+  the provider, using its refresh token. Someone removed there, or from the
+  allowed groups, is signed out, and group changes take effect. Add
+  `offline_access` to `--oidc-scopes` so the provider gives a refresh token
+  (Google uses `access_type=offline` instead and is not covered). Without
+  one a sign-in lasts at most one hour, and signing in again is the check.
+  If the provider is unreachable a session carries on for up to an hour.
   A plan can only be viewed and applied by the person who made it.
 - The audit log is one file on the server, so point `--audit-log` at a
   volume that outlives the pod (the Deployment mounts one). Kubernetes RBAC

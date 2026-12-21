@@ -63,8 +63,14 @@ spec:
             - --oidc-client-id=cnpg-admin
             # Match your API server's OIDC settings so RoleBindings line up.
             - --oidc-username-claim=email
+            # Both prefixes are required ("-" for none). Without them a name
+            # from the provider could match an existing user or group.
+            - --oidc-username-prefix=oidc:
             - --oidc-groups-prefix=oidc:
             - --oidc-allowed-groups=dba,platform
+            # offline_access asks for a refresh token, so each session is
+            # checked again with the provider every 15 minutes.
+            - --oidc-scopes=profile,email,offline_access
           env:
             - name: CNPG_ADMIN_OIDC_CLIENT_SECRET
               valueFrom:
