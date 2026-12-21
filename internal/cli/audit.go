@@ -160,14 +160,34 @@ func newAuditLogCommand(g *globalOptions) *cobra.Command {
 }
 
 func newAuditVerifyCommand(g *globalOptions) *cobra.Command {
-	return &cobra.Command{
+	var events bool
+	cmd := &cobra.Command{
 		Use:   "verify",
 		Short: "Check that no audit record was edited, removed or inserted",
 		Long: `Check the hash chain of the audit log. Each record carries the SHA-256 of
 the line before it, so a change to any line breaks the chain at the next
-one. Lines cut from the end cannot be seen this way: the last hash is
-printed so you can keep it elsewhere and compare later. Exits with status 3
-when the chain is broken.`,
+one.
+
+The chain alone shows careless edits only: someone able to write the file
+can change a record and recompute every hash after it. Two things close
+that gap:
+
+  - A key (--audit-key-file, or $CNPG_ADMIN_AUDIT_KEY) signs each record as
+    it is written. Keep it where the file's writers cannot read it, and
+    pass it here to check the signatures.
+  - --events compares the file with the Events cnpg-admin wrote on each
+    cluster, which carry a hash of the file at that point. Kubernetes
+    stores them, so a rewritten or shortened file does not match. Events
+    last about an hour unless you ship them elsewhere.
+
+Lines cut from the end cannot otherwise be seen: the last hash is printed
+so you can keep it elsewhere and compare later. Actions that were started
+and have no recorded outcome are listed; cnpg-admin stopped before it could
+write one, so check whether they took effect. Exits with status 3 when a
+check fails.`,
+		Example: `  cnpg-admin audit verify
+  cnpg-admin audit verify --audit-key-file /etc/cnpg-admin/audit.key
+  cnpg-admin audit verify --events --context prod-eu,prod-us`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			fm, err := g.format()
@@ -181,22 +201,62 @@ when the chain is broken.`,
 			if path == "" {
 				return errors.New("the audit log is off; name a file to check with --audit-log")
 			}
-			rep, last, err := audit.Verify(path)
+			key, err := audit.ResolveKey(g.auditKey)
 			if err != nil {
 				return err
 			}
+			rep, last, err := audit.Verify(path, key)
+			if err != nil {
+				return err
+			}
+			anchored := -1
+			if events {
+				evs, _, lerr := listAcross(cmd, g, func(ctx context.Context, clients *kube.Clients) ([]audit.ClusterEvent, error) {
+					return audit.ListEvents(ctx, clients, "")
+				})
+				if lerr != nil && evs == nil {
+					return lerr
+				}
+				if lerr != nil {
+					rep.Notes = append(rep.Notes, "some Events could not be read: "+lerr.Error())
+				}
+				problems, matched, cerr := audit.CheckAnchors(path, audit.Anchors(evs))
+				if cerr != nil {
+					return cerr
+				}
+				rep.Problems = append(rep.Problems, problems...)
+				anchored = matched
+			}
 			out := cmd.OutOrStdout()
 			if fm != output.Table {
-				if err := output.Render(out, fm, map[string]any{"report": rep, "lastHash": last}); err != nil {
+				v := map[string]any{"report": rep, "lastHash": last}
+				if anchored >= 0 {
+					v["eventsMatched"] = anchored
+				}
+				if err := output.Render(out, fm, v); err != nil {
 					return err
 				}
 			} else {
-				fmt.Fprintf(out, "%s: %d record(s)\n", path, rep.Records)
+				fmt.Fprintf(out, "%s: %d line(s), %d signed\n", path, rep.Records, rep.Signed)
 				for _, p := range rep.Problems {
 					fmt.Fprintf(out, "  BROKEN: %s\n", p)
 				}
+				for _, u := range rep.Unfinished {
+					fmt.Fprintf(out, "  NO OUTCOME: %s\n", u)
+				}
+				for _, n := range rep.Notes {
+					fmt.Fprintf(out, "  note: %s\n", n)
+				}
 				if len(rep.Problems) == 0 {
-					fmt.Fprintln(out, "Chain intact.")
+					switch {
+					case rep.Signed > 0 && key != nil:
+						fmt.Fprintln(out, "Chain and signatures intact.")
+					default:
+						fmt.Fprintln(out, "Chain intact.")
+					}
+				}
+				if anchored >= 0 {
+					fmt.Fprintf(out, "Events matched: %d\n", anchored)
 				}
 				fmt.Fprintf(out, "Last hash: %s\n", orDash(last))
 			}
@@ -206,6 +266,8 @@ when the chain is broken.`,
 			return nil
 		},
 	}
+	cmd.Flags().BoolVar(&events, "events", false, "also compare the file with the audit Events on the clusters of --context (needs \"list\" on events in every namespace)")
+	return cmd
 }
 
 type eventsTable []audit.ClusterEvent

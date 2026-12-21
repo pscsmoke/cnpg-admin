@@ -93,7 +93,7 @@ func (s *Server) auditVerify(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusNotFound, apiError{Error: "the audit log is off", Code: "notFound"})
 		return
 	}
-	rep, last, err := audit.Verify(path)
+	rep, last, err := audit.Verify(path, s.cfg.Recorder.Log.Key)
 	if err != nil {
 		writeErr(w, err, http.StatusInternalServerError)
 		return

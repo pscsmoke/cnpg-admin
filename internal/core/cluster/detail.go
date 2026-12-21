@@ -75,8 +75,10 @@ type Detail struct {
 	// Fenced lists the fenced instances, "*" for all.
 	Fenced []string `json:"fenced"`
 	// FencedError is set when the fencing annotation cannot be read.
-	FencedError string  `json:"fencedError,omitempty"`
-	Events      []Event `json:"events"`
+	FencedError string `json:"fencedError,omitempty"`
+	// Maintenance is the node maintenance window.
+	Maintenance Maintenance `json:"maintenance"`
+	Events      []Event     `json:"events"`
 	// EventsError is set when events could not be read; the rest still shows.
 	EventsError string `json:"eventsError,omitempty"`
 }
@@ -100,6 +102,12 @@ func Get(ctx context.Context, c client.Reader, kubeContext, namespace, name stri
 		d.EventsError = err.Error()
 	}
 	d.Events = evs
+	var fq *cnpgv1.FailoverQuorum
+	var qerr error
+	if QuorumEnabled(&cl) {
+		fq, qerr = ReadQuorum(ctx, c, namespace, name)
+	}
+	d.applyReplication(AssessReplication(&cl, fq, qerr))
 	op := support.FindOperator(ctx, c, namespace, now)
 	d.Support = support.CheckCluster(&cl, &op, now)
 	if h, err := backup.CheckCluster(ctx, c, namespace, name, now, backup.HealthOptions{}); err == nil {
@@ -172,6 +180,7 @@ func Describe(cl *cnpgv1.Cluster, kubeContext string, now time.Time) *Detail {
 	} else if f != nil {
 		d.Fenced = f
 	}
+	d.Maintenance = MaintenanceOf(cl)
 	d.Instances = instances(cl)
 	for i := range d.Instances {
 		d.Instances[i].Fenced = IsFenced(d.Fenced, d.Instances[i].Name)

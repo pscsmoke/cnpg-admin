@@ -90,6 +90,18 @@ func (s *Server) planRestart(w http.ResponseWriter, r *http.Request) {
 		})
 }
 
+func (s *Server) planDestroy(w http.ResponseWriter, r *http.Request) {
+	lifecyclePlan(s, w, r, "instance.destroy",
+		func(q *cluster.DestroyRequest, ns, name string) { q.Namespace, q.Cluster = ns, name },
+		cluster.PlanDestroy)
+}
+
+func (s *Server) planMaintenance(w http.ResponseWriter, r *http.Request) {
+	lifecyclePlan(s, w, r, "cluster.maintenance",
+		func(q *cluster.MaintenanceRequest, ns, name string) { q.Namespace, q.Cluster = ns, name },
+		cluster.PlanMaintenance)
+}
+
 func (s *Server) planPromote(w http.ResponseWriter, r *http.Request) {
 	lifecyclePlan(s, w, r, "cluster.replica.promote",
 		func(q *cluster.PromoteRequest, ns, name string) { q.Namespace, q.Cluster = ns, name },
