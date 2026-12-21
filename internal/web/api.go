@@ -96,6 +96,7 @@ func (s *Server) routes(mux router) {
 	mux.HandleFunc("POST "+c+"/delete/plan", s.planDelete)
 	mux.HandleFunc("GET "+c+"/report", s.diagnostics)
 	mux.HandleFunc("GET "+c+"/metrics", s.clusterMetrics)
+	mux.HandleFunc("GET "+c+"/forecast", s.clusterForecast)
 	mux.HandleFunc("POST "+c+"/monitoring/setup", s.monitoringSetup)
 	mux.HandleFunc("POST "+c+"/monitoring/plan", s.planMonitoring)
 	mux.HandleFunc("GET "+c+"/monitoring/check", s.monitoringCheck)

@@ -100,7 +100,7 @@ func newClusterCommand(g *globalOptions) *cobra.Command {
 	}
 	list.Flags().StringVarP(&namespace, "namespace", "n", "", "namespace to list (default: the context's namespace)")
 	list.Flags().BoolVarP(&allNamespaces, "all-namespaces", "A", false, "list clusters in every namespace")
-	cmd.AddCommand(list, newCreateCommand(g), newImportCommand(g), newTuneCommand(g), newRestoreCommand(g), newSwitchoverCommand(g), newScaleCommand(g), newLogsCommand(g), newCredentialsCommand(g),
+	cmd.AddCommand(list, newCreateCommand(g), newImportCommand(g), newTuneCommand(g), newForecastCommand(g), newRestoreCommand(g), newSwitchoverCommand(g), newScaleCommand(g), newLogsCommand(g), newCredentialsCommand(g),
 		newHibernateCommand(g, true), newHibernateCommand(g, false), newFenceCommand(g, true), newFenceCommand(g, false),
 		newRestartCommand(g), newReloadCommand(g), newDestroyCommand(g), newMaintenanceCommand(g), newReplicaCommand(g), newOTelCommand(g, otel.KindCluster), newUpgradeCommand(g), newVersionInfoCommand(g), newQueryAuditCommand(g), newConfigCommand(g), newSyncCommand(g), newCheckCommand(g), newReplicationCommand(g), newDeleteCommand(g), newReportCommand(g), newServiceCommand(g), newSlotsCommand(g), newSchedulingCommand(g))
 	return cmd

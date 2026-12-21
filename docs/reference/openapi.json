@@ -1430,6 +1430,116 @@
         ],
         "type": "object"
       },
+      "ForecastResult": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "cluster": {
+            "type": "string"
+          },
+          "database": {
+            "$ref": "#/components/schemas/ForecastTrend"
+          },
+          "level": {
+            "type": "string"
+          },
+          "namespace": {
+            "type": "string"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "soonest": {
+            "type": "number"
+          },
+          "volumes": {
+            "items": {
+              "$ref": "#/components/schemas/ForecastVolume"
+            },
+            "type": "array"
+          },
+          "wal": {
+            "$ref": "#/components/schemas/ForecastTrend"
+          },
+          "window": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "cluster",
+          "level",
+          "namespace",
+          "volumes",
+          "window"
+        ],
+        "type": "object"
+      },
+      "ForecastTrend": {
+        "properties": {
+          "fit": {
+            "type": "number"
+          },
+          "in30Days": {
+            "type": "number"
+          },
+          "in90Days": {
+            "type": "number"
+          },
+          "now": {
+            "type": "number"
+          },
+          "perDay": {
+            "type": "number"
+          },
+          "points": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "fit",
+          "in30Days",
+          "in90Days",
+          "now",
+          "perDay",
+          "points"
+        ],
+        "type": "object"
+      },
+      "ForecastVolume": {
+        "properties": {
+          "daysUntilFull": {
+            "type": "number"
+          },
+          "fullAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "level": {
+            "type": "string"
+          },
+          "pod": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "usedPct": {
+            "$ref": "#/components/schemas/ForecastTrend"
+          }
+        },
+        "required": [
+          "level",
+          "pod",
+          "usedPct"
+        ],
+        "type": "object"
+      },
       "MaintenanceRequest": {
         "properties": {
           "asApp": {
@@ -3784,6 +3894,65 @@
         "summary": "Check a change with the API server (dry run) and return it as a plan to apply",
         "tags": [
           "cluster fence"
+        ]
+      }
+    },
+    "/api/v1/clusters/{ctx}/{ns}/{name}/forecast": {
+      "get": {
+        "operationId": "getClustersForecast",
+        "parameters": [
+          {
+            "description": "kubeconfig context",
+            "in": "path",
+            "name": "ctx",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "namespace",
+            "in": "path",
+            "name": "ns",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "CNPG cluster",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForecastResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "error"
+          }
+        },
+        "tags": [
+          "cluster forecast"
         ]
       }
     },

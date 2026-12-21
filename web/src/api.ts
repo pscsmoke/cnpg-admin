@@ -1110,3 +1110,34 @@ export interface TuningAdvice {
   fine?: string[]
   notes?: string[]
 }
+
+export interface ForecastTrend {
+  now: number
+  perDay: number
+  in30Days: number
+  in90Days: number
+  fit: number
+  points: number
+}
+
+export interface ForecastVolume {
+  pod: string
+  role?: string
+  usedPct: ForecastTrend
+  daysUntilFull?: number
+  fullAt?: string
+  level: string
+}
+
+export interface Forecast {
+  namespace: string
+  cluster: string
+  at: string
+  window: string
+  volumes: ForecastVolume[]
+  database?: ForecastTrend
+  wal?: ForecastTrend
+  soonest?: number
+  level: string
+  notes?: string[]
+}

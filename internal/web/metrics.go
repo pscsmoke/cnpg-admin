@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/pscsmoke/cnpg-admin/internal/core/access"
+	"github.com/pscsmoke/cnpg-admin/internal/core/forecast"
 	"github.com/pscsmoke/cnpg-admin/internal/core/kube"
 	"github.com/pscsmoke/cnpg-admin/internal/core/metrics"
 )
@@ -293,4 +294,54 @@ func (s *Server) fleetMetrics(w http.ResponseWriter, r *http.Request) {
 	}
 	wg.Wait()
 	writeJSON(w, http.StatusOK, map[string]any{"at": now, "clusters": out})
+}
+
+// clusterForecast projects disk use from the metrics backend's history
+// over ?window= (default 7 days, at most 31).
+func (s *Server) clusterForecast(w http.ResponseWriter, r *http.Request) {
+	c, ok := s.connect(w, r)
+	if !ok {
+		return
+	}
+	window := forecast.DefaultWindow
+	if v := r.URL.Query().Get("window"); v != "" {
+		d, err := time.ParseDuration(v)
+		if err != nil || d < forecast.MinSpan || d > maxWindow {
+			writeJSON(w, http.StatusBadRequest, apiError{Error: "window must be a duration from 6h to 744h, such as 168h"})
+			return
+		}
+		window = d
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), rangeTimeout)
+	defer cancel()
+	ns, name := r.PathValue("ns"), r.PathValue("name")
+	col, err := s.collector(r, c)
+	if err != nil {
+		writeErr(w, err, http.StatusBadGateway)
+		return
+	}
+	if err := s.metricsAllowed(ctx, r, c, col, ns); err != nil {
+		metricsErr(w, err)
+		return
+	}
+	now := s.cfg.Now()
+	hist, err := col.Range(ctx, ns, name, now.Add(-window), now, max(time.Hour, window/240))
+	switch {
+	case errors.Is(err, metrics.ErrNoRanges):
+		writeJSON(w, http.StatusConflict, apiError{Error: "Forecasting needs history from a metrics backend (Prometheus, Azure Monitor or Amazon Managed Prometheus); start the server with --metrics-source.", Code: "noHistory"})
+		return
+	case err != nil:
+		metricsErr(w, err)
+		return
+	}
+	res, err := forecast.Compute(ns, name, hist, window, now)
+	if errors.Is(err, forecast.ErrTooShort) {
+		writeJSON(w, http.StatusConflict, apiError{Error: err.Error(), Code: "noHistory"})
+		return
+	}
+	if err != nil {
+		writeErr(w, err, http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
 }
