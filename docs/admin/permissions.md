@@ -71,6 +71,7 @@ All CNPG resources are in API group `postgresql.cnpg.io`.
 | Logs, query audit records, diagnostics report logs | `get` `pods/log` |
 | Live metrics (exporter), pooler stats | `get` `pods/proxy` |
 | Log export (OTEL) | `patch` `clusters` or `poolers`; `get` `secrets` to check the named Secrets exist (optional) |
+| Database maintenance (vacuum, analyze, reindex) | `create` `jobs` (group `batch`); `create` `cronjobs` for a schedule; `list` `jobs` and `cronjobs` to list runs; `delete` to remove them. The Job reads the cluster's superuser or app Secret in the pod, not through cnpg-admin |
 | pgbench | `create` `jobs` (group `batch`) |
 | fio | `create` `jobs`, `persistentvolumeclaims`, `configmaps` |
 | Remove a benchmark | `list`, `delete` `jobs`, `persistentvolumeclaims`, `configmaps` |

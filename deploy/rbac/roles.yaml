@@ -161,6 +161,11 @@ rules:
   - apiGroups: ["batch"]
     resources: ["jobs"]
     verbs: ["list", "delete"]
+  # Database maintenance (maintenance vacuum / analyze / reindex): Jobs
+  # (create is in the benchmark rule below), CronJobs for schedules.
+  - apiGroups: ["batch"]
+    resources: ["cronjobs"]
+    verbs: ["get", "list", "create", "delete"]
   # Benchmarks (bench pgbench / fio / cleanup): Jobs, and for fio a volume
   # and a ConfigMap with the job file.
   - apiGroups: ["batch"]

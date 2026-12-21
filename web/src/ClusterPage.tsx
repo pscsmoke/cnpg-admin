@@ -44,6 +44,7 @@ import { ForeignDataTab, LogicalTab } from './Logical'
 import { MetricsTab } from './Metrics'
 import { ServicesCard } from './Services'
 import { CatalogsCard } from './Catalogs'
+import { MaintenanceCard } from './Maintenance'
 import { SchedulingCard } from './Scheduling'
 import { SlotsCard } from './Slots'
 import { DeleteBackupsButton, failedCount, planBackupDelete, RetentionCard, SyncReplicationCard } from './SyncReplication'
@@ -296,6 +297,7 @@ export function ClusterPage({ context, namespace, name, tab }: { context: string
           onPermissions={(db) => setDialog({ kind: 'permissions', db })}
         />
       )}
+      {d && tab === 'databases' && <MaintenanceCard base={base} access={a} bump={bump} onPlanned={planned} />}
       {d && tab === 'roles' && (
         <Roles
           base={base}
