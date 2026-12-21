@@ -252,7 +252,7 @@ func (m Model) certsView() string {
 			}
 			return "  "
 		}
-		who := "the operator issues and renews it (DatabaseRole, CNPG 1.31+)"
+		who := "the operator issues and renews it (DatabaseRole, CNPG 1.30+)"
 		if !o.certAuto {
 			who = "cnpg-admin signs it now with the client CA; nothing renews it"
 		}

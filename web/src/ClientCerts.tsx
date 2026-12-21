@@ -234,7 +234,7 @@ function NewCertForm({ base, inv, access, onPlanned }: { base: string; inv: Clie
       <fieldset>
         <legend>Who issues it</legend>
         <Radio name="mode" value="auto" current={mode} onChange={setMode}>
-          The operator, and it renews it (a DatabaseRole's clientCertificate, CNPG 1.31+). Recommended.
+          The operator, and it renews it (a DatabaseRole's clientCertificate, CNPG 1.30+). Recommended.
         </Radio>
         <Radio name="mode" value="issue" current={mode} onChange={setMode}>
           cnpg-admin signs it now with the client CA, like <code>kubectl cnpg certificate</code>. Nothing renews it.
@@ -253,7 +253,7 @@ function NewCertForm({ base, inv, access, onPlanned }: { base: string; inv: Clie
               ))}
           </datalist>
         </Field>
-        <Field label="Valid for (days)" hint={mode === 'auto' ? 'Default: the operator’s, 90 days.' : 'Default 90; never past the CA’s expiry.'}>
+        <Field label="Valid for (days)" hint={mode === 'auto' ? 'Default: the operator’s, 90 days. Setting it needs CNPG 1.31+.' : 'Default 90; never past the CA’s expiry.'}>
           <input type="number" min={1} max={3650} value={days} onChange={(e) => setDays(e.target.value)} placeholder="90" />
         </Field>
         {mode === 'auto' ? (

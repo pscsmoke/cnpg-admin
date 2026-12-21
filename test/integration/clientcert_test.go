@@ -26,7 +26,7 @@ import (
 
 // TestClientCertsAgainstAPIServer issues, lists, renews, downloads and
 // revokes client certificates through the CLI, and turns on operator
-// issuance for a DatabaseRole, which the CNPG 1.31 CRD checks strictly. No
+// issuance for a DatabaseRole, which the CNPG CRDs check strictly. No
 // operator acts on any of it.
 func TestClientCertsAgainstAPIServer(t *testing.T) {
 	c, kubeconfig := startAPIServer(t)
@@ -57,20 +57,30 @@ func TestClientCertsAgainstAPIServer(t *testing.T) {
 	cmd := func(args ...string) []string { return append(append([]string{"client-cert"}, args...), k...) }
 
 	// A DatabaseRole with an operator certificate, made by role create.
-	if _, errOut, err := run(t, append([]string{"role", "create", "app_user", "-c", "pg", "--login", "--client-cert"}, k...)...); err != nil {
+	// --no-password: CNPG 1.30 cannot generate passwords, and the role logs
+	// in by certificate.
+	if _, errOut, err := run(t, append([]string{"role", "create", "app_user", "-c", "pg", "--login", "--no-password", "--client-cert"}, k...)...); err != nil {
 		t.Fatalf("role create --client-cert: %v\n%s", err, errOut)
 	}
 	var d cnpgv1.DatabaseRole
 	if err := c.Get(ctx, types.NamespacedName{Namespace: "certs", Name: "pg-app-user"}, &d); err != nil || d.Spec.ClientCertificate == nil {
 		t.Fatalf("DatabaseRole: %+v %v", d.Spec, err)
 	}
-	if _, errOut, err := run(t, cmd("auto", "pg", "app_user", "--lifetime", "720h", "--renew-before", "168h", "--add-hba")...); err != nil {
+	// CNPG 1.30 has spec.clientCertificate but not its lifetime fields.
+	switch _, errOut, err := run(t, cmd("auto", "pg", "app_user", "--lifetime", "720h", "--renew-before", "168h", "--add-hba")...); {
+	case err != nil && strings.Contains(err.Error(), "cannot set their lifetime (CNPG 1.31+ can)"):
+		if _, errOut, err := run(t, cmd("issue", "pg", "app_user", "--secret", "app-user-tls", "--add-hba")...); err != nil {
+			t.Fatalf("issue for app_user: %v\n%s", err, errOut)
+		}
+	case err != nil:
 		t.Fatalf("auto: %v\n%s", err, errOut)
+	default:
+		_ = c.Get(ctx, types.NamespacedName{Namespace: "certs", Name: "pg-app-user"}, &d)
+		if d.Spec.ClientCertificate.Duration == nil || d.Spec.ClientCertificate.Duration.Duration != 720*time.Hour {
+			t.Fatalf("clientCertificate = %+v", d.Spec.ClientCertificate)
+		}
 	}
-	_ = c.Get(ctx, types.NamespacedName{Namespace: "certs", Name: "pg-app-user"}, &d)
-	if d.Spec.ClientCertificate.Duration == nil || d.Spec.ClientCertificate.Duration.Duration != 720*time.Hour {
-		t.Fatalf("clientCertificate = %+v", d.Spec.ClientCertificate)
-	}
+	wantHBA := []string{"hostssl all alice all cert", "hostssl all app_user all cert"}
 
 	out, _, err := run(t, cmd("issue", "pg", "alice", "--days", "30", "--add-hba", "--dry-run")...)
 	if err != nil || !strings.Contains(out, "Issue a client certificate for alice") || strings.Contains(out, "PRIVATE KEY") {
@@ -86,8 +96,10 @@ func TestClientCertsAgainstAPIServer(t *testing.T) {
 	var cl cnpgv1.Cluster
 	_ = c.Get(ctx, types.NamespacedName{Namespace: "certs", Name: "pg"}, &cl)
 	hba := strings.Join(cl.Spec.PostgresConfiguration.PgHBA, "\n")
-	if !strings.Contains(hba, "hostssl all alice all cert") || !strings.Contains(hba, "hostssl all app_user all cert") {
-		t.Fatalf("pg_hba = %s", hba)
+	for _, w := range wantHBA {
+		if !strings.Contains(hba, w) {
+			t.Fatalf("pg_hba = %s", hba)
+		}
 	}
 
 	out, _, err = run(t, cmd("list", "pg", "-o", "json")...)

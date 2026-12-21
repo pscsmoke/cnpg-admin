@@ -315,7 +315,7 @@ type CreateRequest struct {
 	// Reclaim is for DatabaseRole: "retain" (default) or "delete".
 	Reclaim string `json:"reclaimPolicy,omitempty"`
 	// ClientCert has the operator issue and renew a TLS client certificate
-	// for the role (DatabaseRole spec.clientCertificate, CNPG 1.31+).
+	// for the role (DatabaseRole spec.clientCertificate, CNPG 1.30+).
 	ClientCert bool `json:"clientCert,omitempty"`
 }
 
@@ -537,7 +537,7 @@ func PlanCreate(ctx context.Context, c client.Reader, req CreateRequest) (*chang
 	if req.ClientCert {
 		p.Explain = func(err error) error {
 			if strings.Contains(err.Error(), `unknown field "spec.clientCertificate"`) {
-				return fmt.Errorf("this CNPG version cannot issue role certificates (CNPG 1.31+ can); drop --client-cert and issue one with client-cert issue: %w", err)
+				return fmt.Errorf("this CNPG version cannot issue role certificates (CNPG 1.30+ can); drop --client-cert and issue one with client-cert issue: %w", err)
 			}
 			return err
 		}
@@ -553,9 +553,9 @@ func PlanCreate(ctx context.Context, c client.Reader, req CreateRequest) (*chang
 				return err
 			}
 			if explicit {
-				return fmt.Errorf("this CNPG version cannot generate role passwords (CNPG 1.31+ can); pass --password-secret instead: %w", err)
+				return fmt.Errorf("this CNPG version cannot generate role passwords (CNPG 1.30+ can); pass --password-secret instead: %w", err)
 			}
-			return fmt.Errorf("this CNPG version cannot generate role passwords (CNPG 1.31+ can), which cnpg-admin does by default for a role that can log in; pass --password-secret with a kubernetes.io/basic-auth Secret, or --no-password: %w", err)
+			return fmt.Errorf("this CNPG version cannot generate role passwords (CNPG 1.30+ can), which cnpg-admin does by default for a role that can log in; pass --password-secret with a kubernetes.io/basic-auth Secret, or --no-password: %w", err)
 		}
 	}
 	return p, nil

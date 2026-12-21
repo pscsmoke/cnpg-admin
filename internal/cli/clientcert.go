@@ -60,7 +60,7 @@ func newClientCertCommand(g *globalOptions) *cobra.Command {
 password. Two ways to get one:
 
   auto    The operator issues the certificate and renews it before it expires
-          (a DatabaseRole's spec.clientCertificate, CNPG 1.31+). Preferred.
+          (a DatabaseRole's spec.clientCertificate, CNPG 1.30+). Preferred.
   issue   cnpg-admin signs one with the cluster's client CA, as
           "kubectl cnpg certificate" does. Nothing renews it: use renew.
 
@@ -150,7 +150,7 @@ client CA, and store it with its key and the server CA in a kubernetes.io/tls
 Secret (default CLUSTER-USER-client-tls), as "kubectl cnpg certificate" does.
 It is valid for 90 days unless you pass --days or --lifetime, and nothing
 renews it: run "client-cert renew" before it expires, or prefer "client-cert
-auto" for a DatabaseRole on CNPG 1.31+.
+auto" for a DatabaseRole on CNPG 1.30+.
 
 The key is made on your machine and sent only to the API server. Mount the
 Secret in a pod, or write the files with "client-cert get --out DIR".
@@ -258,14 +258,15 @@ func newClientCertAutoCommand(g *globalOptions) *cobra.Command {
 	)
 	cmd := &cobra.Command{
 		Use:   "auto CLUSTER ROLE",
-		Short: "Have the operator issue and renew a role's certificate (DatabaseRole, CNPG 1.31+)",
+		Short: "Have the operator issue and renew a role's certificate (DatabaseRole, CNPG 1.30+)",
 		Long: `Set spec.clientCertificate on the DatabaseRole that declares ROLE, so the
 operator issues a client certificate into Secret <databaserole>-client-cert
 and renews it before it expires. The role must be a DatabaseRole that can log
 in; roles in the cluster's spec.managed.roles cannot, so use issue for those.
 
 --lifetime and --renew-before override the operator's defaults (90 days, and
-7 days before expiry); renew-before must be at most half the lifetime.`,
+7 days before expiry; CNPG 1.31+); renew-before must be at most half the
+lifetime.`,
 		Example: `  cnpg-admin client-cert auto pg-main alice -n db --add-hba
   cnpg-admin client-cert auto pg-main etl --lifetime 720h --renew-before 168h`,
 		Args: cobra.ExactArgs(2),

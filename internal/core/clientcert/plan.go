@@ -453,7 +453,7 @@ type AutoRequest struct {
 }
 
 // PlanAuto returns the change that sets a DatabaseRole's
-// spec.clientCertificate, so the operator (CNPG 1.31+) issues the role a
+// spec.clientCertificate, so the operator (CNPG 1.30+) issues the role a
 // certificate in Secret <databaserole>-client-cert and renews it.
 func PlanAuto(ctx context.Context, c client.Reader, req AutoRequest) (*change.Plan, error) {
 	if req.Namespace == "" || req.Cluster == "" {
@@ -494,7 +494,7 @@ func PlanAuto(ctx context.Context, c client.Reader, req AutoRequest) (*change.Pl
 		if cl.Spec.Managed != nil {
 			for _, r := range cl.Spec.Managed.Roles {
 				if r.Name == req.Role {
-					return nil, fmt.Errorf("role %s is declared in cluster %s's spec.managed.roles; only a DatabaseRole (CNPG 1.31+) can have the operator issue its certificate. Issue one with client-cert issue instead", req.Role, req.Cluster)
+					return nil, fmt.Errorf("role %s is declared in cluster %s's spec.managed.roles; only a DatabaseRole (CNPG 1.30+) can have the operator issue its certificate. Issue one with client-cert issue instead", req.Role, req.Cluster)
 				}
 			}
 		}
@@ -537,8 +537,11 @@ func PlanAuto(ctx context.Context, c client.Reader, req AutoRequest) (*change.Pl
 		Why:   "ask the operator for a client certificate",
 	}}
 	p.Explain = func(err error) error {
+		if strings.Contains(err.Error(), `unknown field "spec.clientCertificate.`) {
+			return fmt.Errorf("this CNPG version issues role certificates but cannot set their lifetime (CNPG 1.31+ can); drop --lifetime and --renew-before to use the operator's defaults: %w", err)
+		}
 		if strings.Contains(err.Error(), `unknown field "spec.clientCertificate"`) {
-			return fmt.Errorf("this CNPG version cannot issue role certificates (CNPG 1.31+ can); issue one with client-cert issue instead: %w", err)
+			return fmt.Errorf("this CNPG version cannot issue role certificates (CNPG 1.30+ can); issue one with client-cert issue instead: %w", err)
 		}
 		return err
 	}

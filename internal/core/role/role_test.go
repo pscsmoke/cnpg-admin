@@ -197,7 +197,7 @@ func TestPlanCreateClientCert(t *testing.T) {
 	if d.Spec.ClientCertificate == nil || !*d.Spec.ClientCertificate.Enabled {
 		t.Fatalf("clientCertificate not set: %+v", d.Spec)
 	}
-	if err := p.Explain(errors.New(`unknown field "spec.clientCertificate"`)); !strings.Contains(err.Error(), "1.31") {
+	if err := p.Explain(errors.New(`unknown field "spec.clientCertificate"`)); !strings.Contains(err.Error(), "1.30") {
 		t.Errorf("explain: %v", err)
 	}
 	if err := p.Explain(errors.New(`unknown field "spec.password"`)); !strings.Contains(err.Error(), "generate role passwords") {

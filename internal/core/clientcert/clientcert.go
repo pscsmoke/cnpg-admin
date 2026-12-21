@@ -4,7 +4,7 @@
 // There are two ways to get one, and both are covered:
 //
 //   - The operator issues and renews it, when a DatabaseRole has
-//     spec.clientCertificate (CNPG 1.31+). The Secret is
+//     spec.clientCertificate (CNPG 1.30+). The Secret is
 //     <databaserole>-client-cert. EnableAuto turns that on.
 //   - cnpg-admin signs one with the cluster's client CA, as
 //     "kubectl cnpg certificate" does, and stores it in a kubernetes.io/tls
