@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -94,6 +95,24 @@ func (m Model) backupsKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.opsPlan(func(ctx context.Context, c client.Reader) (*change.Plan, error) {
 			return backup.PlanSuspendSchedule(ctx, c, sc.Namespace, sc.Name, !sc.Suspended, now)
 		})
+	case "t":
+		h := o.health()
+		if h != nil && h.ObjectStore == nil && !slices.ContainsFunc(h.Methods, func(mt backup.Method) bool { return mt.Method == "barmanObjectStore" }) {
+			o.err = fmt.Errorf("retention applies to object store backups; this cluster has none (volume snapshots have no retention policy)")
+			return m, nil
+		}
+		o.flash, o.err = "", nil
+		o.stage = oRetention
+		o.cronIn = newInput(16, "30d")
+		if h != nil {
+			o.cronIn.SetValue(strings.Fields(h.Retention + " ")[0])
+			o.cronIn.CursorEnd()
+		}
+		return m, o.cronIn.Focus()
+	case "X":
+		return m.opsPlan(func(ctx context.Context, c client.Reader) (*change.Plan, error) {
+			return backup.PlanDelete(ctx, c, backup.DeleteRequest{Namespace: s.Namespace, Cluster: s.Name, Failed: true}, now)
+		})
 	case "x":
 		sc, ok := o.selectedSchedule()
 		if !ok {
@@ -143,6 +162,29 @@ func (m Model) schedFormKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		return m.opsPlan(func(ctx context.Context, c client.Reader) (*change.Plan, error) {
 			return backup.PlanCreateSchedule(ctx, c, req, now)
+		})
+	}
+	var cmd tea.Cmd
+	o.cronIn, cmd = o.cronIn.Update(msg)
+	return m, cmd
+}
+
+func (m Model) retentionKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	o := &m.os
+	s := o.src
+	now := m.cfg.Now()
+	switch msg.String() {
+	case "esc":
+		o.stage, o.err = oBackups, nil
+		return m, nil
+	case "enter":
+		v := strings.TrimSpace(o.cronIn.Value())
+		req := backup.RetentionRequest{Namespace: s.Namespace, Cluster: s.Name, Policy: v}
+		if v == "none" || v == "-" {
+			req.Policy, req.Remove = "", true
+		}
+		return m.opsPlan(func(ctx context.Context, c client.Reader) (*change.Plan, error) {
+			return backup.PlanRetention(ctx, c, req, now)
 		})
 	}
 	var cmd tea.Cmd
@@ -260,6 +302,9 @@ func (m Model) backupsView() string {
 	case oSchedEdit:
 		sc, _ := o.selectedSchedule()
 		b.WriteString("\n" + headStyle.Render("New cron for "+sc.Name+" ") + o.cronIn.View())
+	case oRetention:
+		b.WriteString("\n" + headStyle.Render("Retention ") + o.cronIn.View() + "\n")
+		b.WriteString(dimStyle.Render("  recovery window: every backup and WAL needed to restore to any point in it is kept; older ones are deleted"))
 	}
 	return strings.TrimRight(b.String(), "\n")
 }
