@@ -314,6 +314,9 @@ type CreateRequest struct {
 
 	// Reclaim is for DatabaseRole: "retain" (default) or "delete".
 	Reclaim string `json:"reclaimPolicy,omitempty"`
+	// ClientCert has the operator issue and renew a TLS client certificate
+	// for the role (DatabaseRole spec.clientCertificate, CNPG 1.30+).
+	ClientCert bool `json:"clientCert,omitempty"`
 }
 
 // PlanCreate checks the request against the cluster and returns the change.
@@ -339,6 +342,12 @@ func PlanCreate(ctx context.Context, c client.Reader, req CreateRequest) (*chang
 	}
 	if req.InClusterSpec && req.GeneratePassword {
 		return nil, errors.New("only a DatabaseRole can have the operator generate its password; drop --in-cluster-spec or pass --password-secret")
+	}
+	if req.ClientCert && req.InClusterSpec {
+		return nil, errors.New("only a DatabaseRole can have the operator issue a client certificate; drop --in-cluster-spec, or issue one with client-cert issue")
+	}
+	if req.ClientCert && !req.Login {
+		return nil, errors.New("a client certificate needs a role that can log in; add --login")
 	}
 	if req.InClusterSpec && (req.ResourceName != "" || req.Reclaim != "") {
 		return nil, errors.New("--resource-name and --reclaim apply to DatabaseRole resources, not to --in-cluster-spec")
@@ -512,6 +521,12 @@ func PlanCreate(ctx context.Context, c client.Reader, req CreateRequest) (*chang
 	p.Title = fmt.Sprintf("Create role %s on cluster %s/%s", req.Name, req.Namespace, req.Cluster)
 	p.Add("Declared in", "DatabaseRole "+res)
 	p.Add("Password", passwordWords(rc, d.Spec.Password, generatedSecret(d)))
+	if req.ClientCert {
+		on := true
+		d.Spec.ClientCertificate = &cnpgv1.ClientCertificateConfiguration{Enabled: &on}
+		p.Add("Client cert", "issued and renewed by the operator into Secret "+res+"-client-cert")
+		p.Warnings = append(p.Warnings, fmt.Sprintf("PostgreSQL takes the certificate only with a pg_hba cert rule for the role; check with cnpg-admin client-cert list -c %s, and add one with client-cert auto %s -c %s --add-hba", req.Cluster, req.Name, req.Cluster))
+	}
 	if reclaim == cnpgv1.DatabaseRoleReclaimDelete {
 		p.Add("On delete", "delete (deleting the resource drops the role)")
 	} else {
@@ -519,16 +534,28 @@ func PlanCreate(ctx context.Context, c client.Reader, req CreateRequest) (*chang
 	}
 	p.Steps = []change.Step{{Verb: change.Create, Kind: "DatabaseRole", Object: d, Why: "declare the role; the operator creates it"}}
 	p.Manifests = []any{manifest(d)}
+	if req.ClientCert {
+		p.Explain = func(err error) error {
+			if strings.Contains(err.Error(), `unknown field "spec.clientCertificate"`) {
+				return fmt.Errorf("this CNPG version cannot issue role certificates (CNPG 1.30+ can); drop --client-cert and issue one with client-cert issue: %w", err)
+			}
+			return err
+		}
+	}
 	if d.Spec.Password != nil {
 		explicit := req.GeneratePassword
+		prev := p.Explain
 		p.Explain = func(err error) error {
+			if prev != nil {
+				err = prev(err)
+			}
 			if !strings.Contains(err.Error(), `unknown field "spec.password"`) {
 				return err
 			}
 			if explicit {
-				return fmt.Errorf("this CNPG version cannot generate role passwords (CNPG 1.31+ can); pass --password-secret instead: %w", err)
+				return fmt.Errorf("this CNPG version cannot generate role passwords (CNPG 1.30+ can); pass --password-secret instead: %w", err)
 			}
-			return fmt.Errorf("this CNPG version cannot generate role passwords (CNPG 1.31+ can), which cnpg-admin does by default for a role that can log in; pass --password-secret with a kubernetes.io/basic-auth Secret, or --no-password: %w", err)
+			return fmt.Errorf("this CNPG version cannot generate role passwords (CNPG 1.30+ can), which cnpg-admin does by default for a role that can log in; pass --password-secret with a kubernetes.io/basic-auth Secret, or --no-password: %w", err)
 		}
 	}
 	return p, nil
