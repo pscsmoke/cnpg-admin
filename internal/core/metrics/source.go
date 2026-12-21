@@ -36,7 +36,13 @@ type Target struct {
 	// TLS is true when the cluster serves metrics over HTTPS
 	// (.spec.monitoring.tls.enabled).
 	TLS bool `json:"tls,omitempty"`
+	// Port is the exporter's port; 0 means the instance exporter's (9187).
+	// PgBouncer pods of a Pooler export on PoolerPort.
+	Port int `json:"port,omitempty"`
 }
+
+// PoolerPort is the PgBouncer exporter's port in a Pooler's pods.
+const PoolerPort = 9127
 
 // Series is one time series' current value.
 type Series struct {
@@ -72,7 +78,11 @@ func (p ProxySource) Read(ctx context.Context, t Target) (Raw, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	name := fmt.Sprintf("%s:%d", t.Pod, Port)
+	port := t.Port
+	if port == 0 {
+		port = Port
+	}
+	name := fmt.Sprintf("%s:%d", t.Pod, port)
 	if t.TLS {
 		name = "https:" + name
 	}
