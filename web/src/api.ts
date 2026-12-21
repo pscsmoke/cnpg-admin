@@ -196,6 +196,7 @@ export interface ClusterDetail extends ClusterSummary {
   hibernated: boolean
   fenced: string[]
   fencedError?: string
+  maintenance: { inProgress: boolean; reusePVC: boolean }
   events: KubeEvent[]
   eventsError?: string
   backupHealth?: BackupHealth
