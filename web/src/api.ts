@@ -1041,3 +1041,30 @@ export interface SlotsInfo {
   summary: string
   warnings?: string[]
 }
+
+export interface Placement {
+  instance: string
+  primary?: boolean
+  node?: string
+  zone?: string
+}
+
+export interface SchedulingInfo {
+  namespace: string
+  cluster: string
+  instances: number
+  antiAffinity: 'off' | 'preferred' | 'required'
+  topologyKey: string
+  nodeSelector?: Record<string, string>
+  tolerations?: string[]
+  zoneSpread: 'off' | 'preferred' | 'required'
+  otherSpread?: number
+  priorityClassName?: string
+  pdb: boolean
+  primaryUpdateStrategy: string
+  primaryUpdateMethod: string
+  hasCustomAffinity?: boolean
+  placement?: Placement[]
+  matchingNodes: number
+  warnings?: string[]
+}

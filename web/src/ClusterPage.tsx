@@ -44,6 +44,7 @@ import { ForeignDataTab, LogicalTab } from './Logical'
 import { MetricsTab } from './Metrics'
 import { ServicesCard } from './Services'
 import { CatalogsCard } from './Catalogs'
+import { SchedulingCard } from './Scheduling'
 import { SlotsCard } from './Slots'
 import { DeleteBackupsButton, failedCount, planBackupDelete, RetentionCard, SyncReplicationCard } from './SyncReplication'
 import { MonitoringCard } from './Monitoring'
@@ -310,6 +311,7 @@ export function ClusterPage({ context, namespace, name, tab }: { context: string
       {d && tab === 'config' && <ServicesCard base={base} cluster={name} access={a} bump={bump} onPlanned={planned} />}
       {d && tab === 'config' && <SyncReplicationCard base={base} access={a} bump={bump} onPlanned={planned} />}
       {d && tab === 'config' && <SlotsCard base={base} access={a} bump={bump} onPlanned={planned} />}
+      {d && tab === 'config' && <SchedulingCard base={base} access={a} bump={bump} onPlanned={planned} />}
       {d && tab === 'config' && <ConfigEditor base={base} access={a} bump={bump} onPlanned={planned} />}
       {d && tab === 'config' && (
         <section className="card">

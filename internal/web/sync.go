@@ -146,3 +146,27 @@ func (s *Server) planSlots(w http.ResponseWriter, r *http.Request) {
 		func(q *cluster.SlotsRequest, ns, name string) { q.Namespace, q.Cluster = ns, name },
 		cluster.PlanSlots)
 }
+
+// clusterScheduling returns where the cluster's instances run and the
+// settings that decide it.
+func (s *Server) clusterScheduling(w http.ResponseWriter, r *http.Request) {
+	c, ok := s.connect(w, r)
+	if !ok {
+		return
+	}
+	ctx, cancel := readCtx(r)
+	defer cancel()
+	sc, err := cluster.GetScheduling(ctx, c.Client, r.PathValue("ns"), r.PathValue("name"))
+	if err != nil {
+		writeErr(w, err, http.StatusBadGateway)
+		return
+	}
+	writeJSON(w, http.StatusOK, sc)
+}
+
+// planScheduling plans a change to the cluster's scheduling settings.
+func (s *Server) planScheduling(w http.ResponseWriter, r *http.Request) {
+	lifecyclePlan(s, w, r, "cluster.scheduling",
+		func(q *cluster.SchedulingRequest, ns, name string) { q.Namespace, q.Cluster = ns, name },
+		cluster.PlanScheduling)
+}
