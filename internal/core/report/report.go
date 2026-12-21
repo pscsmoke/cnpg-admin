@@ -237,6 +237,32 @@ func (r *Report) Markdown() string {
 			w("- [%s] %s\n", i.Level, i.Text)
 		}
 	}
+	if rp := d.Replication; rp != nil {
+		w("\n## Replication (%s)\n\n", rp.Level)
+		for _, p := range rp.Problems {
+			w("- %s\n", p)
+		}
+		if len(rp.Diverged) == 0 {
+			w("- No diverged instances reported\n")
+		}
+		for _, dv := range rp.Diverged {
+			w("- Diverged %s: %s\n", dv.Instance, dv.Text())
+		}
+		if q := rp.Quorum; q == nil {
+			w("- Failover quorum: off\n")
+		} else if q.Error != "" {
+			w("- Failover quorum: unknown (%s)\n", q.Error)
+		} else {
+			w("- Failover quorum: %s\n", q.Verdict)
+			for _, s := range q.Standbys {
+				if s.Promotable {
+					w("  - %s: promotable\n", s.Name)
+				} else {
+					w("  - %s: not promotable, %s\n", s.Name, s.Reason)
+				}
+			}
+		}
+	}
 	w("\n## Instances\n\n| Instance | Role | Status | Pod phase | Ready | Restarts | Node | Last termination |\n|---|---|---|---|---|---|---|---|\n")
 	pods := map[string]Pod{}
 	for _, p := range r.Pods {

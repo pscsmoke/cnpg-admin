@@ -480,6 +480,111 @@ export function RestartForm({
   )
 }
 
+export function DestroyInstanceForm({
+  base,
+  cluster,
+  access,
+  initial,
+  onPlanned,
+}: {
+  base: string
+  cluster: ClusterDetail
+  access?: Access
+  initial?: string
+  onPlanned: (p: Plan) => void
+}) {
+  const [target, setTarget] = useState(initial ?? cluster.instanceList.find((i) => i.role !== 'primary')?.name ?? '')
+  const [keep, setKeep] = useState('drop')
+  const { busy, error, submit } = usePlanSubmit(onPlanned)
+  const onSubmit = (e: FormEvent) => {
+    e.preventDefault()
+    submit(`${base}/destroy/plan`, { instance: target, keepPVC: keep === 'keep' })
+  }
+  const check = keep === 'keep' ? access?.detachVolume : access?.destroyInstance
+  return (
+    <form className="form" onSubmit={onSubmit}>
+      <p className="muted">
+        Like <code>kubectl cnpg destroy</code>: deletes the instance's pod and jobs, then deletes its volumes or detaches them from the
+        cluster. <code>spec.instances</code> does not change, so the operator creates a new instance with a new name in its place. Use it to
+        replace a broken replica; scale down instead if you want one instance fewer.
+      </p>
+      <fieldset>
+        <legend>Instance</legend>
+        {cluster.instanceList.map((i) => (
+          <Radio key={i.name} name="destroy" value={i.name} current={target} onChange={setTarget}>
+            <span className="mono">{i.name}</span> <span className="muted">{i.role}</span>
+          </Radio>
+        ))}
+      </fieldset>
+      <fieldset>
+        <legend>Volumes</legend>
+        <Radio name="keep" value="drop" current={keep} onChange={setKeep}>
+          Delete them, with the instance's data
+        </Radio>
+        <Radio name="keep" value="keep" current={keep} onChange={setKeep}>
+          Keep them, detached from the cluster (the operator no longer uses them)
+        </Radio>
+      </fieldset>
+      {target && target === cluster.primary && (
+        <Alert kind="warn">
+          {target} is the primary: writes stop and the operator fails over to a replica, so recent unreplicated writes can be lost. Switch over
+          first to avoid that.
+        </Alert>
+      )}
+      {check && !check.allowed && <Alert kind="warn">Not allowed: {check.reason}</Alert>}
+      <Submit busy={busy} error={error} danger label="Check destroy" />
+    </form>
+  )
+}
+
+export function MaintenanceForm({ base, cluster, onPlanned }: { base: string; cluster: ClusterDetail; onPlanned: (p: Plan) => void }) {
+  const cur = cluster.maintenance
+  const [reuse, setReuse] = useState(cur.reusePVC ? 'on' : 'off')
+  const { busy, error, submit } = usePlanSubmit(onPlanned)
+  // Open and reusePVC unchanged: the button ends the window.
+  const ending = cur.inProgress && (reuse === 'on') === cur.reusePVC
+  const onSubmit = (e: FormEvent) => {
+    e.preventDefault()
+    submit(`${base}/maintenance/plan`, ending ? { inProgress: false } : { inProgress: true, reusePVC: reuse === 'on' })
+  }
+  return (
+    <form className="form" onSubmit={onSubmit}>
+      <p className="muted">
+        Like <code>kubectl cnpg maintenance</code>: sets <code>spec.nodeMaintenanceWindow</code> so the nodes under this cluster can be
+        drained. CNPG keeps it for clusters on node-local storage and recommends <code>spec.enablePDB</code> for drains on network storage.
+      </p>
+      {cur.inProgress && (
+        <Alert kind="info">
+          A maintenance window is open, with reusePVC {cur.reusePVC ? 'on' : 'off'}. End it once the node work is done, or pick the other
+          option to change reusePVC.
+        </Alert>
+      )}
+      <fieldset>
+        <legend>While a node is drained</legend>
+        <Radio name="reuse" value="on" current={reuse} onChange={setReuse}>
+          <span>
+            Wait for the node and reuse the instance's volume <span className="muted">(reusePVC on; PodDisruptionBudgets removed)</span>
+          </span>
+        </Radio>
+        <Radio name="reuse" value="off" current={reuse} onChange={setReuse}>
+          <span>
+            Rebuild the instance on another node with a new volume <span className="muted">(reusePVC off; cloned from the primary)</span>
+          </span>
+        </Radio>
+      </fieldset>
+      {reuse === 'off' && cluster.instances <= 1 && (
+        <Alert kind="warn">With 1 instance and reusePVC off, CNPG still refuses to drain its node, since that would lose the only copy of the data.</Alert>
+      )}
+      <Submit
+        busy={busy}
+        error={error}
+        danger={!ending}
+        label={ending ? 'Check end of window' : cur.inProgress ? 'Check reusePVC change' : 'Check start of window'}
+      />
+    </form>
+  )
+}
+
 export function ReplicaClusterForm({ base, cluster, onPlanned }: { base: string; cluster: ClusterDetail; onPlanned: (p: Plan) => void }) {
   const t = cluster.topology
   const demote = t.distributed && !t.replica
