@@ -32,6 +32,7 @@ import { ClusterAdminAudit, QueryAuditCard, StatementsCard } from './QueryAudit'
 import { BackupHealthCard, ScheduleForm, SchedulesCard } from './Schedules'
 import { PoolerForm, PoolersCard, UpgradeCard } from './Poolers'
 import { ConfigEditor } from './Config'
+import { ClientCertsCard } from './ClientCerts'
 import { DatabaseCreateForm, DatabaseDropForm, RestoreForm, RoleCreateForm, RoleDropForm } from './Forms'
 import { ago, duration, when } from './format'
 import { useLoad } from './hooks'
@@ -51,6 +52,7 @@ export const TABS = [
   ['backups', 'Backups'],
   ['databases', 'Databases'],
   ['roles', 'Roles'],
+  ['certs', 'Certificates'],
   ['poolers', 'Poolers'],
   ['logical', 'Logical'],
   ['foreign', 'FDW'],
@@ -256,6 +258,7 @@ export function ClusterPage({ context, namespace, name, tab }: { context: string
           onDrop={(role) => setDialog({ kind: 'dropRole', role })}
         />
       )}
+      {d && tab === 'certs' && <ClientCertsCard base={base} cluster={name} access={a} bump={bump} onPlanned={planned} />}
       {d && tab === 'config' && <ConfigEditor base={base} access={a} bump={bump} onPlanned={planned} />}
       {d && tab === 'restore' && (
         <section className="card">

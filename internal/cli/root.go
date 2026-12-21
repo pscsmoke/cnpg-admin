@@ -90,6 +90,7 @@ func NewRootCommand(out, errOut io.Writer) *cobra.Command {
 		newSubscriptionCommand(g),
 		newFDWCommand(g),
 		newForeignServerCommand(g),
+		newClientCertCommand(g),
 		newCapabilitiesCommand(g),
 		newTUICommand(g),
 		newMetricsCommand(g),
