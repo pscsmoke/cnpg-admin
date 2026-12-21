@@ -903,3 +903,37 @@ export interface ConsoleResult {
   command: string
   durationMs: number
 }
+
+export interface SyncConfig {
+  method: 'any' | 'first'
+  number: number
+  maxStandbyNamesFromCluster?: number
+  standbyNamesPre?: string[]
+  standbyNamesPost?: string[]
+  dataDurability?: '' | 'required' | 'preferred'
+  failoverQuorum: boolean
+  podFailureDomainKeys?: string[]
+  nodeFailureDomainKeys?: string[]
+}
+
+export interface FailureDomain {
+  key: string
+  source: 'pod' | 'node'
+  values: Record<string, string>
+  missing?: string[]
+  inUse: boolean
+}
+
+export interface SyncInfo {
+  namespace: string
+  cluster: string
+  instances: number
+  primary?: string
+  enabled: boolean
+  summary: string
+  synchronous?: SyncConfig
+  minSyncReplicas?: number
+  maxSyncReplicas?: number
+  domains?: FailureDomain[]
+  warnings?: string[]
+}

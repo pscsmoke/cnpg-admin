@@ -1,0 +1,91 @@
+package web
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"time"
+
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/pscsmoke/cnpg-admin/internal/core/backup"
+	"github.com/pscsmoke/cnpg-admin/internal/core/change"
+	"github.com/pscsmoke/cnpg-admin/internal/core/cluster"
+)
+
+// clusterSync returns a cluster's synchronous replication settings and the
+// failure-domain labels of its instances.
+func (s *Server) clusterSync(w http.ResponseWriter, r *http.Request) {
+	c, ok := s.connect(w, r)
+	if !ok {
+		return
+	}
+	ctx, cancel := readCtx(r)
+	defer cancel()
+	sy, err := cluster.GetSync(ctx, c.Client, r.PathValue("ns"), r.PathValue("name"))
+	if err != nil {
+		writeErr(w, err, http.StatusBadGateway)
+		return
+	}
+	writeJSON(w, http.StatusOK, sy)
+}
+
+// planSync plans an edit of spec.postgresql.synchronous.
+func (s *Server) planSync(w http.ResponseWriter, r *http.Request) {
+	lifecyclePlan(s, w, r, "cluster.sync",
+		func(q *cluster.SyncRequest, ns, name string) { q.Namespace, q.Cluster = ns, name },
+		cluster.PlanSync)
+}
+
+// retentionBody sets or removes the retention policy of the cluster in the
+// URL (on its ObjectStore or, for in-core Barman Cloud, on the cluster).
+type retentionBody struct {
+	Policy string `json:"policy"`
+	Remove bool   `json:"remove"`
+}
+
+func (s *Server) planRetention(w http.ResponseWriter, r *http.Request) {
+	var body retentionBody
+	if err := decode(w, r, &body); err != nil {
+		writeJSON(w, http.StatusBadRequest, apiError{Error: err.Error()})
+		return
+	}
+	req := backup.RetentionRequest{Namespace: r.PathValue("ns"), Cluster: r.PathValue("name"), Policy: body.Policy, Remove: body.Remove}
+	now := s.cfg.Now()
+	s.planChange(w, r, "backup.retention", func(ctx context.Context, c client.Reader) (*change.Plan, error) {
+		return backup.PlanRetention(ctx, c, req, now)
+	})
+}
+
+// backupDeleteBody picks Backups of the cluster in the URL: by name, or
+// with failed / olderThanDays.
+type backupDeleteBody struct {
+	Names         []string `json:"names"`
+	Failed        bool     `json:"failed"`
+	OlderThanDays int      `json:"olderThanDays"`
+}
+
+func (s *Server) planBackupDelete(w http.ResponseWriter, r *http.Request) {
+	var body backupDeleteBody
+	if err := decode(w, r, &body); err != nil {
+		writeJSON(w, http.StatusBadRequest, apiError{Error: err.Error()})
+		return
+	}
+	ns, name := r.PathValue("ns"), r.PathValue("name")
+	req := backup.DeleteRequest{Namespace: ns, Names: body.Names}
+	if len(body.Names) == 0 {
+		req.Cluster, req.Failed, req.OlderThan = name, body.Failed, time.Duration(body.OlderThanDays)*24*time.Hour
+	}
+	now := s.cfg.Now()
+	s.planChange(w, r, "backup.delete", func(ctx context.Context, c client.Reader) (*change.Plan, error) {
+		p, err := backup.PlanDelete(ctx, c, req, now)
+		if err != nil {
+			return nil, err
+		}
+		// The URL names the cluster; refuse backups of another one.
+		if p.Target.Cluster != name {
+			return nil, fmt.Errorf("only backups of cluster %s can be deleted here", name)
+		}
+		return p, nil
+	})
+}

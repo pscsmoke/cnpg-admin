@@ -89,12 +89,22 @@ func (m Model) configKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	case "enter":
+		s := o.src
+		if sreq, isSync, err := cluster.ParseSyncEdits(o.editIn.Value()); isSync || err != nil {
+			if err != nil {
+				o.err = err
+				return m, nil
+			}
+			sreq.Namespace, sreq.Cluster = s.Namespace, s.Name
+			return m.opsPlan(func(ctx context.Context, c client.Reader) (*change.Plan, error) {
+				return cluster.PlanSync(ctx, c, sreq)
+			})
+		}
 		req, err := cluster.ParseEdits(o.editIn.Value())
 		if err != nil {
 			o.err = err
 			return m, nil
 		}
-		s := o.src
 		req.Namespace, req.Cluster = s.Namespace, s.Name
 		return m.opsPlan(func(ctx context.Context, c client.Reader) (*change.Plan, error) {
 			return cluster.PlanConfig(ctx, c, req)
@@ -138,6 +148,9 @@ func (m Model) configView() string {
 	b.WriteString(row("Storage", st))
 	b.WriteString(row("WAL storage", or(c.WALStorageSize, "on the data volume")))
 	b.WriteString(row("Primary update", c.PrimaryUpdateStrategy+", "+c.PrimaryUpdateMethod))
+	if c.Sync != "" {
+		b.WriteString(row("Replication", ansi.Truncate(c.Sync, max(20, m.width-22), "…")))
+	}
 
 	names := o.paramNames()
 	b.WriteString("\n" + headStyle.Render("Parameters") + dimStyle.Render("  spec.postgresql.parameters, on top of the operator's defaults") + "\n")
@@ -170,5 +183,6 @@ func (m Model) configView() string {
 	}
 	b.WriteString(headStyle.Render("Edit ") + o.editIn.View() + "\n")
 	b.WriteString(dimStyle.Render("  name=value sets · -name unsets · resources.requests.cpu= resources.limits.memory= (none removes) · storage.size= walStorage.size="))
+	b.WriteString("\n" + dimStyle.Render("  sync.number=1 sync.method=any|first sync.durability=required|preferred sync.failoverQuorum=true sync.podKeys=topology.kubernetes.io/zone sync.nodeKeys=none · sync=off"))
 	return b.String()
 }

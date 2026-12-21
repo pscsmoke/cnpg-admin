@@ -12,8 +12,10 @@ Every `cnpg-admin` command, with its flags, as `cnpg-admin <command> --help` pri
   - [`cnpg-admin audit verify`](#cnpg-admin-audit-verify) Check that no audit record was edited, removed or inserted
 - [`cnpg-admin backup`](#cnpg-admin-backup) Work with CloudNativePG backups
   - [`cnpg-admin backup create`](#cnpg-admin-backup-create) Take an on-demand backup by creating a Backup resource
+  - [`cnpg-admin backup delete`](#cnpg-admin-backup-delete) Delete Backup resources, by name or by cluster with --failed or --older-than
   - [`cnpg-admin backup health`](#cnpg-admin-backup-health) Check backup health: last good backup, WAL archiving, failures, schedules, retention
   - [`cnpg-admin backup list`](#cnpg-admin-backup-list) List Backup resources, newest first, to pick one to restore
+  - [`cnpg-admin backup retention`](#cnpg-admin-backup-retention) Set or remove how long object store backups are kept
   - [`cnpg-admin backup schedule`](#cnpg-admin-backup-schedule) Manage ScheduledBackup resources (list, create, edit, suspend, resume, delete)
     - [`cnpg-admin backup schedule create`](#cnpg-admin-backup-schedule-create) Create a ScheduledBackup for a cluster
     - [`cnpg-admin backup schedule delete`](#cnpg-admin-backup-schedule-delete) Delete a backup schedule (its Backups stay unless it owns them)
@@ -59,6 +61,9 @@ Every `cnpg-admin` command, with its flags, as `cnpg-admin <command> --help` pri
   - [`cnpg-admin cluster restore`](#cnpg-admin-cluster-restore) Create a new cluster from a backup, optionally to a point in time
   - [`cnpg-admin cluster scale`](#cnpg-admin-cluster-scale) Change the number of instances (primary plus replicas)
   - [`cnpg-admin cluster switchover`](#cnpg-admin-cluster-switchover) Make a replica the primary (planned switchover)
+  - [`cnpg-admin cluster sync`](#cnpg-admin-cluster-sync) Show or change synchronous replication (spec.postgresql.synchronous)
+    - [`cnpg-admin cluster sync set`](#cnpg-admin-cluster-sync-set) Change synchronous replication after a cluster is created
+    - [`cnpg-admin cluster sync show`](#cnpg-admin-cluster-sync-show) Show what a commit waits for, and how failure-domain labels split the instances
   - [`cnpg-admin cluster unfence`](#cnpg-admin-cluster-unfence) Start PostgreSQL again in a fenced instance
   - [`cnpg-admin cluster upgrade`](#cnpg-admin-cluster-upgrade) Move a cluster to another PostgreSQL minor or major version
   - [`cnpg-admin cluster version`](#cnpg-admin-cluster-version) Show the PostgreSQL version a cluster runs and where its image comes from
@@ -264,8 +269,10 @@ Also takes the [global flags](#cnpg-admin).
 Subcommands:
 
 - [`cnpg-admin backup create`](#cnpg-admin-backup-create) Take an on-demand backup by creating a Backup resource
+- [`cnpg-admin backup delete`](#cnpg-admin-backup-delete) Delete Backup resources, by name or by cluster with --failed or --older-than
 - [`cnpg-admin backup health`](#cnpg-admin-backup-health) Check backup health: last good backup, WAL archiving, failures, schedules, retention
 - [`cnpg-admin backup list`](#cnpg-admin-backup-list) List Backup resources, newest first, to pick one to restore
+- [`cnpg-admin backup retention`](#cnpg-admin-backup-retention) Set or remove how long object store backups are kept
 - [`cnpg-admin backup schedule`](#cnpg-admin-backup-schedule) Manage ScheduledBackup resources (list, create, edit, suspend, resume, delete)
 
 <a id="cnpg-admin-backup-create"></a>
@@ -303,6 +310,49 @@ Flags:
       --online[=true|false]    volume snapshots: take a hot snapshot
       --plugin string          backup plugin for --method plugin (default: the cluster's WAL archiver plugin)
   -t, --target string          primary or prefer-standby (default: the cluster's setting)
+  -y, --yes[=true|false]       skip the confirmation question
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
+<a id="cnpg-admin-backup-delete"></a>
+
+## cnpg-admin backup delete
+
+Delete Backup resources. The plan says, for each one, what goes with it:
+
+  - Barman Cloud (plugin or in-core): only the record in Kubernetes. The
+    base backup stays in the object store until retention removes it.
+  - Volume snapshots: the VolumeSnapshots go too when the Backup owns them
+    (snapshotOwnerReference: backup); otherwise they stay.
+
+With --cluster, --failed picks failed backups and --older-than picks
+backups older than a duration (such as 720h). Picking by filter never
+selects the cluster's newest completed backup, nor one still running.
+Type the backup name (or "delete N backups") to apply (--yes skips that).
+
+```
+cnpg-admin backup delete [BACKUP ...] [flags]
+```
+
+Aliases: `rm`
+
+Examples:
+
+```sh
+  cnpg-admin backup delete pg-main-20261201020000 -n db
+  cnpg-admin backup delete --cluster pg-main --failed
+  cnpg-admin backup delete --cluster pg-main --older-than 2160h --dry-run
+```
+
+Flags:
+
+```
+      --cluster string         pick backups of this cluster (with --failed or --older-than)
+      --dry-run[=true|false]   check the change with the API server and print it without deleting anything
+      --failed[=true|false]    pick failed backups
+  -n, --namespace string       namespace (default: the context's namespace)
+      --older-than duration    pick backups older than this, such as 720h
   -y, --yes[=true|false]       skip the confirmation question
 ```
 
@@ -369,6 +419,48 @@ Flags:
   -A, --all-namespaces[=true|false]   list backups in every namespace
       --cluster string                only backups of this cluster
   -n, --namespace string              namespace to list (default: the context's namespace)
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
+<a id="cnpg-admin-backup-retention"></a>
+
+## cnpg-admin backup retention
+
+Set the retention policy, a recovery window such as 30d, 4w or 6m: every
+base backup and WAL file needed to restore to any point in that window is
+kept, and older ones are deleted from the object store at the next
+retention run.
+
+For a cluster on the Barman Cloud plugin this patches spec.retentionPolicy
+on its ObjectStore (every cluster sharing that store is affected; the plan
+names them). For a cluster on deprecated in-core Barman Cloud it patches
+the cluster's spec.backup.retentionPolicy. Volume snapshots have no
+retention policy; delete old ones with "backup delete --older-than".
+
+The plan says roughly how many base backups expire. Type the store (or
+cluster) name to apply (--yes skips that).
+
+```
+cnpg-admin backup retention CLUSTER [POLICY] [flags]
+```
+
+Examples:
+
+```sh
+  cnpg-admin backup retention pg-main 30d -n db
+  cnpg-admin backup retention --object-store shared-store 4w
+  cnpg-admin backup retention pg-main --remove
+```
+
+Flags:
+
+```
+      --dry-run[=true|false]   check the change with the API server and print it without changing anything
+  -n, --namespace string       namespace (default: the context's namespace)
+      --object-store string    change this Barman Cloud plugin ObjectStore instead of naming a cluster
+      --remove[=true|false]    remove the policy, so backups are kept until deleted by hand
+  -y, --yes[=true|false]       skip the confirmation question
 ```
 
 Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
@@ -854,6 +946,7 @@ Subcommands:
 - [`cnpg-admin cluster restore`](#cnpg-admin-cluster-restore) Create a new cluster from a backup, optionally to a point in time
 - [`cnpg-admin cluster scale`](#cnpg-admin-cluster-scale) Change the number of instances (primary plus replicas)
 - [`cnpg-admin cluster switchover`](#cnpg-admin-cluster-switchover) Make a replica the primary (planned switchover)
+- [`cnpg-admin cluster sync`](#cnpg-admin-cluster-sync) Show or change synchronous replication (spec.postgresql.synchronous)
 - [`cnpg-admin cluster unfence`](#cnpg-admin-cluster-unfence) Start PostgreSQL again in a fenced instance
 - [`cnpg-admin cluster upgrade`](#cnpg-admin-cluster-upgrade) Move a cluster to another PostgreSQL minor or major version
 - [`cnpg-admin cluster version`](#cnpg-admin-cluster-version) Show the PostgreSQL version a cluster runs and where its image comes from
@@ -1911,6 +2004,101 @@ Flags:
   -n, --namespace string       namespace of the cluster (default: the context's namespace)
       --to string              instance (pod) to promote, such as pg-main-2
   -y, --yes[=true|false]       skip the confirmation question
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
+<a id="cnpg-admin-cluster-sync"></a>
+
+## cnpg-admin cluster sync
+
+Show or change synchronous replication (spec.postgresql.synchronous).
+
+Aliases: `synchronous`
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
+Subcommands:
+
+- [`cnpg-admin cluster sync set`](#cnpg-admin-cluster-sync-set) Change synchronous replication after a cluster is created
+- [`cnpg-admin cluster sync show`](#cnpg-admin-cluster-sync-show) Show what a commit waits for, and how failure-domain labels split the instances
+
+<a id="cnpg-admin-cluster-sync-set"></a>
+
+## cnpg-admin cluster sync set
+
+Edit spec.postgresql.synchronous: how many standbys each commit waits for
+(--number), quorum or priority (--method any|first), whether writes stop
+or carry on when too few standbys answer (--durability required|preferred),
+a quorum check before failover (--failover-quorum), and failure-domain
+keys, so synchronous standbys are picked from other zones or nodes than
+the primary's (--pod-failure-domain-keys reads pod labels,
+--node-failure-domain-keys reads node labels; one or the other).
+
+A cluster that still uses the deprecated minSyncReplicas/maxSyncReplicas
+(removed in CloudNativePG 1.33) is moved to spec.postgresql.synchronous in
+the same patch. --disable makes replication asynchronous.
+
+Changes reach PostgreSQL by reload (synchronous_standby_names); nothing
+restarts. The API server and CloudNativePG's webhook check the change
+first; then you type the cluster name (--yes skips that). Lists take
+"none" to clear them.
+
+```
+cnpg-admin cluster sync set CLUSTER [flags]
+```
+
+Examples:
+
+```sh
+  cnpg-admin cluster sync set pg-main --number 1 -n db
+  cnpg-admin cluster sync set pg-main --pod-failure-domain-keys topology.kubernetes.io/zone
+  cnpg-admin cluster sync set pg-main --number 2 --durability preferred --failover-quorum
+  cnpg-admin cluster sync set pg-main --pod-failure-domain-keys none
+  cnpg-admin cluster sync set pg-main --disable
+```
+
+Flags:
+
+```
+      --disable[=true|false]                 turn synchronous replication off
+      --dry-run[=true|false]                 check the change with the API server and print it without changing anything
+      --durability string                    required (writes stop when too few standbys answer) or preferred (they carry on)
+      --failover-quorum[=true|false]         promote only a replica a quorum confirms has every commit (--failover-quorum=false turns it off)
+      --max-standby-names-from-cluster int   most cluster pods to list in synchronous_standby_names (-1 removes the cap)
+      --method string                        any (quorum) or first (priority)
+  -n, --namespace string                     namespace of the cluster (default: the context's namespace)
+      --node-failure-domain-keys strings     node label keys that define failure domains (none clears)
+      --number int                           how many standbys each commit waits for
+      --pod-failure-domain-keys strings      pod label keys that define failure domains, such as topology.kubernetes.io/zone (none clears)
+      --standby-names-post strings           application names listed after the cluster's pods (none clears)
+      --standby-names-pre strings            application names listed before the cluster's pods (none clears)
+  -y, --yes[=true|false]                     skip the confirmation question
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
+<a id="cnpg-admin-cluster-sync-show"></a>
+
+## cnpg-admin cluster sync show
+
+Show what a commit waits for, and how failure-domain labels split the instances.
+
+```
+cnpg-admin cluster sync show CLUSTER [flags]
+```
+
+Examples:
+
+```sh
+  cnpg-admin cluster sync show pg-main -n db
+  cnpg-admin cluster sync show pg-main -o json
+```
+
+Flags:
+
+```
+  -n, --namespace string   namespace of the cluster (default: the context's namespace)
 ```
 
 Also takes the flags of its parent commands and the [global flags](#cnpg-admin).

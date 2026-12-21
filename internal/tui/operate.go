@@ -76,6 +76,7 @@ const (
 	oBackups
 	oSchedNew
 	oSchedEdit
+	oRetention
 	oPoolers
 	oPoolerNew
 	oUpgrade
@@ -304,7 +305,7 @@ func (m Model) updateOperate(msg tea.Msg) (tea.Model, tea.Cmd) {
 		o.flash = "✓ " + o.plan.Title + ". The operator carries it out next."
 		back := oMain
 		switch o.from {
-		case oBackups, oSchedNew, oSchedEdit:
+		case oBackups, oSchedNew, oSchedEdit, oRetention:
 			back = oBackups
 		case oPoolers, oPoolerNew:
 			back = oPoolers
@@ -416,6 +417,8 @@ func (m Model) operateKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.backupsKeys(msg)
 	case oSchedNew, oSchedEdit:
 		return m.schedFormKeys(msg)
+	case oRetention:
+		return m.retentionKeys(msg)
 	case oPoolers:
 		return m.poolersKeys(msg)
 	case oPoolerNew:
@@ -893,7 +896,7 @@ func (m Model) operateView() string {
 		return b.String() + m.credsView()
 	case oInspect:
 		return b.String() + m.inspectView()
-	case oBackups, oSchedNew, oSchedEdit:
+	case oBackups, oSchedNew, oSchedEdit, oRetention:
 		return b.String() + m.backupsView()
 	case oPoolers, oPoolerNew:
 		return b.String() + m.poolersView()
@@ -1180,11 +1183,13 @@ func (m Model) operateFooter() string {
 	case oInspect:
 		keys = "↑/↓ pgup/pgdn scroll · u unmanaged only · r reload · esc back"
 	case oBackups:
-		keys = "↑/↓ schedule · n new schedule · e edit cron · s suspend/resume · x delete · b back up now · r reload · esc back"
+		keys = "↑/↓ schedule · n new schedule · e edit cron · s suspend/resume · x delete · b back up now · t retention · X delete failed backups · r reload · esc back"
 	case oSchedNew:
 		keys = "type the cron (6 fields, seconds first, or @daily) · tab method · enter check · esc cancel"
 	case oSchedEdit:
 		keys = "type the new cron · enter check · esc cancel"
+	case oRetention:
+		keys = "type a recovery window such as 30d, 4w or 6m, or none to remove it · enter check · esc cancel"
 	case oPoolers:
 		keys = "↑/↓ pooler · n new · p pause/resume · +/- instances · t session/transaction · x delete · r reload · esc back"
 	case oCerts:
