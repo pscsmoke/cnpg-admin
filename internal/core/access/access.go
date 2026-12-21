@@ -59,6 +59,10 @@ func ClusterChecks(namespace, cluster, appSecret, superuserSecret string) []Chec
 		{Key: "deleteCluster", Verb: "delete", Group: cnpgGroup, Resource: "clusters", Namespace: namespace, Name: cluster},
 		{Key: "restartPrimary", Verb: "patch", Group: cnpgGroup, Resource: "clusters/status", Namespace: namespace, Name: cluster},
 		{Key: "restartPod", Verb: "delete", Group: "", Resource: "pods", Namespace: namespace},
+		// Destroying an instance deletes its pod and jobs and deletes (or,
+		// keeping them, patches) its PersistentVolumeClaims.
+		{Key: "destroyInstance", Verb: "delete", Group: "", Resource: "persistentvolumeclaims", Namespace: namespace},
+		{Key: "detachVolume", Verb: "patch", Group: "", Resource: "persistentvolumeclaims", Namespace: namespace},
 		{Key: "listPoolers", Verb: "list", Group: cnpgGroup, Resource: "poolers", Namespace: namespace},
 		{Key: "createPooler", Verb: "create", Group: cnpgGroup, Resource: "poolers", Namespace: namespace},
 		{Key: "editPooler", Verb: "patch", Group: cnpgGroup, Resource: "poolers", Namespace: namespace},

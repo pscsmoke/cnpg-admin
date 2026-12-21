@@ -18,9 +18,11 @@ import {
   BackupForm,
   CredentialsPanel,
   DeleteClusterForm,
+  DestroyInstanceForm,
   FenceForm,
   HibernateForm,
   Logs,
+  MaintenanceForm,
   ReplicaClusterForm,
   RestartForm,
   ScaleForm,
@@ -70,6 +72,8 @@ type Dialog =
   | { kind: 'hibernate' }
   | { kind: 'fence'; target?: string }
   | { kind: 'restart'; target?: string }
+  | { kind: 'destroy'; target?: string }
+  | { kind: 'maintenance' }
   | { kind: 'replica' }
   | { kind: 'scheduleCreate' }
   | { kind: 'scheduleEdit'; schedule: Schedule }
@@ -133,6 +137,9 @@ export function ClusterPage({ context, namespace, name, tab }: { context: string
               <ActionButton access={a?.lifecycle} onClick={() => setDialog({ kind: 'fence' })}>
                 Fence…
               </ActionButton>
+              <ActionButton access={a?.lifecycle} onClick={() => setDialog({ kind: 'maintenance' })}>
+                {d.maintenance.inProgress ? 'End maintenance…' : 'Node maintenance…'}
+              </ActionButton>
               <ActionButton access={a?.lifecycle} danger={d.hibernation !== 'on'} onClick={() => setDialog({ kind: 'hibernate' })}>
                 {d.hibernation === 'on' ? 'Wake up…' : 'Hibernate…'}
               </ActionButton>
@@ -184,6 +191,7 @@ export function ClusterPage({ context, namespace, name, tab }: { context: string
           onSwitchover={(target) => setDialog({ kind: 'switchover', target })}
           onRestart={(target) => setDialog({ kind: 'restart', target })}
           onFence={(target) => setDialog({ kind: 'fence', target })}
+          onDestroy={(target) => setDialog({ kind: 'destroy', target })}
           onCredentials={() => setDialog({ kind: 'credentials' })}
           onBackups={() => go('backups')}
         />
@@ -330,6 +338,16 @@ export function ClusterPage({ context, namespace, name, tab }: { context: string
           <RestartForm base={base} cluster={d} access={a} initial={dialog.target} onPlanned={planned} />
         </Modal>
       )}
+      {dialog?.kind === 'destroy' && d && (
+        <Modal title={`Destroy an instance of ${name}`} onClose={() => setDialog(undefined)}>
+          <DestroyInstanceForm base={base} cluster={d} access={a} initial={dialog.target} onPlanned={planned} />
+        </Modal>
+      )}
+      {dialog?.kind === 'maintenance' && d && (
+        <Modal title={`Node maintenance window of ${name}`} onClose={() => setDialog(undefined)}>
+          <MaintenanceForm base={base} cluster={d} onPlanned={planned} />
+        </Modal>
+      )}
       {dialog?.kind === 'replica' && d && (
         <Modal title={d.topology.replica ? `Promote replica cluster ${name}` : `Demote cluster ${name}`} onClose={() => setDialog(undefined)}>
           <ReplicaClusterForm base={base} cluster={d} onPlanned={planned} />
@@ -369,6 +387,7 @@ function Overview({
   onSwitchover,
   onRestart,
   onFence,
+  onDestroy,
   onCredentials,
   onBackups,
 }: {
@@ -377,6 +396,7 @@ function Overview({
   onSwitchover: (target: string) => void
   onRestart: (target: string) => void
   onFence: (target: string) => void
+  onDestroy: (target: string) => void
   onCredentials: () => void
   onBackups: () => void
 }) {
@@ -425,6 +445,14 @@ function Overview({
         </Alert>
       )}
       {d.fencedError && <Alert>{d.fencedError}</Alert>}
+      {d.maintenance.inProgress && (
+        <Alert kind="warn">
+          {d.maintenance.reusePVC
+            ? 'Node maintenance window open, reusePVC on: an instance on a drained node waits for the node to come back.'
+            : 'Node maintenance window open, reusePVC off: an instance on a drained node is rebuilt elsewhere on a new volume.'}{' '}
+          Self-healing and PodDisruptionBudgets are limited until you end it.
+        </Alert>
+      )}
       {(d.topology.replica || d.topology.distributed) && (
         <Alert kind="info">
           {!d.topology.distributed
@@ -479,7 +507,7 @@ function Overview({
                     </td>
                     <td>{i.timeline ?? '–'}</td>
                     <td className="mono">{i.ip || '–'}</td>
-                    <td className="right row-actions">
+                    <td className="right row-actions wrap">
                       {i.role !== 'primary' && i.status === 'healthy' && !i.fenced && (
                         <ActionButton small access={access?.switchover} onClick={() => onSwitchover(i.name)}>
                           Promote…
@@ -490,6 +518,9 @@ function Overview({
                       </ActionButton>
                       <ActionButton small access={access?.lifecycle} onClick={() => onFence(i.name)}>
                         {i.fenced ? 'Unfence…' : 'Fence…'}
+                      </ActionButton>
+                      <ActionButton small danger access={access?.destroyInstance} onClick={() => onDestroy(i.name)}>
+                        Destroy…
                       </ActionButton>
                     </td>
                   </tr>

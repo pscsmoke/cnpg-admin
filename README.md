@@ -235,6 +235,35 @@ unfence the instance/all, `h` hibernate or wake, `p` promote or demote the
 cluster. In the web dashboard: Restart…, Fence…, Hibernate… and Promote/Demote
 cluster… on the cluster page, and per-instance Restart… and Fence… buttons.
 
+### Destroying an instance and node maintenance windows
+
+```sh
+cnpg-admin cluster destroy orders orders-3 -n db            # pod, jobs and volumes; the operator adds a replacement
+cnpg-admin cluster destroy orders 3 --keep-pvc -n db        # keep the volumes, detached from the cluster
+cnpg-admin cluster maintenance set orders -n db             # open the node maintenance window (reusePVC kept)
+cnpg-admin cluster maintenance set orders --reuse-pvc=false -n db
+cnpg-admin cluster maintenance unset orders -n db
+```
+
+`destroy` does what `kubectl cnpg destroy` does: it deletes the instance's pod
+and jobs, then deletes its PersistentVolumeClaims, or with `--keep-pvc`
+removes their Cluster owner reference and marks them
+`cnpg.io/pvcStatus=detached`. A later destroy without `--keep-pvc` deletes
+those detached volumes. `spec.instances` does not change, so the operator
+creates a new instance with a new name: use it to replace a broken replica.
+Destroying the primary makes the operator fail over, and the plan says so.
+
+`maintenance` patches `spec.nodeMaintenanceWindow` like `kubectl cnpg
+maintenance set|unset`, one cluster at a time. With reusePVC on (CNPG's
+default) the operator removes the PodDisruptionBudgets and an instance on a
+drained node waits for it; off, it is rebuilt elsewhere on a new volume.
+Unlike the plugin, `unset` leaves reusePVC as it is.
+
+In the TUI ops screen: `z`/`Z` destroy the instance keeping/deleting its
+volumes, `m` open or close the window, `M` open it with reusePVC off or flip
+reusePVC. In the web dashboard: per-instance Destroy… and Node maintenance… on
+the cluster page, with a banner while the window is open.
+
 ### Versions, certificates, logs, reports and deleting a cluster
 
 ```sh
