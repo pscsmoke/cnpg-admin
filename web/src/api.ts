@@ -223,6 +223,37 @@ export interface Plan {
   done: string
 }
 
+export interface Preset {
+  name: string
+  title: string
+  description: string
+  instances: number
+  storageSize: string
+  walSize?: string
+  antiAffinity: string
+  syncReplicas?: number
+  switchoverOnUpdate: boolean
+}
+
+export interface Choice {
+  name: string
+  default?: boolean
+  detail?: string
+}
+
+// CreateOptions mirrors provision.Options: what the new cluster form can
+// offer in one namespace.
+export interface CreateOptions {
+  namespace: string
+  presets: Preset[]
+  storageClasses: Choice[]
+  snapshotClasses: Choice[]
+  objectStores: Choice[]
+  postgresMajors: number[]
+  access: Access
+  notes?: string[]
+}
+
 export interface Identity {
   user: string
   groups?: string[]

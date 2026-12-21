@@ -168,6 +168,9 @@ export function Fleet({ contexts }: { contexts: string[] }) {
           <button type="button" className="btn btn-secondary" onClick={fleet.reload} disabled={fleet.loading}>
             {fleet.loading ? <Spinner /> : 'Refresh'}
           </button>
+          <a className="btn btn-primary" href={href({ page: 'create', context: selected.length === 1 ? selected[0] : undefined })}>
+            New cluster
+          </a>
         </div>
       </div>
 

@@ -80,6 +80,9 @@ func (m Model) render() string {
 	if m.help {
 		return m.helpView()
 	}
+	if m.cs.active {
+		return fit(m.createView()+"\n\n"+m.createFooter(), m.width)
+	}
 	if m.rs.active {
 		return fit(m.restoreView()+"\n\n"+m.restoreFooter(), m.width)
 	}
@@ -388,6 +391,9 @@ func (m Model) footerLine() string {
 	if m.cfg.Restore != nil {
 		keys = strings.Replace(keys, "enter details", "enter details · R restore", 1)
 	}
+	if m.cfg.Create != nil {
+		keys = strings.Replace(keys, "enter details", "enter details · N new", 1)
+	}
 	if m.cfg.Audit != nil {
 		keys = strings.Replace(keys, "r refresh", "A audit · r refresh", 1)
 	}
@@ -404,6 +410,7 @@ func (m Model) helpView() string {
 		{"esc", "close details, clear filter"},
 		{"p", "show only clusters that are not Healthy or have backup warnings"},
 		{"s", "sort by health, context, name or age"},
+		{"N", "create a new cluster from a preset (dev, ha, ha-sync), with optional scheduled backups"},
 		{"R", "restore the selected cluster into a new one (point in time optional)"},
 		{"D", "databases and roles of the selected cluster: create, drop"},
 		{"O", "operate the selected cluster: back up now, switch over, scale, logs, credentials"},

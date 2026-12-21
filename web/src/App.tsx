@@ -1,6 +1,7 @@
 import { api, ApiError, loginURL, signOut, type Session } from './api'
 import { AuditPage } from './Audit'
 import { ClusterPage } from './ClusterPage'
+import { CreateCluster } from './CreateCluster'
 import { Fleet } from './Fleet'
 import { useLoad } from './hooks'
 import { useRoute } from './router'
@@ -89,6 +90,8 @@ export function App() {
         <AuditPage session={data} />
       ) : route.page === 'cluster' ? (
         <ClusterPage key={`${route.context}/${route.namespace}/${route.name}`} {...route} />
+      ) : route.page === 'create' ? (
+        <CreateCluster contexts={data.contexts} context={route.context} />
       ) : (
         <Fleet contexts={data.contexts} />
       )}

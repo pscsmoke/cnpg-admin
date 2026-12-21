@@ -30,6 +30,24 @@ cnpg-admin cluster list -A                   # every namespace
 cnpg-admin cluster list -A --context prod,staging -o json
 ```
 
+### Create a cluster
+
+`cluster create` starts from a preset and lets you override any value:
+`dev` (one instance, 1Gi), `ha` (three instances on different nodes, a
+separate WAL volume, switchover on updates) or `ha-sync` (HA plus quorum
+synchronous replication). Backups are optional: the Barman Cloud plugin to an
+existing ObjectStore, or volume snapshots, with a ScheduledBackup. Like
+restore, the plan is dry-run by the API server, it only ever creates, and you
+type the cluster's name to confirm. In the TUI press `N`; on the web use
+**New cluster** on the fleet page.
+
+```sh
+cnpg-admin cluster create scratch -n dev                       # dev preset
+cnpg-admin cluster create orders -n db --preset ha --pg-version 18 --cpu 2 --memory 8Gi \
+  --backup plugin --object-store s3-store --schedule @daily --immediate
+cnpg-admin cluster create ledger --preset ha-sync --dry-run -o yaml > ledger.yaml   # review or GitOps
+```
+
 ### Restore and point-in-time recovery
 
 Restore creates a **new** cluster from a backup. It never changes the source
