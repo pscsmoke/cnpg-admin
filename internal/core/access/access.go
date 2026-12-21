@@ -67,6 +67,12 @@ func ClusterChecks(namespace, cluster, appSecret, superuserSecret string) []Chec
 		{Key: "upgrade", Verb: "patch", Group: cnpgGroup, Resource: "clusters", Namespace: namespace, Name: cluster},
 		{Key: "logs", Verb: "get", Group: "", Resource: "pods/log", Namespace: namespace},
 		{Key: "metrics", Verb: "get", Group: "", Resource: "pods/proxy", Namespace: namespace},
+		// Inspection runs fixed read-only queries with psql over pods/exec;
+		// the query console port-forwards and reads its role's Secret.
+		{Key: "inspect", Verb: "create", Group: "", Resource: "pods/exec", Namespace: namespace},
+		{Key: "console", Verb: "create", Group: "", Resource: "pods/portforward", Namespace: namespace},
+		{Key: "consoleSecret", Verb: "get", Group: "", Resource: "secrets", Namespace: namespace, Name: cluster + "-cnpg-admin-readonly"},
+		{Key: "consoleSetup", Verb: "create", Group: "", Resource: "secrets", Namespace: namespace},
 		{Key: "appCredentials", Verb: "get", Group: "", Resource: "secrets", Namespace: namespace, Name: appSecret},
 	}
 	if superuserSecret != "-" {

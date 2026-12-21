@@ -30,6 +30,7 @@ import { ClusterAdminAudit, QueryAuditCard, StatementsCard } from './QueryAudit'
 import { BackupHealthCard, ScheduleForm, SchedulesCard } from './Schedules'
 import { PoolerForm, PoolersCard, UpgradeCard } from './Poolers'
 import { ConfigEditor } from './Config'
+import { ConsoleCard, InspectCard } from './Inspect'
 import { DatabaseCreateForm, DatabaseDropForm, RestoreForm, RoleCreateForm, RoleDropForm } from './Forms'
 import { ago, duration, when } from './format'
 import { useLoad } from './hooks'
@@ -46,6 +47,8 @@ export const TABS = [
   ['metrics', 'Metrics'],
   ['backups', 'Backups'],
   ['databases', 'Databases'],
+  ['inspect', 'Inspect'],
+  ['console', 'Console'],
   ['roles', 'Roles'],
   ['poolers', 'Poolers'],
   ['config', 'Config'],
@@ -242,6 +245,8 @@ export function ClusterPage({ context, namespace, name, tab }: { context: string
           onDrop={(role) => setDialog({ kind: 'dropRole', role })}
         />
       )}
+      {d && tab === 'inspect' && <InspectCard key={`inspect#${bump}`} base={base} access={a} />}
+      {d && tab === 'console' && <ConsoleCard base={base} cluster={d} access={a} onPlanned={planned} />}
       {d && tab === 'config' && <ConfigEditor base={base} access={a} bump={bump} onPlanned={planned} />}
       {d && tab === 'restore' && (
         <section className="card">
@@ -753,7 +758,7 @@ function Databases({
       <div className="card-head">
         <p className="muted">
           Databases declared as CNPG <code>Database</code> resources. The operator creates and drops them; cnpg-admin never
-          connects to PostgreSQL.
+          writes to PostgreSQL. The Inspect tab shows every database PostgreSQL has, including unmanaged ones, and drift.
         </p>
         <ActionButton access={access?.createDatabase} onClick={onCreate}>
           New database…

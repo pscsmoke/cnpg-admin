@@ -37,6 +37,8 @@ const (
 	Applied  = "applied"
 	Failed   = "failed"
 	Revealed = "revealed"
+	// Queried is a read-only console statement that ran.
+	Queried = "queried"
 )
 
 // EnvPath names the audit log file, or "off" to turn the log off.
@@ -209,8 +211,11 @@ func (r *Recorder) Do(ctx context.Context, clients *kube.Clients, actor Actor, e
 	start := r.now()
 	err := run(ctx)
 	result := Applied
-	if e.Action == "credentials.reveal" {
+	switch e.Action {
+	case "credentials.reveal":
 		result = Revealed
+	case "console.query":
+		result = Queried
 	}
 	if err != nil {
 		result = Failed
