@@ -37,8 +37,20 @@ type Config struct {
 	Connect func(kubeContext string) (*kube.Clients, error)
 	// Timeout bounds each context in the fleet view.
 	Timeout time.Duration
-	// Token is the session secret from the startup link.
+	// Token is the session secret from the startup link (single-user mode).
 	Token string
+	// LocalUser names the person who started the server in single-user
+	// mode, for the audit trail. Their kubeconfig decides what they can do.
+	LocalUser string
+
+	// Team, when set, turns on team mode: people sign in with OIDC and every
+	// Kubernetes call impersonates them. Token, List and Connect are then
+	// unused; ListAs and ConnectAs are required.
+	Team *TeamConfig
+	// ConnectAs returns clients for one context that impersonate a person.
+	ConnectAs func(kubeContext string, as *kube.Impersonation) (*kube.Clients, error)
+	// ListAs returns a fleet lister that impersonates a person.
+	ListAs func(as *kube.Impersonation) fleet.Lister
 	// AllowedHosts are extra Host header names to accept besides loopback,
 	// for when the server is reached by another name.
 	AllowedHosts []string
@@ -64,13 +76,17 @@ type Server struct {
 	plans    *planStore
 	audit    *log.Logger
 	handler  http.Handler
+	team     bool
 	metrics  collectors
 }
 
 // New builds the server.
 func New(cfg Config) (*Server, error) {
-	if cfg.Token == "" {
+	if cfg.Team == nil && cfg.Token == "" {
 		return nil, errors.New("web: a session token is required")
+	}
+	if cfg.Team != nil && (cfg.ConnectAs == nil || cfg.ListAs == nil) {
+		return nil, errors.New("web: team mode needs ConnectAs and ListAs")
 	}
 	if len(cfg.Contexts) == 0 {
 		return nil, errors.New("web: no contexts to serve")
@@ -96,7 +112,20 @@ func New(cfg Config) (*Server, error) {
 	mux := http.NewServeMux()
 	s.routes(mux)
 	mux.Handle("/", spa(cfg.Assets))
-	s.handler = newGuard(cfg.Token, cfg.AllowedHosts).wrap(mux)
+	g := newGuard(cfg.Token, cfg.AllowedHosts)
+	g.local = &Identity{User: cfg.LocalUser, Source: SourceKubeconfig}
+	if cfg.Team != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		t, err := newTeamAuth(ctx, *cfg.Team, cfg.Now, s.audit)
+		if err != nil {
+			return nil, err
+		}
+		g.team = t
+		g.hosts[strings.ToLower(t.externalHost())] = true
+	}
+	s.team = g.team != nil
+	s.handler = g.wrap(mux)
 	return s, nil
 }
 

@@ -91,8 +91,11 @@ func runChange(cmd *cobra.Command, g *globalOptions, namespace string, fl change
 	}
 	if plan.Confirm != "" && !fl.yes {
 		verb := "go ahead"
-		if plan.Destructive && strings.HasPrefix(plan.Title, "Drop") {
+		switch {
+		case plan.Destructive && strings.HasPrefix(plan.Title, "Drop"):
 			verb = "drop it"
+		case strings.HasPrefix(plan.Title, "Create cluster"):
+			verb = "create it"
 		}
 		fmt.Fprintf(errOut, "Type %q to %s: ", plan.Confirm, verb)
 		line, _ := bufio.NewReader(cmd.InOrStdin()).ReadString('\n')
