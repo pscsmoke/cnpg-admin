@@ -72,7 +72,8 @@ screenshots: build envtest $(CNPG_MANIFEST)
 # Regenerates the CLI reference from the commands' help.
 docs:
 	go run ./hack/clidocs docs/reference/cli.md
+	go run ./hack/openapi docs/reference/openapi.json
 
-# Fails if docs/reference/cli.md does not match the commands.
+# Fails if docs/reference (CLI reference, OpenAPI document) is stale.
 docs-check: docs
 	@git diff --exit-code --stat -- docs/reference || (echo "docs/reference is stale: run make docs and commit it"; exit 1)

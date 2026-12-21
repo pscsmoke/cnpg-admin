@@ -23,7 +23,7 @@ var operatorHTTP operator.HTTPDoer
 
 // extraRoutes adds replica cluster creation, log export settings, pooler
 // stats, benchmarks and the operator page.
-func (s *Server) extraRoutes(mux *http.ServeMux, c string) {
+func (s *Server) extraRoutes(mux router, c string) {
 	mux.HandleFunc("POST "+c+"/replica/create/plan", s.planReplicaCreate)
 	mux.HandleFunc("GET "+c+"/otel", s.otelShow(otel.KindCluster))
 	mux.HandleFunc("POST "+c+"/otel/plan", s.planOTel(otel.KindCluster))

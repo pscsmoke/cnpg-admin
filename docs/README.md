@@ -36,6 +36,7 @@ People who install cnpg-admin, run it for a team, and decide who can do what.
 - [Permissions (RBAC)](admin/permissions.md): what each feature needs, example roles
 - [Team mode](admin/team-mode.md): one shared dashboard with SSO (OIDC) and impersonation
 - [Configuration](admin/configuration.md): settings file, flags and environment variables
+- [HTTP API](admin/api.md): the versioned `/api/v1` for automation, authentication, the plan and apply flow, OpenAPI document
 - [Metrics backends](admin/metrics-backends.md): Prometheus, Azure Monitor (AKS), Amazon Managed Prometheus (EKS), OpenTelemetry
 - [Audit logging](admin/audit.md): the admin audit trail, Events, pgaudit, retention
 - [Security](admin/security.md): the security model, hardening checklist, known limitations

@@ -103,7 +103,14 @@ removing someone there ends their session and group changes take effect.`,
 				if inCluster {
 					return errors.New("--in-cluster is for team mode; add --auth oidc")
 				}
-				if cfg.Token, err = web.NewToken(); err != nil {
+				// A fixed token lets scripts call the API with
+				// "Authorization: Bearer" across restarts.
+				if t := os.Getenv("CNPG_ADMIN_TOKEN"); t != "" {
+					if len(t) < 32 {
+						return errors.New("CNPG_ADMIN_TOKEN must be at least 32 characters; generate one with: openssl rand -hex 32")
+					}
+					cfg.Token = t
+				} else if cfg.Token, err = web.NewToken(); err != nil {
 					return err
 				}
 			case "oidc":

@@ -28,7 +28,7 @@ import (
 // readTimeout bounds one read against one context.
 const readTimeout = 20 * time.Second
 
-func (s *Server) routes(mux *http.ServeMux) {
+func (s *Server) routes(mux router) {
 	mux.HandleFunc("GET /api/session", s.session)
 	mux.HandleFunc("GET /api/fleet", s.fleet)
 	mux.HandleFunc("GET /api/contexts/{ctx}/capabilities", s.capabilities)
