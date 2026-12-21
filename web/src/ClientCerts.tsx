@@ -59,7 +59,7 @@ interface Bundle extends ClientCert {
 }
 
 const sourceText: Record<ClientCert['source'], string> = {
-  operator: 'operator (DatabaseRole)',
+  operator: 'operator',
   'cnpg-admin': 'cnpg-admin',
   'kubectl-cnpg': 'kubectl cnpg',
   'cert-manager': 'cert-manager',
@@ -67,6 +67,10 @@ const sourceText: Record<ClientCert['source'], string> = {
 }
 
 const glyph: Record<string, string> = { ok: '✓', warning: '!', critical: '✖', unknown: '?' }
+
+function day(iso?: string): string {
+  return iso ? new Date(iso).toLocaleDateString() : '–'
+}
 
 function loginText(h: CertHBA): string {
   if (!h.accepts) return 'no cert rule'
@@ -130,19 +134,18 @@ export function ClientCertsCard({ base, cluster, access, bump, onPlanned }: { ba
                   <div className="sub mono">{c.secret}</div>
                 </td>
                 <td>{sourceText[c.source]}</td>
-                <td>{c.pending ? <span className="muted">pending</span> : when(c.expires)}</td>
+                <td title={when(c.expires)}>{c.pending ? <span className="muted">pending</span> : day(c.expires)}</td>
                 <td>{c.autoRenew ? `auto${c.renewBefore ? `, ${c.renewBefore} ahead` : ''}` : 'manual'}</td>
                 <td title={c.hba.text}>{loginText(c.hba)}</td>
                 <td>
                   <span className={`badge support-${c.level}`} title={c.text}>
                     {glyph[c.level]} {c.level}
                   </span>
-                  {c.level !== 'ok' && <div className="sub">{c.text}</div>}
                 </td>
                 <td className="right row-actions">
                   {!c.pending && (
                     <ActionButton small access={access?.listClientCerts} onClick={() => setDialog({ kind: 'download', cert: c })}>
-                      Download…
+                      Files…
                     </ActionButton>
                   )}
                   {c.renewable && (
@@ -161,10 +164,24 @@ export function ClientCertsCard({ base, cluster, access, bump, onPlanned }: { ba
           </tbody>
         </table>
       )}
+      {v && v.certs.some((c) => c.level !== 'ok') && (
+        <ul className="findings">
+          {v.certs
+            .filter((c) => c.level !== 'ok')
+            .map((c) => (
+              <li key={c.secret}>
+                <span className={`badge support-${c.level}`}>{glyph[c.level]}</span>
+                <span>
+                  <code>{c.secret}</code>: {c.text}
+                </span>
+              </li>
+            ))}
+        </ul>
+      )}
       {v && (
         <p className="muted">
           Signed by the client CA in Secret <code>{v.clientCA}</code>
-          {v.clientCAExpires ? `, which expires ${when(v.clientCAExpires)}` : ''}.{!v.canSign && ` ${v.cannotSign}`}
+          {v.clientCAExpires ? `, which expires ${day(v.clientCAExpires)}` : ''}.{!v.canSign && ` ${v.cannotSign}`}
         </p>
       )}
 

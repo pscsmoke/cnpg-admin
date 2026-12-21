@@ -320,7 +320,7 @@ func describe(cl *cnpgv1.Cluster, s *corev1.Secret, cert *x509.Certificate, role
 			}
 			cc.RenewBefore = "7 days (operator default)"
 			if spec := d.Spec.ClientCertificate; spec != nil && spec.RenewBefore != nil {
-				cc.RenewBefore = spec.RenewBefore.Duration.String()
+				cc.RenewBefore = durWords(spec.RenewBefore.Duration, "")
 			}
 		}
 	case CertManager:

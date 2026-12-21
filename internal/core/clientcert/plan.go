@@ -522,7 +522,11 @@ func PlanAuto(ctx context.Context, c client.Reader, req AutoRequest) (*change.Pl
 	p.Add("DatabaseRole", d.Name)
 	p.Add("Secret", operatorSecret(d)+" (written by the operator)")
 	p.Add("Lifetime", durWords(life, "90 days (operator default)"))
-	p.Add("Renewed", durWords(renew, "7 days before expiry (operator default)"))
+	if renew != 0 {
+		p.Add("Renewed", durWords(renew, "")+" before expiry")
+	} else {
+		p.Add("Renewed", "7 days before expiry (operator default)")
+	}
 	p.Diff = []change.FieldChange{{Field: "clientCertificate", From: autoWords(d.Spec.ClientCertificate), To: autoWords(want)}}
 	if autoEnabled(d) && d.Spec.ClientCertificate.Duration == nil && want.Duration == nil && d.Spec.ClientCertificate.RenewBefore == nil {
 		return nil, fmt.Errorf("the operator already issues %s's certificate (DatabaseRole %s)", req.Role, d.Name)
@@ -547,7 +551,7 @@ func durWords(d time.Duration, def string) string {
 		return def
 	}
 	if d%(24*time.Hour) == 0 {
-		return days(d) + " (" + d.String() + ")"
+		return days(d)
 	}
 	return d.String()
 }
