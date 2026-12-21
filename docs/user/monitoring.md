@@ -103,6 +103,28 @@ setup` writes what gets the metrics there.
 - **TUI:** `M`. **Web:** the **Metrics** tab, and a Live metrics column
   with a TPS sparkline on the fleet page.
 
+## Capacity forecast
+
+`cluster forecast` draws a straight line through each instance's volume use
+over a window (default 7 days) and says when each volume reaches 100%. It
+also shows the database size and WAL on disk with their growth per day and
+where they will be in 30 and 90 days.
+
+```sh
+cnpg-admin cluster forecast pg-main -n db --metrics-source prometheus --prometheus-url http://prometheus:9090
+cnpg-admin cluster forecast pg-main --window 30d --fail-on warning   # exit 3 when under 30 days
+```
+
+Under 14 days is critical, under 30 a warning. A line that fits the history
+poorly (R² under 0.5) is flagged as rough. Growing WAL usually means archiving
+is failing or an inactive replication slot is holding WAL back. The forecast
+needs history from a metrics backend (Prometheus, Azure Monitor or Amazon
+Managed Prometheus, see [Metrics backends](../admin/metrics-backends.md)),
+with at least 6 hours of it. The live exporter keeps none. Volume use comes
+from the kubelet's `kubelet_volume_stats_*` metrics.
+
+Web: the **Capacity forecast** card on the Metrics tab.
+
 ## Logs
 
 ```sh

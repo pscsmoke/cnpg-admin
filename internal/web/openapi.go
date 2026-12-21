@@ -11,6 +11,7 @@ import (
 	"unicode"
 
 	"github.com/pscsmoke/cnpg-admin/internal/core/cluster"
+	"github.com/pscsmoke/cnpg-admin/internal/core/forecast"
 	"github.com/pscsmoke/cnpg-admin/internal/core/maintenance"
 	"github.com/pscsmoke/cnpg-admin/internal/core/provision"
 )
@@ -59,6 +60,7 @@ var (
 		"GET " + clusterPath:     cluster.Detail{},
 		clusterGet("config"):     cluster.Config{},
 		clusterGet("tuning"):     cluster.Advice{},
+		clusterGet("forecast"):   forecast.Result{},
 		clusterGet("slots"):      cluster.Slots{},
 		clusterGet("services"):   cluster.ServiceSet{},
 		clusterGet("scheduling"): cluster.Scheduling{},

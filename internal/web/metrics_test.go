@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -94,5 +95,16 @@ func TestFleetMetrics(t *testing.T) {
 	}
 	if w := h.do("GET", "/api/contexts/prod/metrics?cluster=nope", nil); w.Code != http.StatusBadRequest {
 		t.Errorf("bad key: %d", w.Code)
+	}
+}
+
+func TestClusterForecastNeedsHistory(t *testing.T) {
+	h := newHarness(t, pgCluster())
+	w := h.do("GET", "/api/clusters/prod/db/pg/forecast", nil)
+	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "noHistory") {
+		t.Fatalf("forecast without a backend: %d %s", w.Code, w.Body)
+	}
+	if w := h.do("GET", "/api/clusters/prod/db/pg/forecast?window=1h", nil); w.Code != http.StatusBadRequest {
+		t.Fatalf("short window: %d", w.Code)
 	}
 }

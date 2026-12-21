@@ -43,6 +43,7 @@ import { ago, duration, when } from './format'
 import { useLoad } from './hooks'
 import { ForeignDataTab, LogicalTab } from './Logical'
 import { MetricsTab } from './Metrics'
+import { ForecastCard } from './Forecast'
 import { ServicesCard } from './Services'
 import { CatalogsCard } from './Catalogs'
 import { MaintenanceCard } from './Maintenance'
@@ -227,6 +228,7 @@ export function ClusterPage({ context, namespace, name, tab }: { context: string
         />
       )}
       {d && tab === 'metrics' && <MetricsTab base={base} />}
+      {d && tab === 'metrics' && <ForecastCard base={base} />}
       {d && tab === 'metrics' && <MonitoringCard base={base} onPlanned={planned} />}
       {d && tab === 'logs' && <Logs base={base} cluster={d} access={a} />}
       {d && tab === 'logs' && <LogExportCard path={base} what="cluster" canEdit={a?.editCluster} bump={bump} onPlanned={planned} />}

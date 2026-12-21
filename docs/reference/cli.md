@@ -64,6 +64,7 @@ Every `cnpg-admin` command, with its flags, as `cnpg-admin <command> --help` pri
   - [`cnpg-admin cluster delete`](#cnpg-admin-cluster-delete) Delete a cluster and all its data (asks you to type NAMESPACE/NAME)
   - [`cnpg-admin cluster destroy`](#cnpg-admin-cluster-destroy) Destroy one instance: its pod, jobs and volumes (or keep the volumes)
   - [`cnpg-admin cluster fence`](#cnpg-admin-cluster-fence) Stop PostgreSQL in an instance but keep its pod, to investigate it
+  - [`cnpg-admin cluster forecast`](#cnpg-admin-cluster-forecast) Forecast disk use: growth per day and days until each volume is full
   - [`cnpg-admin cluster hibernate`](#cnpg-admin-cluster-hibernate) Stop every instance and keep the volumes (declarative hibernation)
   - [`cnpg-admin cluster import`](#cnpg-admin-cluster-import) Create a new cluster by importing databases from PostgreSQL outside it (VM, RDS, Cloud SQL, Azure)
   - [`cnpg-admin cluster list`](#cnpg-admin-cluster-list) List CNPG clusters with health, primary and last backup
@@ -1711,6 +1712,7 @@ Subcommands:
 - [`cnpg-admin cluster delete`](#cnpg-admin-cluster-delete) Delete a cluster and all its data (asks you to type NAMESPACE/NAME)
 - [`cnpg-admin cluster destroy`](#cnpg-admin-cluster-destroy) Destroy one instance: its pod, jobs and volumes (or keep the volumes)
 - [`cnpg-admin cluster fence`](#cnpg-admin-cluster-fence) Stop PostgreSQL in an instance but keep its pod, to investigate it
+- [`cnpg-admin cluster forecast`](#cnpg-admin-cluster-forecast) Forecast disk use: growth per day and days until each volume is full
 - [`cnpg-admin cluster hibernate`](#cnpg-admin-cluster-hibernate) Stop every instance and keep the volumes (declarative hibernation)
 - [`cnpg-admin cluster import`](#cnpg-admin-cluster-import) Create a new cluster by importing databases from PostgreSQL outside it (VM, RDS, Cloud SQL, Azure)
 - [`cnpg-admin cluster list`](#cnpg-admin-cluster-list) List CNPG clusters with health, primary and last backup
@@ -2102,6 +2104,38 @@ Flags:
       --dry-run[=true|false]   check the change with the API server and print it without changing anything
   -n, --namespace string       namespace of the cluster (default: the context's namespace)
   -y, --yes[=true|false]       skip the confirmation question
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
+<a id="cnpg-admin-cluster-forecast"></a>
+
+## cnpg-admin cluster forecast
+
+Draw a straight line through each instance's volume use, the database size
+and WAL size over the window, and say when each volume reaches 100%.
+
+History comes from the metrics backend (--metrics-source prometheus, azure or
+aws); the live exporter keeps none. Under 14 days is critical, under 30 a
+warning. --fail-on exits with status 3 at that level, for scheduled checks.
+
+```
+cnpg-admin cluster forecast CLUSTER [flags]
+```
+
+Examples:
+
+```sh
+  cnpg-admin cluster forecast pg-main -n db --metrics-source prometheus --prometheus-url http://prometheus:9090
+  cnpg-admin cluster forecast pg-main --window 30d --fail-on warning
+```
+
+Flags:
+
+```
+      --fail-on string     exit with status 3 at this level or worse: warning or critical
+  -n, --namespace string   namespace of the cluster (default: the context's namespace)
+      --window string      history to draw the trend through, such as 7d or 72h (at most 31d) (default "7d")
 ```
 
 Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
