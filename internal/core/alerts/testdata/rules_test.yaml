@@ -1,0 +1,56 @@
+rule_files: [rules.yaml]
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'cnpg_collector_up{namespace="db", pod="pg-2"}'
+        values: '1 0 0 0 0'
+      - series: 'cnpg_pg_replication_streaming_replicas{namespace="db", pod="pg-1"}'
+        values: '0x10'
+      - series: 'cnpg_pg_replication_streaming_replicas{namespace="db", pod="dev-1"}'
+        values: '0x10'
+      - series: 'kubelet_volume_stats_used_bytes{namespace="db", persistentvolumeclaim="pg-1-wal"}'
+        values: '97x10'
+      - series: 'kubelet_volume_stats_capacity_bytes{namespace="db", persistentvolumeclaim="pg-1-wal"}'
+        values: '100x10'
+      - series: 'kubelet_volume_stats_used_bytes{namespace="db", persistentvolumeclaim="other-1"}'
+        values: '99x10'
+      - series: 'kubelet_volume_stats_capacity_bytes{namespace="db", persistentvolumeclaim="other-1"}'
+        values: '100x10'
+      - series: 'cnpg_backends_total{namespace="db", pod="pg-1", datname="app", state="active"}'
+        values: '95x15'
+      - series: 'cnpg_pg_settings_setting{namespace="db", pod="pg-1", name="max_connections"}'
+        values: '100x15'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: CNPGInstanceDown
+        exp_alerts:
+          - exp_labels: {severity: critical, source: cnpg-admin, namespace: db, pod: pg-2, cnpg_cluster: pg}
+            exp_annotations:
+              summary: PostgreSQL is down in db/pg-2
+              description: The CNPG exporter in pod pg-2 reports PostgreSQL as not running for 2 minutes.
+              cnpg_admin_check: cnpg-admin cluster get CLUSTER -n NAMESPACE
+      - eval_time: 6m
+        alertname: CNPGNoStandbyStreaming
+        exp_alerts:
+          - exp_labels: {severity: critical, source: cnpg-admin, namespace: db, cnpg_cluster: pg}
+            exp_annotations:
+              summary: No standby streams from the primary of db/pg
+              description: The cluster has more than one instance but no standby has streamed from the primary for 5 minutes. A failover now could lose data or find no candidate.
+              cnpg_admin_check: cnpg-admin cluster replication CLUSTER -n NAMESPACE
+      - eval_time: 6m
+        alertname: CNPGVolumeFull
+        exp_alerts:
+          - exp_labels: {severity: critical, source: cnpg-admin, namespace: db, cnpg_cluster: pg, persistentvolumeclaim: pg-1-wal}
+            exp_annotations:
+              summary: Volume pg-1-wal is 97% full
+              description: PostgreSQL stops when the data or WAL volume is full. Grow it now.
+              cnpg_admin_check: cnpg-admin cluster forecast CLUSTER -n NAMESPACE
+      - eval_time: 11m
+        alertname: CNPGConnectionsNearMax
+        exp_alerts:
+          - exp_labels: {severity: warning, source: cnpg-admin, namespace: db, cnpg_cluster: pg, pod: pg-1}
+            exp_annotations:
+              summary: pg-1 uses 95% of max_connections
+              description: New connections fail once max_connections is reached. Add a pooler (cnpg-admin pooler create) or raise max_connections.
+              cnpg_admin_check: cnpg-admin metrics CLUSTER -n NAMESPACE

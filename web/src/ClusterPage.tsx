@@ -49,6 +49,7 @@ import { CatalogsCard } from './Catalogs'
 import { MaintenanceCard } from './Maintenance'
 import { SchedulingCard } from './Scheduling'
 import { SlotsCard } from './Slots'
+import { AlertsCard } from './Alerts'
 import { ExtensionsCard } from './Extensions'
 import { DeleteBackupsButton, failedCount, planBackupDelete, RetentionCard, SyncReplicationCard } from './SyncReplication'
 import { MonitoringCard } from './Monitoring'
@@ -228,6 +229,7 @@ export function ClusterPage({ context, namespace, name, tab }: { context: string
           onBackups={() => go('backups')}
         />
       )}
+      {d && tab === 'overview' && <AlertsCard context={context} namespace={namespace} name={name} />}
       {d && tab === 'metrics' && <MetricsTab base={base} />}
       {d && tab === 'metrics' && <ForecastCard base={base} />}
       {d && tab === 'metrics' && <MonitoringCard base={base} onPlanned={planned} />}

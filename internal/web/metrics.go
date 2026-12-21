@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/pscsmoke/cnpg-admin/internal/core/access"
+	"github.com/pscsmoke/cnpg-admin/internal/core/alerts"
 	"github.com/pscsmoke/cnpg-admin/internal/core/forecast"
 	"github.com/pscsmoke/cnpg-admin/internal/core/kube"
 	"github.com/pscsmoke/cnpg-admin/internal/core/metrics"
@@ -344,4 +345,57 @@ func (s *Server) clusterForecast(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, res)
+}
+
+// alertsView is the CloudNativePG alerts of one context.
+type alertsView struct {
+	Context string         `json:"context"`
+	Alerts  []alerts.Alert `json:"alerts"`
+	// Hidden counts alerts in namespaces the person may not read metrics in
+	// (team mode).
+	Hidden int `json:"hidden,omitempty"`
+}
+
+// contextAlerts returns the alerts that fire or are pending in a context,
+// from its metrics backend. ?namespace= keeps one namespace.
+func (s *Server) contextAlerts(w http.ResponseWriter, r *http.Request) {
+	c, ok := s.connect(w, r)
+	if !ok {
+		return
+	}
+	ctx, cancel := readCtx(r)
+	defer cancel()
+	col, err := s.collector(r, c)
+	if err != nil {
+		writeErr(w, err, http.StatusBadGateway)
+		return
+	}
+	var nss []string
+	if ns := r.URL.Query().Get("namespace"); ns != "" {
+		nss = []string{ns}
+	}
+	as, err := alerts.Read(ctx, col.Source, nss)
+	switch {
+	case errors.Is(err, alerts.ErrNoBackend):
+		writeJSON(w, http.StatusConflict, apiError{Error: "Alerts need a metrics backend whose rules write ALERTS (Prometheus or Amazon Managed Prometheus); start the server with --metrics-source.", Code: "noBackend"})
+		return
+	case err != nil:
+		metricsErr(w, err)
+		return
+	}
+	v := alertsView{Context: c.Context, Alerts: []alerts.Alert{}}
+	allowed := map[string]bool{}
+	for _, a := range as {
+		ok, seen := allowed[a.Namespace]
+		if !seen {
+			ok = s.metricsAllowed(ctx, r, c, col, a.Namespace) == nil
+			allowed[a.Namespace] = ok
+		}
+		if !ok {
+			v.Hidden++
+			continue
+		}
+		v.Alerts = append(v.Alerts, a)
+	}
+	writeJSON(w, http.StatusOK, v)
 }

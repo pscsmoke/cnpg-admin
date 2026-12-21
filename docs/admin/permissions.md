@@ -80,6 +80,8 @@ All CNPG resources are in API group `postgresql.cnpg.io`.
 | Connection credentials | `get` `secrets` (the cluster's app Secret; the superuser Secret for `--superuser`) |
 | New cluster form options | `list` `storageclasses` (`storage.k8s.io`), `volumesnapshotclasses` (`snapshot.storage.k8s.io`), `objectstores` |
 | Monitoring setup `--apply` | `create` on what it writes: `podmonitors` (`monitoring.coreos.com` or `azmonitoring.coreos.com`), or the OpenTelemetry Collector's ConfigMap, Deployment and RBAC |
+| Alert rules `--apply` | `create`, `get`, `update` `prometheusrules` (`monitoring.coreos.com`); `list` `prometheuses` to find the rule selector labels (optional) |
+| Firing alerts in team mode | `get` `pods/proxy` in the namespace, as for metrics from a backend |
 | Audit Events | `create` `events` (`events.k8s.io`) on the cluster's namespace; optional, a change is never blocked by it |
 | Audit Events from every admin | `list` `events` |
 | `audit verify --events` | `list` `events` in every namespace |

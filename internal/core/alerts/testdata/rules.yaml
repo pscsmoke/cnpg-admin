@@ -1,0 +1,168 @@
+groups:
+- name: cnpg-admin.db
+  rules:
+  - alert: CNPGInstanceDown
+    annotations:
+      cnpg_admin_check: cnpg-admin cluster get CLUSTER -n NAMESPACE
+      description: The CNPG exporter in pod {{ $labels.pod }} reports PostgreSQL as
+        not running for 2 minutes.
+      summary: PostgreSQL is down in {{ $labels.namespace }}/{{ $labels.pod }}
+    expr: max by (namespace, cnpg_cluster, pod) (label_replace(cnpg_collector_up{namespace="db",
+      pod=~"(dev|pg)-[0-9]+"}, "cnpg_cluster", "$1", "pod", "(.+)-[0-9]+")) == 0
+    for: 2m
+    labels:
+      severity: critical
+      source: cnpg-admin
+  - alert: CNPGNoStandbyStreaming
+    annotations:
+      cnpg_admin_check: cnpg-admin cluster replication CLUSTER -n NAMESPACE
+      description: The cluster has more than one instance but no standby has streamed
+        from the primary for 5 minutes. A failover now could lose data or find no
+        candidate.
+      summary: No standby streams from the primary of {{ $labels.namespace }}/{{ $labels.cnpg_cluster
+        }}
+    expr: max by (namespace, cnpg_cluster) (label_replace(cnpg_pg_replication_streaming_replicas{namespace="db",
+      pod=~"(dev|pg)-[0-9]+", pod=~"(pg)-[0-9]+"}, "cnpg_cluster", "$1", "pod", "(.+)-[0-9]+"))
+      == 0
+    for: 5m
+    labels:
+      severity: critical
+      source: cnpg-admin
+  - alert: CNPGReplicationLagHigh
+    annotations:
+      cnpg_admin_check: cnpg-admin metrics CLUSTER -n NAMESPACE
+      description: Replay lag on {{ $labels.namespace }}/{{ $labels.pod }} has been
+        over 5 minutes for 5 minutes.
+      summary: Standby {{ $labels.pod }} is {{ $value | humanizeDuration }} behind
+    expr: max by (namespace, cnpg_cluster, pod) (label_replace(cnpg_pg_replication_lag{namespace="db",
+      pod=~"(dev|pg)-[0-9]+"}, "cnpg_cluster", "$1", "pod", "(.+)-[0-9]+")) > 300
+    for: 5m
+    labels:
+      severity: warning
+      source: cnpg-admin
+  - alert: CNPGWALArchivingStuck
+    annotations:
+      cnpg_admin_check: cnpg-admin backup health -n NAMESPACE
+      description: '{{ $value }} WAL segments wait to be archived. Point-in-time recovery
+        is behind, and pg_wal keeps growing until the volume fills.'
+      summary: WAL archiving is falling behind on {{ $labels.namespace }}/{{ $labels.pod
+        }}
+    expr: max by (namespace, cnpg_cluster, pod) (label_replace(cnpg_collector_pg_wal_archive_status{namespace="db",
+      pod=~"(dev|pg)-[0-9]+", value="ready"}, "cnpg_cluster", "$1", "pod", "(.+)-[0-9]+"))
+      > 10
+    for: 10m
+    labels:
+      severity: critical
+      source: cnpg-admin
+  - alert: CNPGWALArchivingFailing
+    annotations:
+      cnpg_admin_check: cnpg-admin logs CLUSTER -n NAMESPACE
+      description: The last WAL archive attempt failed and none has succeeded since.
+        Check the object store credentials and reachability.
+      summary: WAL archiving failed last on {{ $labels.namespace }}/{{ $labels.pod
+        }}
+    expr: max by (namespace, cnpg_cluster, pod) (label_replace(cnpg_pg_stat_archiver_seconds_since_last_failure{namespace="db",
+      pod=~"(dev|pg)-[0-9]+"} >= 0 and cnpg_pg_stat_archiver_seconds_since_last_failure{namespace="db",
+      pod=~"(dev|pg)-[0-9]+"} < cnpg_pg_stat_archiver_seconds_since_last_archival{namespace="db",
+      pod=~"(dev|pg)-[0-9]+"}, "cnpg_cluster", "$1", "pod", "(.+)-[0-9]+"))
+    for: 10m
+    labels:
+      severity: warning
+      source: cnpg-admin
+  - alert: CNPGBackupTooOld
+    annotations:
+      cnpg_admin_check: cnpg-admin backup health -n NAMESPACE
+      description: No backup has completed for more than 26 hours (a daily schedule
+        plus slack).
+      summary: Last backup of {{ $labels.namespace }}/{{ $labels.cnpg_cluster }} is
+        {{ $value | humanizeDuration }} old
+    expr: time() - max by (namespace, cnpg_cluster) (label_replace(cnpg_collector_last_available_backup_timestamp{namespace="db",
+      pod=~"(dev|pg)-[0-9]+"} > 0, "cnpg_cluster", "$1", "pod", "(.+)-[0-9]+")) >
+      93600
+    for: 15m
+    labels:
+      severity: warning
+      source: cnpg-admin
+  - alert: CNPGVolumeAlmostFull
+    annotations:
+      cnpg_admin_check: cnpg-admin cluster forecast CLUSTER -n NAMESPACE
+      description: Grow the volume (cnpg-admin cluster config set CLUSTER storage.size=...)
+        or free space before PostgreSQL stops.
+      summary: Volume {{ $labels.persistentvolumeclaim }} is {{ $value | humanizePercentage
+        }} full
+    expr: max by (namespace, cnpg_cluster, persistentvolumeclaim) (label_replace(kubelet_volume_stats_used_bytes{namespace="db",
+      persistentvolumeclaim=~"(dev|pg)-[0-9]+(-wal|-tbs-.+)?"} / kubelet_volume_stats_capacity_bytes{namespace="db",
+      persistentvolumeclaim=~"(dev|pg)-[0-9]+(-wal|-tbs-.+)?"}, "cnpg_cluster", "$1",
+      "persistentvolumeclaim", "(.+)-[0-9]+(-wal|-tbs-.+)?")) > 0.85
+    for: 10m
+    labels:
+      severity: warning
+      source: cnpg-admin
+  - alert: CNPGVolumeFull
+    annotations:
+      cnpg_admin_check: cnpg-admin cluster forecast CLUSTER -n NAMESPACE
+      description: PostgreSQL stops when the data or WAL volume is full. Grow it now.
+      summary: Volume {{ $labels.persistentvolumeclaim }} is {{ $value | humanizePercentage
+        }} full
+    expr: max by (namespace, cnpg_cluster, persistentvolumeclaim) (label_replace(kubelet_volume_stats_used_bytes{namespace="db",
+      persistentvolumeclaim=~"(dev|pg)-[0-9]+(-wal|-tbs-.+)?"} / kubelet_volume_stats_capacity_bytes{namespace="db",
+      persistentvolumeclaim=~"(dev|pg)-[0-9]+(-wal|-tbs-.+)?"}, "cnpg_cluster", "$1",
+      "persistentvolumeclaim", "(.+)-[0-9]+(-wal|-tbs-.+)?")) > 0.95
+    for: 5m
+    labels:
+      severity: critical
+      source: cnpg-admin
+  - alert: CNPGConnectionsNearMax
+    annotations:
+      cnpg_admin_check: cnpg-admin metrics CLUSTER -n NAMESPACE
+      description: New connections fail once max_connections is reached. Add a pooler
+        (cnpg-admin pooler create) or raise max_connections.
+      summary: '{{ $labels.pod }} uses {{ $value | humanizePercentage }} of max_connections'
+    expr: max by (namespace, cnpg_cluster, pod) (label_replace(sum by (namespace,
+      pod) (cnpg_backends_total{namespace="db", pod=~"(dev|pg)-[0-9]+"}) / on (namespace,
+      pod) max by (namespace, pod) (cnpg_pg_settings_setting{namespace="db", pod=~"(dev|pg)-[0-9]+",
+      name="max_connections"}), "cnpg_cluster", "$1", "pod", "(.+)-[0-9]+")) > 0.9
+    for: 10m
+    labels:
+      severity: warning
+      source: cnpg-admin
+  - alert: CNPGLongTransaction
+    annotations:
+      cnpg_admin_check: cnpg-admin metrics CLUSTER -n NAMESPACE
+      description: Long transactions hold back vacuum and can bloat tables. Find it
+        with the read-only query console (pg_stat_activity).
+      summary: A transaction on {{ $labels.pod }} has run for {{ $value | humanizeDuration
+        }}
+    expr: max by (namespace, cnpg_cluster, pod) (label_replace(cnpg_backends_max_tx_duration_seconds{namespace="db",
+      pod=~"(dev|pg)-[0-9]+"}, "cnpg_cluster", "$1", "pod", "(.+)-[0-9]+")) > 3600
+    for: 5m
+    labels:
+      severity: warning
+      source: cnpg-admin
+  - alert: CNPGInactiveSlotHoldsWAL
+    annotations:
+      cnpg_admin_check: cnpg-admin cluster slots show CLUSTER -n NAMESPACE
+      description: WAL is kept for a slot nobody reads. Drop the slot or start its
+        consumer before the WAL volume fills.
+      summary: Inactive slot {{ $labels.slot_name }} holds {{ $value | humanize1024
+        }}B of WAL on {{ $labels.pod }}
+    expr: max by (namespace, cnpg_cluster, pod, slot_name) (label_replace(cnpg_pg_replication_slots_pg_wal_lsn_diff{namespace="db",
+      pod=~"(dev|pg)-[0-9]+"} and on (namespace, pod, slot_name) cnpg_pg_replication_slots_active{namespace="db",
+      pod=~"(dev|pg)-[0-9]+"} == 0, "cnpg_cluster", "$1", "pod", "(.+)-[0-9]+")) >
+      1073741824
+    for: 15m
+    labels:
+      severity: warning
+      source: cnpg-admin
+  - alert: CNPGXIDWraparoundRisk
+    annotations:
+      cnpg_admin_check: cnpg-admin maintenance freeze CLUSTER -n NAMESPACE
+      description: PostgreSQL stops accepting writes near 2 billion. Run VACUUM FREEZE
+        (cnpg-admin maintenance freeze) and look for what blocks autovacuum.
+      summary: Transaction ID age on {{ $labels.pod }} is {{ $value | humanize }}
+    expr: max by (namespace, cnpg_cluster, pod) (label_replace(cnpg_pg_database_xid_age{namespace="db",
+      pod=~"(dev|pg)-[0-9]+"}, "cnpg_cluster", "$1", "pod", "(.+)-[0-9]+")) > 1000000000
+    for: 15m
+    labels:
+      severity: warning
+      source: cnpg-admin

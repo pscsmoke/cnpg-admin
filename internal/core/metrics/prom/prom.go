@@ -435,3 +435,46 @@ func snippet(b []byte) string {
 	}
 	return s
 }
+
+// Alerts implements metrics.AlertSource. It reads the ALERTS series the
+// query matches, and ALERTS_FOR_STATE for when each became active (rule
+// evaluators that do not write it leave the time empty).
+func (s *Source) Alerts(ctx context.Context, query string) ([]metrics.AlertSeries, error) {
+	now := time.Now()
+	res, err := s.instant(ctx, query, now)
+	if err != nil {
+		return nil, err
+	}
+	since := map[string]time.Time{}
+	forQ := strings.ReplaceAll(query, "ALERTS{", "ALERTS_FOR_STATE{")
+	if fs, err := s.instant(ctx, forQ, now); err == nil {
+		for _, f := range fs {
+			if len(f.points) > 0 && f.points[0].v > 0 {
+				since[alertKey(f.labels)] = time.Unix(int64(f.points[0].v), 0)
+			}
+		}
+	}
+	out := make([]metrics.AlertSeries, 0, len(res))
+	for _, r := range res {
+		delete(r.labels, "__name__")
+		out = append(out, metrics.AlertSeries{Labels: r.labels, ActiveAt: since[alertKey(r.labels)]})
+	}
+	return out, nil
+}
+
+// alertKey identifies an alert across ALERTS and ALERTS_FOR_STATE, which
+// differ only in alertstate and the metric name.
+func alertKey(l map[string]string) string {
+	keys := make([]string, 0, len(l))
+	for k := range l {
+		if k != "alertstate" && k != "__name__" {
+			keys = append(keys, k)
+		}
+	}
+	sort.Strings(keys)
+	var b strings.Builder
+	for _, k := range keys {
+		b.WriteString(k + "=" + l[k] + "\x00")
+	}
+	return b.String()
+}

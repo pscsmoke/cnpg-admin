@@ -89,7 +89,7 @@ another person's edit), the apply is refused; run the command again.
 | ---- | ------- |
 | `0` | Success. |
 | `1` | An error: bad flags, not found, RBAC denied, dry run refused, an unreachable context. |
-| `3` | A check found a problem at or above `--fail-on` (`cluster check`, `cluster replication`, `backup health`, `metrics`), `monitoring check` found instances without metrics, or `audit verify` found a broken chain. |
+| `3` | A check found a problem at or above `--fail-on` (`cluster check`, `cluster replication`, `backup health`, `metrics`), `monitoring check` found instances without metrics, `alerts list --fail-on` found firing alerts, or `audit verify` found a broken chain. |
 
 Exit code 3 is meant for monitoring and CI: the command worked, and what it
 found is the failure.
