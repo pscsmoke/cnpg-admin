@@ -63,6 +63,10 @@ Every `cnpg-admin` command, with its flags, as `cnpg-admin <command> --help` pri
   - [`cnpg-admin cluster credentials`](#cnpg-admin-cluster-credentials) Show how to connect: the app (or superuser) credentials
   - [`cnpg-admin cluster delete`](#cnpg-admin-cluster-delete) Delete a cluster and all its data (asks you to type NAMESPACE/NAME)
   - [`cnpg-admin cluster destroy`](#cnpg-admin-cluster-destroy) Destroy one instance: its pod, jobs and volumes (or keep the volumes)
+  - [`cnpg-admin cluster extension`](#cnpg-admin-cluster-extension) Mount PostgreSQL extensions from their own images (PostgreSQL 18+)
+    - [`cnpg-admin cluster extension add`](#cnpg-admin-cluster-extension-add) Mount an extension image, or change one already mounted
+    - [`cnpg-admin cluster extension list`](#cnpg-admin-cluster-extension-list) List the extension images, the catalog's offers and what each database creates
+    - [`cnpg-admin cluster extension remove`](#cnpg-admin-cluster-extension-remove) Unmount an extension image
   - [`cnpg-admin cluster fence`](#cnpg-admin-cluster-fence) Stop PostgreSQL in an instance but keep its pod, to investigate it
   - [`cnpg-admin cluster forecast`](#cnpg-admin-cluster-forecast) Forecast disk use: growth per day and days until each volume is full
   - [`cnpg-admin cluster hibernate`](#cnpg-admin-cluster-hibernate) Stop every instance and keep the volumes (declarative hibernation)
@@ -1711,6 +1715,7 @@ Subcommands:
 - [`cnpg-admin cluster credentials`](#cnpg-admin-cluster-credentials) Show how to connect: the app (or superuser) credentials
 - [`cnpg-admin cluster delete`](#cnpg-admin-cluster-delete) Delete a cluster and all its data (asks you to type NAMESPACE/NAME)
 - [`cnpg-admin cluster destroy`](#cnpg-admin-cluster-destroy) Destroy one instance: its pod, jobs and volumes (or keep the volumes)
+- [`cnpg-admin cluster extension`](#cnpg-admin-cluster-extension) Mount PostgreSQL extensions from their own images (PostgreSQL 18+)
 - [`cnpg-admin cluster fence`](#cnpg-admin-cluster-fence) Stop PostgreSQL in an instance but keep its pod, to investigate it
 - [`cnpg-admin cluster forecast`](#cnpg-admin-cluster-forecast) Forecast disk use: growth per day and days until each volume is full
 - [`cnpg-admin cluster hibernate`](#cnpg-admin-cluster-hibernate) Stop every instance and keep the volumes (declarative hibernation)
@@ -2069,6 +2074,134 @@ Flags:
   -k, --keep-pvc[=true|false]   keep the instance's volumes, detached from the cluster
   -n, --namespace string        namespace of the cluster (default: the context's namespace)
   -y, --yes[=true|false]        skip the confirmation question
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
+<a id="cnpg-admin-cluster-extension"></a>
+
+## cnpg-admin cluster extension
+
+Show, add, change or remove image volume extensions (spec.postgresql.extensions).
+
+Each extension's files come from its own container image, mounted read-only
+at /extensions/NAME, so you do not need a custom PostgreSQL image. It needs
+CloudNativePG 1.27+, PostgreSQL 18+, and image volumes on the nodes
+(Kubernetes 1.35+, or 1.33/1.34 with the ImageVolume feature gate; containerd
+2.1+ or CRI-O 1.31+). Adding, changing or removing an image is a rolling
+update.
+
+Aliases: `extensions`, `ext`
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
+Subcommands:
+
+- [`cnpg-admin cluster extension add`](#cnpg-admin-cluster-extension-add) Mount an extension image, or change one already mounted
+- [`cnpg-admin cluster extension list`](#cnpg-admin-cluster-extension-list) List the extension images, the catalog's offers and what each database creates
+- [`cnpg-admin cluster extension remove`](#cnpg-admin-cluster-extension-remove) Unmount an extension image
+
+<a id="cnpg-admin-cluster-extension-add"></a>
+
+## cnpg-admin cluster extension add
+
+Add an extension image to spec.postgresql.extensions, or change the one with
+the same name. Leave out --image to take it from the cluster's image catalog.
+
+--preload adds libraries that must load at server start to
+shared_preload_libraries. --database also adds the extension to that
+database's Database object, so the operator runs CREATE EXTENSION; --create
+names it when the SQL name differs from the image name (pgvector creates
+"vector"). The image must match the cluster's PostgreSQL major version, OS
+distribution and CPU architecture.
+
+```
+cnpg-admin cluster extension add CLUSTER NAME [flags]
+```
+
+Aliases: `set`
+
+Examples:
+
+```sh
+  cnpg-admin cluster extension add pg-main pgvector --image ghcr.io/cloudnative-pg/pgvector:0.8.1-18-trixie --database app --create vector
+  cnpg-admin cluster extension add pg-main postgis            # from the image catalog
+  cnpg-admin cluster extension add pg-main pg_ivm --image example.com/pg_ivm:1.13-18 --preload pg_ivm
+```
+
+Flags:
+
+```
+      --bin-path strings          directories in the image to add to PATH (needs a manual restart)
+      --control-path strings      directories in the image for extension_control_path (default /share)
+      --create string             SQL extension name for --database (default: NAME)
+      --database string           also CREATE EXTENSION in this database, through its Database object
+      --dry-run[=true|false]      check the change with the API server and print it without changing anything
+      --image string              extension image reference (default: from the image catalog)
+      --ld-library-path strings   directories in the image for LD_LIBRARY_PATH (needs a manual restart)
+      --library-path strings      directories in the image for dynamic_library_path (default /lib)
+  -n, --namespace string          namespace of the cluster (default: the context's namespace)
+      --preload strings           libraries to add to shared_preload_libraries
+      --pull-policy string        Always, IfNotPresent or Never
+  -y, --yes[=true|false]          skip the confirmation question
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
+<a id="cnpg-admin-cluster-extension-list"></a>
+
+## cnpg-admin cluster extension list
+
+List the extension images, the catalog's offers and what each database creates.
+
+```
+cnpg-admin cluster extension list CLUSTER [flags]
+```
+
+Aliases: `ls`, `show`
+
+Examples:
+
+```sh
+  cnpg-admin cluster extension list pg-main -n db
+```
+
+Flags:
+
+```
+  -n, --namespace string   namespace of the cluster (default: the context's namespace)
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
+<a id="cnpg-admin-cluster-extension-remove"></a>
+
+## cnpg-admin cluster extension remove
+
+Remove an extension image from spec.postgresql.extensions. A library of the
+same name in shared_preload_libraries goes too (--keep-preload leaves it).
+Drop the extension from every database first (Database object, ensure:
+absent), or queries that use it fail with "library not found".
+
+```
+cnpg-admin cluster extension remove CLUSTER NAME [flags]
+```
+
+Aliases: `rm`, `delete`
+
+Examples:
+
+```sh
+  cnpg-admin cluster extension remove pg-main pg_ivm -n db
+```
+
+Flags:
+
+```
+      --dry-run[=true|false]        check the change with the API server and print it without removing anything
+      --keep-preload[=true|false]   leave shared_preload_libraries as it is
+  -n, --namespace string            namespace of the cluster (default: the context's namespace)
+  -y, --yes[=true|false]            skip the confirmation question
 ```
 
 Also takes the flags of its parent commands and the [global flags](#cnpg-admin).

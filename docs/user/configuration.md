@@ -152,6 +152,59 @@ matching node count first.
 Web: the **Scheduling and topology** card on the Config tab. The TUI does not
 have it yet.
 
+## Extensions from images
+
+With PostgreSQL 18 and CloudNativePG 1.27 or later, an extension does not
+have to be in the PostgreSQL image. Each extension comes from its own small
+image, mounted read-only at `/extensions/NAME` in every instance
+(`spec.postgresql.extensions`). The operator adds the image's `/share` to
+`extension_control_path` and its `/lib` to `dynamic_library_path`.
+
+The nodes need image volumes: Kubernetes 1.35 or later (1.33 and 1.34 with
+the `ImageVolume` feature gate), and containerd 2.1+ or CRI-O 1.31+. The
+image must match the cluster's PostgreSQL major version, OS distribution and
+CPU architecture.
+
+```sh
+cnpg-admin cluster extension list pg-main -n db
+
+# Mount pgvector and create it in database "app" (through its Database object)
+cnpg-admin cluster extension add pg-main pgvector \
+  --image ghcr.io/cloudnative-pg/pgvector:0.8.1-18-trixie --database app --create vector
+
+# From the cluster's image catalog: name only
+cnpg-admin cluster extension add pg-main postgis
+
+# A module that loads at server start
+cnpg-admin cluster extension add pg-main pg_ivm --image example.com/pg_ivm:1.13-18 --preload pg_ivm
+
+cnpg-admin cluster extension remove pg-main pg_ivm
+```
+
+- Adding, changing or removing an image is a **rolling update**: replicas
+  restart first, then the primary after a switchover. The plan says so.
+- `--database` adds the extension to that database's Database object, and the
+  operator runs `CREATE EXTENSION IF NOT EXISTS`. `--create` gives the SQL
+  name when it differs from the image name (pgvector creates `vector`).
+- `--preload` adds libraries to `shared_preload_libraries` (a restart).
+  `remove` takes a library of the same name out of it too, since PostgreSQL
+  does not start with a preload library it cannot find (`--keep-preload`
+  leaves it).
+- `--ld-library-path`, `--bin-path` changes need a manual
+  `cnpg-admin cluster restart`; the operator does not restart for them.
+- With an image catalog that lists extensions (CloudNativePG 1.29+),
+  `list` shows the ones it offers; add one by name and leave out `--image`.
+  Anything you set overrides the catalog's defaults.
+- Before removing an image, drop the extension from each database (Database
+  object, `ensure: absent`). The plan lists the extensions Database objects
+  still create.
+- Names that become the same volume name (`pg_ivm` and `pg-ivm`) are
+  refused, and so is a cluster older than PostgreSQL 18.
+
+In the web dashboard, the **Extensions** card on the **Databases** tab lists
+the images, the catalog's offers and what each database creates, and plans an
+add or a removal.
+
 ## Connection poolers (PgBouncer)
 
 ```sh

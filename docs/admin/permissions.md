@@ -48,9 +48,10 @@ All CNPG resources are in API group `postgresql.cnpg.io`.
 | Backup targets | `list`, `create`, `patch`, `delete` `objectstores` (`barmancloud.cnpg.io`); `create` `secrets` for new credentials (`update` to rotate a cnpg-admin Secret); `patch` `clusters` and `scheduledbackups` to attach or migrate |
 | Reload | `patch` `clusters` |
 | Database and schema permissions | `patch` `databases` |
+| Extension images with `--database` (CREATE EXTENSION through the Database object) | `patch` `clusters`, `list` and `patch` `databases` |
 | Backup schedules | `create`, `patch`, `delete` `scheduledbackups` |
 | Switch over, restart primary | `patch` `clusters/status` |
-| Scale, hibernate, fence, rolling restart, configuration, Services, replication slots, scheduling, query audit, replica clusters, minor/major upgrade in place | `patch` `clusters` |
+| Scale, hibernate, fence, rolling restart, configuration, Services, replication slots, extension images, scheduling, query audit, replica clusters, minor/major upgrade in place | `patch` `clusters` |
 | Restart one replica | `delete` `pods` |
 | Destroy an instance | `delete` `pods`, `jobs` (group `batch`) and `persistentvolumeclaims`; `patch` `persistentvolumeclaims` with `--keep-pvc` |
 | Node maintenance window | `patch` `clusters` |

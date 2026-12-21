@@ -1141,3 +1141,31 @@ export interface Forecast {
   level: string
   notes?: string[]
 }
+
+export interface ExtensionImage {
+  name: string
+  image?: string
+  resolved?: string
+  pullPolicy?: string
+  controlPath?: string[]
+  libraryPath?: string[]
+  ldLibraryPath?: string[]
+  binPath?: string[]
+  env?: string[]
+  source: string
+  mountPath: string
+}
+
+export interface ExtensionsInfo {
+  namespace: string
+  cluster: string
+  major?: number
+  supported: boolean
+  requirements: string
+  catalog?: string
+  items: ExtensionImage[]
+  offered?: ExtensionImage[]
+  preload?: string[]
+  databases?: { object: string; database: string; extensions?: string[] }[]
+  warnings?: string[]
+}
