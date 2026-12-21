@@ -534,6 +534,12 @@ CNPG_ADMIN_OIDC_CLIENT_SECRET=... cnpg-admin serve --auth oidc --in-cluster \
   own records; the shared view is the Events on each cluster, which RBAC
   does cover.
 - With an `https` external URL the server sends `Strict-Transport-Security`.
+- A metrics backend (Prometheus, Azure Monitor, Amazon Managed Prometheus) is
+  queried with the server's own credentials, so the server asks the API
+  server first whether the signed-in person may `get` `pods/proxy` in the
+  cluster's namespace, the same right the live exporter needs.
+- Sign-ins in progress are kept in an encrypted cookie, not on the server,
+  and each person can have at most 20 plans waiting.
 
 Health is rolled up from the Cluster status:
 
