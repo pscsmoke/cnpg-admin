@@ -122,6 +122,41 @@ annotation, like `kubectl cnpg fencing`.
 
 - **TUI:** `O`, then `f` (instance) or `F` (all). **Web:** **Fence…**.
 
+## Create a replica cluster
+
+A replica cluster is a whole cluster kept in sync with another one, for
+disaster recovery or a second region. `cluster replica create` builds it
+from the source cluster's spec:
+
+```sh
+cnpg-admin cluster replica create orders-dr --source orders -n db
+cnpg-admin cluster replica create orders-west --source orders --source-context prod-east \
+    --context prod-west -n db --archive-to west-store
+cnpg-admin cluster replica create orders-ro --source orders --topology standalone \
+    --bootstrap pg_basebackup -n db
+```
+
+- **Bootstrap** comes from the source's WAL archive (the Barman Cloud
+  plugin `ObjectStore` or in-core `barmanObjectStore`) by default, or
+  `--bootstrap pg_basebackup` streams it from the source's primary.
+- **Topology:** `distributed` (default) sets `spec.replica.primary` and
+  `source`, so the pair can later switch roles with demote and promote.
+  `standalone` sets `spec.replica.enabled`, which can only be promoted once.
+- The new cluster pins the source's image, drops the source's backup
+  settings and gets its own WAL archive only with `--archive-to OBJECTSTORE`.
+- When both clusters are in the same namespace and context, the plan also
+  patches the source with the matching `externalClusters` entry and
+  `spec.replica`, so promote and demote work right away. Otherwise the
+  plan shows the snippet to add to the source.
+- Streaming (`--replication streaming`, or `pg_basebackup`) uses the
+  source's `SOURCE-replication` and `SOURCE-ca` Secrets; copy them to the
+  new namespace or context first, or pass `--replication-secret` and
+  `--ca-secret`.
+
+The plan runs a server dry-run before anything is created.
+
+- **Web:** **New replica cluster…** on the cluster page.
+
 ## Replica clusters: promote and demote
 
 For disaster recovery or moving the primary between regions, CNPG can run a

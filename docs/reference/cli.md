@@ -32,6 +32,10 @@ Every `cnpg-admin` command, with its flags, as `cnpg-admin <command> --help` pri
     - [`cnpg-admin backup target list`](#cnpg-admin-backup-target-list) List ObjectStores, the clusters that use them, and clusters still on in-core Barman Cloud
     - [`cnpg-admin backup target migrate`](#cnpg-admin-backup-target-migrate) Move a cluster from in-core Barman Cloud to the Barman Cloud plugin
     - [`cnpg-admin backup target show`](#cnpg-admin-backup-target-show) Show one ObjectStore: destination, credentials, compression, clusters and recovery windows
+- [`cnpg-admin bench`](#cnpg-admin-bench) Run pgbench against a cluster or fio against a storage class, as Kubernetes Jobs
+  - [`cnpg-admin bench cleanup`](#cnpg-admin-bench-cleanup) Remove a benchmark's Job, volume and job file
+  - [`cnpg-admin bench fio`](#cnpg-admin-bench-fio) Measure a storage class with fio before putting PostgreSQL on it
+  - [`cnpg-admin bench pgbench`](#cnpg-admin-bench-pgbench) Run pgbench against a cluster's -rw service as the application user
 - [`cnpg-admin capabilities`](#cnpg-admin-capabilities) Show which CNPG resources and plugins each context serves
 - [`cnpg-admin client-cert`](#cnpg-admin-client-cert) Manage TLS client certificates for passwordless login (list, issue, renew, revoke, auto, get)
   - [`cnpg-admin client-cert auto`](#cnpg-admin-client-cert-auto) Have the operator issue and renew a role's certificate (DatabaseRole, CNPG 1.30+)
@@ -56,13 +60,18 @@ Every `cnpg-admin` command, with its flags, as `cnpg-admin <command> --help` pri
   - [`cnpg-admin cluster maintenance`](#cnpg-admin-cluster-maintenance) Start or end a node maintenance window (for draining nodes)
     - [`cnpg-admin cluster maintenance set`](#cnpg-admin-cluster-maintenance-set) Start a node maintenance window
     - [`cnpg-admin cluster maintenance unset`](#cnpg-admin-cluster-maintenance-unset) End the node maintenance window
+  - [`cnpg-admin cluster otel`](#cnpg-admin-cluster-otel) Show or set where the cluster sends its logs over OpenTelemetry (OTLP)
+    - [`cnpg-admin cluster otel off`](#cnpg-admin-cluster-otel-off) Stop sending the cluster's logs over OpenTelemetry
+    - [`cnpg-admin cluster otel set`](#cnpg-admin-cluster-otel-set) Send the cluster's logs to an OpenTelemetry Collector
+    - [`cnpg-admin cluster otel show`](#cnpg-admin-cluster-otel-show) Show the cluster's OpenTelemetry log export settings
   - [`cnpg-admin cluster query-audit`](#cnpg-admin-cluster-query-audit) Audit SQL statements inside PostgreSQL with pgaudit
     - [`cnpg-admin cluster query-audit logs`](#cnpg-admin-cluster-query-audit-logs) Show audited statements from the instance logs, newest first
     - [`cnpg-admin cluster query-audit off`](#cnpg-admin-cluster-query-audit-off) Turn statement auditing off (removes every pgaudit parameter)
     - [`cnpg-admin cluster query-audit set`](#cnpg-admin-cluster-query-audit-set) Turn on statement auditing, or change what it audits
     - [`cnpg-admin cluster query-audit show`](#cnpg-admin-cluster-query-audit-show) Show a cluster's statement audit settings
   - [`cnpg-admin cluster reload`](#cnpg-admin-cluster-reload) Have the operator reconcile the cluster and reload its configuration
-  - [`cnpg-admin cluster replica`](#cnpg-admin-cluster-replica) Promote or demote replica clusters (disaster recovery, region moves)
+  - [`cnpg-admin cluster replica`](#cnpg-admin-cluster-replica) Create, promote or demote replica clusters (disaster recovery, region moves)
+    - [`cnpg-admin cluster replica create`](#cnpg-admin-cluster-replica-create) Create a replica cluster that follows another cluster (DR or read-only copy)
     - [`cnpg-admin cluster replica demote`](#cnpg-admin-cluster-replica-demote) Demote the primary cluster to a replica of another cluster
     - [`cnpg-admin cluster replica promote`](#cnpg-admin-cluster-replica-promote) Promote a replica cluster to the primary cluster
   - [`cnpg-admin cluster replication`](#cnpg-admin-cluster-replication) Show diverged replicas and whether the failover quorum allows a failover
@@ -104,11 +113,18 @@ Every `cnpg-admin` command, with its flags, as `cnpg-admin <command> --help` pri
 - [`cnpg-admin monitoring`](#cnpg-admin-monitoring) Get CNPG metrics into Prometheus, Azure Monitor or Amazon Managed Prometheus, and check they arrive
   - [`cnpg-admin monitoring check`](#cnpg-admin-monitoring-check) Check that the metrics backend has every instance's metrics
   - [`cnpg-admin monitoring setup`](#cnpg-admin-monitoring-setup) Write the PodMonitor or OpenTelemetry Collector that sends CNPG metrics to a backend
+- [`cnpg-admin operator`](#cnpg-admin-operator) Show the installed CloudNativePG operator and write its install or upgrade manifest
+  - [`cnpg-admin operator manifest`](#cnpg-admin-operator-manifest) Write the manifest that installs or upgrades the operator (like kubectl cnpg install generate)
+  - [`cnpg-admin operator status`](#cnpg-admin-operator-status) Show the installed operator: version, support, settings, and the clusters it manages
 - [`cnpg-admin pooler`](#cnpg-admin-pooler) Manage PgBouncer connection poolers (list, create, edit, pause, resume, delete)
   - [`cnpg-admin pooler create`](#cnpg-admin-pooler-create) Create a PgBouncer pooler for a cluster
   - [`cnpg-admin pooler delete`](#cnpg-admin-pooler-delete) Delete a pooler and its PgBouncer Deployment and Service
   - [`cnpg-admin pooler edit`](#cnpg-admin-pooler-edit) Change a pooler's instances, pool mode or PgBouncer parameters
   - [`cnpg-admin pooler list`](#cnpg-admin-pooler-list) List poolers with their type, pool mode and state
+  - [`cnpg-admin pooler otel`](#cnpg-admin-pooler-otel) Show or set where the pooler sends its logs over OpenTelemetry (OTLP)
+    - [`cnpg-admin pooler otel off`](#cnpg-admin-pooler-otel-off) Stop sending the pooler's logs over OpenTelemetry
+    - [`cnpg-admin pooler otel set`](#cnpg-admin-pooler-otel-set) Send the pooler's logs to an OpenTelemetry Collector
+    - [`cnpg-admin pooler otel show`](#cnpg-admin-pooler-otel-show) Show the pooler's OpenTelemetry log export settings
   - [`cnpg-admin pooler pause`](#cnpg-admin-pooler-pause) Pause PgBouncer: finish running queries and hold new ones
   - [`cnpg-admin pooler resume`](#cnpg-admin-pooler-resume) Resume a paused pooler
 - [`cnpg-admin publication`](#cnpg-admin-publication) Manage logical replication publications (CNPG Publication resources)
@@ -980,6 +996,128 @@ Flags:
 
 Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
 
+<a id="cnpg-admin-bench"></a>
+
+## cnpg-admin bench
+
+Benchmarks run as Jobs in the cluster, like "kubectl cnpg pgbench" and
+"kubectl cnpg fio"; the result is in the Job's log. Everything a benchmark
+creates is labelled cnpg-admin.io/bench=NAME, and "bench cleanup NAME"
+removes it.
+
+Aliases: `benchmark`
+
+Also takes the [global flags](#cnpg-admin).
+
+Subcommands:
+
+- [`cnpg-admin bench cleanup`](#cnpg-admin-bench-cleanup) Remove a benchmark's Job, volume and job file
+- [`cnpg-admin bench fio`](#cnpg-admin-bench-fio) Measure a storage class with fio before putting PostgreSQL on it
+- [`cnpg-admin bench pgbench`](#cnpg-admin-bench-pgbench) Run pgbench against a cluster's -rw service as the application user
+
+<a id="cnpg-admin-bench-cleanup"></a>
+
+## cnpg-admin bench cleanup
+
+Remove a benchmark's Job, volume and job file.
+
+```
+cnpg-admin bench cleanup NAME [flags]
+```
+
+Aliases: `delete`, `rm`
+
+Flags:
+
+```
+      --dry-run[=true|false]   check the change with the API server and print it without deleting anything
+  -n, --namespace string       namespace (default: the context's namespace)
+  -y, --yes[=true|false]       skip the confirmation question
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
+<a id="cnpg-admin-bench-fio"></a>
+
+## cnpg-admin bench fio
+
+Create a volume of the storage class and run fio on it in a Job: 8 KiB
+random reads, 8 KiB random writes, and 8 KiB sequential writes with fdatasync
+(how WAL is written), each for --duration. The volume stays until
+"bench cleanup NAME".
+
+```
+cnpg-admin bench fio [NAME] [flags]
+```
+
+Examples:
+
+```sh
+  cnpg-admin bench fio --storage-class premium-ssd --size 50Gi -n db
+  cnpg-admin bench fio disk-test --storage-class gp3 --duration 2m -n db
+```
+
+Flags:
+
+```
+      --dry-run[=true|false]    check the change with the API server and print it without creating anything
+      --duration duration       how long each of the three tests runs (default 1m0s)
+      --image string            image with fio (default: docker.io/wallnerryan/fiotools-aio:v2)
+  -n, --namespace string        namespace to run in (default: the context's namespace)
+      --node-selector strings   key=value labels of the node to run on
+      --size string             volume size; the test file is a quarter of it, at most 4Gi (default "10Gi")
+      --storage-class string    storage class to test (default: the default class)
+      --ttl duration            remove the Job this long after it finishes (the volume stays) (default 24h0m0s)
+  -y, --yes[=true|false]        skip the confirmation question
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
+<a id="cnpg-admin-bench-pgbench"></a>
+
+## cnpg-admin bench pgbench
+
+Run pgbench once in a Job, with the cluster's own PostgreSQL image, against
+its -rw service (-ro with --read-only, which runs the select-only script) as
+the application user. --init first creates and fills the pgbench tables
+(pgbench -i -s SCALE), dropping them if they exist. Arguments after -- go to
+pgbench as they are.
+
+The API server checks the Job first (dry run), and you are asked to type
+the cluster name; --yes skips the question.
+
+```
+cnpg-admin bench pgbench CLUSTER [-- PGBENCH ARGS] [flags]
+```
+
+Examples:
+
+```sh
+  cnpg-admin bench pgbench pg-main --init --scale 100 --clients 16 --threads 4 --duration 5m -n db
+  cnpg-admin bench pgbench pg-main --read-only --clients 32 -n db
+  cnpg-admin bench pgbench pg-main -n db -- --rate 500 -N
+```
+
+Flags:
+
+```
+  -c, --clients int              concurrent clients (default 1)
+      --database string          database (default: the cluster's application database)
+      --dry-run[=true|false]     check the change with the API server and print it without creating anything
+  -T, --duration duration        how long to run (default 1m0s)
+      --init[=true|false]        create and fill the pgbench tables first
+      --job-name string          name of the Job (default: CLUSTER-pgbench-MMDD-HHMM)
+  -n, --namespace string         namespace of the cluster (default: the context's namespace)
+      --node-selector strings    key=value labels of the node to run on
+      --read-only[=true|false]   select-only script against the -ro service
+      --scale int                scale factor for --init (about 15 MB each) (default 10)
+  -j, --threads int              pgbench threads (default 1)
+      --ttl duration             remove the Job this long after it finishes (default 24h0m0s)
+  -y, --yes[=true|false]         skip the confirmation question
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
 <a id="cnpg-admin-capabilities"></a>
 
 ## cnpg-admin capabilities
@@ -1260,9 +1398,10 @@ Subcommands:
 - [`cnpg-admin cluster list`](#cnpg-admin-cluster-list) List CNPG clusters with health, primary and last backup
 - [`cnpg-admin cluster logs`](#cnpg-admin-cluster-logs) Show the PostgreSQL log of an instance (the primary by default)
 - [`cnpg-admin cluster maintenance`](#cnpg-admin-cluster-maintenance) Start or end a node maintenance window (for draining nodes)
+- [`cnpg-admin cluster otel`](#cnpg-admin-cluster-otel) Show or set where the cluster sends its logs over OpenTelemetry (OTLP)
 - [`cnpg-admin cluster query-audit`](#cnpg-admin-cluster-query-audit) Audit SQL statements inside PostgreSQL with pgaudit
 - [`cnpg-admin cluster reload`](#cnpg-admin-cluster-reload) Have the operator reconcile the cluster and reload its configuration
-- [`cnpg-admin cluster replica`](#cnpg-admin-cluster-replica) Promote or demote replica clusters (disaster recovery, region moves)
+- [`cnpg-admin cluster replica`](#cnpg-admin-cluster-replica) Create, promote or demote replica clusters (disaster recovery, region moves)
 - [`cnpg-admin cluster replication`](#cnpg-admin-cluster-replication) Show diverged replicas and whether the failover quorum allows a failover
 - [`cnpg-admin cluster report`](#cnpg-admin-cluster-report) Write a diagnostics report: status, versions, certificates, backups, pods, events, logs
 - [`cnpg-admin cluster restart`](#cnpg-admin-cluster-restart) Restart every instance (rolling), or one instance
@@ -1830,6 +1969,117 @@ Flags:
 
 Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
 
+<a id="cnpg-admin-cluster-otel"></a>
+
+## cnpg-admin cluster otel
+
+CloudNativePG 1.31 can push logs to an OpenTelemetry Collector over OTLP,
+besides standard output, when the standard OTEL_* variables are set.
+
+"set" writes OTEL_EXPORTER_OTLP_ENDPOINT, OTEL_EXPORTER_OTLP_PROTOCOL,
+OTEL_SERVICE_NAME and OTEL_RESOURCE_ATTRIBUTES (pod and namespace), adds the
+headers Secret to envFrom (put OTEL_EXPORTER_OTLP_HEADERS in it, such as
+Authorization=Bearer%20<token>), and mounts the collector's CA from a
+Secret at /projected/otel/ca.crt. "off" removes them again; other OTEL_*
+variables you set yourself are kept.
+
+The operator's own logs are set on its Deployment: see "cnpg-admin operator
+manifest --otel-endpoint".
+
+Aliases: `log-export`
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
+Subcommands:
+
+- [`cnpg-admin cluster otel off`](#cnpg-admin-cluster-otel-off) Stop sending the cluster's logs over OpenTelemetry
+- [`cnpg-admin cluster otel set`](#cnpg-admin-cluster-otel-set) Send the cluster's logs to an OpenTelemetry Collector
+- [`cnpg-admin cluster otel show`](#cnpg-admin-cluster-otel-show) Show the cluster's OpenTelemetry log export settings
+
+<a id="cnpg-admin-cluster-otel-off"></a>
+
+## cnpg-admin cluster otel off
+
+Remove the OTEL_* variables, headers Secret and CA this tool set; the pods roll.
+
+```
+cnpg-admin cluster otel off CLUSTER [flags]
+```
+
+Aliases: `unset`, `disable`
+
+Examples:
+
+```sh
+  cnpg-admin cluster otel off pg-main -n db
+```
+
+Flags:
+
+```
+      --dry-run[=true|false]   check the change with the API server and print it without changing anything
+  -n, --namespace string       namespace (default: the context's namespace)
+  -y, --yes[=true|false]       skip the confirmation question
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
+<a id="cnpg-admin-cluster-otel-set"></a>
+
+## cnpg-admin cluster otel set
+
+Set the OTEL_* variables so the cluster pushes its logs to a collector over
+OTLP. The pods roll to pick them up. The API server checks the change first
+(dry run), and you are asked to type the name; --yes skips the question.
+
+The export carries PostgreSQL and PGAudit records with statement text and
+error details: send them only to a collector you trust, over https.
+
+```
+cnpg-admin cluster otel set CLUSTER --endpoint URL [flags]
+```
+
+Examples:
+
+```sh
+  cnpg-admin cluster otel set pg-main --endpoint https://otel-collector.observability.svc:4317 \
+    --protocol grpc --headers-secret otel-auth --ca-secret otel-ca -n db
+```
+
+Flags:
+
+```
+      --ca-secret string        Secret with the collector's CA as ca.crt
+      --dry-run[=true|false]    check the change with the API server and print it without changing anything
+      --endpoint string         collector's OTLP URL, such as https://otel-collector.observability.svc:4318
+      --headers-secret string   Secret with OTEL_EXPORTER_OTLP_HEADERS (added to envFrom)
+      --insecure[=true|false]   gRPC without TLS (logs and headers in clear text)
+  -n, --namespace string        namespace (default: the context's namespace)
+      --protocol string         grpc or http/protobuf (default http/protobuf)
+      --service-name string     OTEL_SERVICE_NAME (default: the cluster name)
+  -y, --yes[=true|false]        skip the confirmation question
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
+<a id="cnpg-admin-cluster-otel-show"></a>
+
+## cnpg-admin cluster otel show
+
+Show the cluster's OpenTelemetry log export settings.
+
+```
+cnpg-admin cluster otel show CLUSTER [flags]
+```
+
+Flags:
+
+```
+  -n, --namespace string   namespace (default: the context's namespace)
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
 <a id="cnpg-admin-cluster-query-audit"></a>
 
 ## cnpg-admin cluster query-audit
@@ -2029,8 +2279,87 @@ Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
 
 Subcommands:
 
+- [`cnpg-admin cluster replica create`](#cnpg-admin-cluster-replica-create) Create a replica cluster that follows another cluster (DR or read-only copy)
 - [`cnpg-admin cluster replica demote`](#cnpg-admin-cluster-replica-demote) Demote the primary cluster to a replica of another cluster
 - [`cnpg-admin cluster replica promote`](#cnpg-admin-cluster-replica-promote) Promote a replica cluster to the primary cluster
+
+<a id="cnpg-admin-cluster-replica-create"></a>
+
+## cnpg-admin cluster replica create
+
+Create a replica cluster: a new cluster in continuous recovery from SOURCE.
+
+It copies the source's spec (PostgreSQL image, parameters, instances, storage)
+so the major version and settings match, then:
+
+  bootstrap    archive: recover the latest base backup from the source's
+               object store; streaming: pg_basebackup from the source.
+  replication  archive (WAL archive), streaming, or both (the default when
+               both are possible).
+  topology     distributed (default): the clusters can switch roles later
+               with "cluster replica demote" and "promote", no data lost.
+               standalone: a read-only copy, promoted once and for good.
+
+Same namespace: the source's ObjectStore, its -rw service and its
+streaming_replica certificates are used as they are. In the distributed
+topology the source also gets the new cluster in spec.externalClusters (and
+spec.replica, keeping itself as the primary) so it can be demoted to follow
+it later; --keep-source leaves the source alone.
+
+Another namespace or Kubernetes cluster (--source-context): pass an
+ObjectStore in the new namespace that points at the source's bucket
+(--object-store), and for streaming the host and copies of the source's
+SOURCE-replication and SOURCE-ca Secrets. The plan prints what to add to the
+source's spec.
+
+The API server checks the change first (dry run), and you are asked to type
+the new cluster's name; --yes skips the question.
+
+```
+cnpg-admin cluster replica create NAME --source CLUSTER [flags]
+```
+
+Examples:
+
+```sh
+  # DR copy in the same namespace, archiving its own WAL for the way back
+  cnpg-admin cluster replica create pg-west --source pg-east --archive-to west-store -n db
+
+  # In another Kubernetes cluster, through the object store only
+  cnpg-admin cluster replica create pg-west --context west -n db \
+    --source pg-east --source-context east --object-store east-store-ro --archive-to west-store
+
+  # Read-only reporting copy over streaming
+  cnpg-admin cluster replica create pg-report --source pg-east --topology standalone --replication streaming -n db
+```
+
+Flags:
+
+```
+      --archive-to string           Barman Cloud ObjectStore the new cluster archives its own WAL to
+      --bootstrap string            archive (object store) or streaming (pg_basebackup); default: archive when possible
+      --ca-secret string            Secret with the source's ca.crt (default: SOURCE-ca)
+      --dry-run[=true|false]        check the change with the API server and print it without creating anything
+      --host string                 host of the source's -rw service as the new cluster reaches it (default: SOURCE-rw)
+      --image string                PostgreSQL image (default: the one the source runs)
+      --instances int               instances (default: the source's)
+      --keep-source[=true|false]    do not add the new cluster to the source's spec.externalClusters
+  -n, --namespace string            namespace of the cluster (default: the context's namespace)
+      --object-store string         Barman Cloud ObjectStore in the new namespace that points at the source's backups
+      --plugin string               CNPG-I plugin that reads the object store (default: the source's, or Barman Cloud)
+      --replication string          archive, streaming or both; default: all that is possible
+      --replication-secret string   Secret with the source's streaming_replica tls.crt and tls.key (default: SOURCE-replication)
+      --server-name string          folder the source archives under (default: the source's serverName or name)
+      --source string               cluster to replicate from
+      --source-context string       kubeconfig context of the source, when it is in another Kubernetes cluster
+      --source-namespace string     namespace of the source (default: the new cluster's)
+      --storage-class string        storage class (default: the source's)
+      --storage-size string         data volume per instance (default: the source's)
+      --topology string             distributed (default) or standalone
+  -y, --yes[=true|false]            skip the confirmation question
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
 
 <a id="cnpg-admin-cluster-replica-demote"></a>
 
@@ -3436,6 +3765,97 @@ Flags:
 
 Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
 
+<a id="cnpg-admin-operator"></a>
+
+## cnpg-admin operator
+
+Show the installed CloudNativePG operator and write its install or upgrade manifest.
+
+Also takes the [global flags](#cnpg-admin).
+
+Subcommands:
+
+- [`cnpg-admin operator manifest`](#cnpg-admin-operator-manifest) Write the manifest that installs or upgrades the operator (like kubectl cnpg install generate)
+- [`cnpg-admin operator status`](#cnpg-admin-operator-status) Show the installed operator: version, support, settings, and the clusters it manages
+
+<a id="cnpg-admin-operator-manifest"></a>
+
+## cnpg-admin operator manifest
+
+Write the CloudNativePG release manifest (cnpg-X.Y.Z.yaml from the GitHub
+release), changed as asked, and say what applying it does. Nothing is
+applied: review it, then run the kubectl command shown.
+
+Upgrade: when the context already runs the operator, its namespace,
+replicas, control-plane placement, operator ConfigMap and log export
+settings are kept unless a flag changes them, and the summary lists the
+clusters that roll, wait for a supervised switchover or restart their only
+instance, and the release notes of every minor version crossed. --offline
+skips reading the cluster.
+
+The operator ConfigMap (cnpg-controller-manager-config) is written when any
+setting is passed or found: --watch-namespace and --in-place-updates. With
+in-place updates on, an upgrade replaces the instance manager without
+restarting PostgreSQL.
+
+--otel-endpoint sends the operator's own logs to an OpenTelemetry Collector
+(CloudNativePG 1.31+). For the clusters and poolers, see
+"cnpg-admin cluster otel set" and "cnpg-admin pooler otel set".
+
+The YAML goes to standard output (or --file); the summary to standard error.
+
+```
+cnpg-admin operator manifest [flags]
+```
+
+Aliases: `install`, `upgrade`, `generate`
+
+Examples:
+
+```sh
+  # Upgrade the installed operator to the newest 1.31 release
+  cnpg-admin operator manifest --version 1.31 > cnpg.yaml
+
+  # A fresh install that watches two namespaces, with 2 replicas
+  cnpg-admin operator manifest --offline --watch-namespace db,dr --replicas 2 -f cnpg.yaml
+
+  # Upgrade without rolling the clusters, and export the operator's logs
+  cnpg-admin operator manifest --in-place-updates=true --otel-endpoint https://otel.observability.svc:4318 > cnpg.yaml
+```
+
+Flags:
+
+```
+      --control-plane[=true|false]   run the operator on control-plane nodes
+  -f, --file string                  write the manifest to this file instead of standard output
+      --from-file string             customise this release manifest instead of downloading one (air-gapped)
+      --in-place-updates string      true: upgrade the instance manager without restarting PostgreSQL; false: roll the clusters
+  -n, --namespace string             namespace to install into (default: the installed operator's, or cnpg-system)
+      --no-otel[=true|false]         drop the installed operator's log export settings
+      --offline[=true|false]         do not read the installed operator; write a fresh install
+      --otel-ca-secret string        Secret in the operator namespace with the collector's ca.crt
+      --otel-endpoint string         send the operator's logs to this OTLP collector URL
+      --otel-headers-secret string   Secret in the operator namespace with OTEL_EXPORTER_OTLP_HEADERS
+      --otel-protocol string         grpc or http/protobuf (default http/protobuf)
+      --replicas int32               operator replicas (default: the installed operator's, or 1)
+      --version string               release (1.31.0) or minor line (1.31, newest patch); default: the newest release
+      --watch-namespace strings      namespaces the operator watches, comma-separated (empty: all)
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
+<a id="cnpg-admin-operator-status"></a>
+
+## cnpg-admin operator status
+
+Show the installed operator: version, support, settings, and the clusters it manages.
+
+```
+cnpg-admin operator status
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
 <a id="cnpg-admin-pooler"></a>
 
 ## cnpg-admin pooler
@@ -3457,6 +3877,7 @@ Subcommands:
 - [`cnpg-admin pooler delete`](#cnpg-admin-pooler-delete) Delete a pooler and its PgBouncer Deployment and Service
 - [`cnpg-admin pooler edit`](#cnpg-admin-pooler-edit) Change a pooler's instances, pool mode or PgBouncer parameters
 - [`cnpg-admin pooler list`](#cnpg-admin-pooler-list) List poolers with their type, pool mode and state
+- [`cnpg-admin pooler otel`](#cnpg-admin-pooler-otel) Show or set where the pooler sends its logs over OpenTelemetry (OTLP)
 - [`cnpg-admin pooler pause`](#cnpg-admin-pooler-pause) Pause PgBouncer: finish running queries and hold new ones
 - [`cnpg-admin pooler resume`](#cnpg-admin-pooler-resume) Resume a paused pooler
 
@@ -3581,6 +4002,117 @@ Flags:
   -A, --all-namespaces[=true|false]   list poolers in every namespace
       --cluster string                only poolers of this cluster
   -n, --namespace string              namespace to list (default: the context's namespace)
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
+<a id="cnpg-admin-pooler-otel"></a>
+
+## cnpg-admin pooler otel
+
+CloudNativePG 1.31 can push logs to an OpenTelemetry Collector over OTLP,
+besides standard output, when the standard OTEL_* variables are set.
+
+"set" writes OTEL_EXPORTER_OTLP_ENDPOINT, OTEL_EXPORTER_OTLP_PROTOCOL,
+OTEL_SERVICE_NAME and OTEL_RESOURCE_ATTRIBUTES (pod and namespace), adds the
+headers Secret to envFrom (put OTEL_EXPORTER_OTLP_HEADERS in it, such as
+Authorization=Bearer%20<token>), and mounts the collector's CA from a
+Secret at /projected/otel/ca.crt. "off" removes them again; other OTEL_*
+variables you set yourself are kept.
+
+The operator's own logs are set on its Deployment: see "cnpg-admin operator
+manifest --otel-endpoint".
+
+Aliases: `log-export`
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
+Subcommands:
+
+- [`cnpg-admin pooler otel off`](#cnpg-admin-pooler-otel-off) Stop sending the pooler's logs over OpenTelemetry
+- [`cnpg-admin pooler otel set`](#cnpg-admin-pooler-otel-set) Send the pooler's logs to an OpenTelemetry Collector
+- [`cnpg-admin pooler otel show`](#cnpg-admin-pooler-otel-show) Show the pooler's OpenTelemetry log export settings
+
+<a id="cnpg-admin-pooler-otel-off"></a>
+
+## cnpg-admin pooler otel off
+
+Remove the OTEL_* variables, headers Secret and CA this tool set; the pods roll.
+
+```
+cnpg-admin pooler otel off POOLER [flags]
+```
+
+Aliases: `unset`, `disable`
+
+Examples:
+
+```sh
+  cnpg-admin pooler otel off pg-main -n db
+```
+
+Flags:
+
+```
+      --dry-run[=true|false]   check the change with the API server and print it without changing anything
+  -n, --namespace string       namespace (default: the context's namespace)
+  -y, --yes[=true|false]       skip the confirmation question
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
+<a id="cnpg-admin-pooler-otel-set"></a>
+
+## cnpg-admin pooler otel set
+
+Set the OTEL_* variables so the pooler pushes its logs to a collector over
+OTLP. The pods roll to pick them up. The API server checks the change first
+(dry run), and you are asked to type the name; --yes skips the question.
+
+The export carries PostgreSQL and PGAudit records with statement text and
+error details: send them only to a collector you trust, over https.
+
+```
+cnpg-admin pooler otel set POOLER --endpoint URL [flags]
+```
+
+Examples:
+
+```sh
+  cnpg-admin pooler otel set pg-main --endpoint https://otel-collector.observability.svc:4317 \
+    --protocol grpc --headers-secret otel-auth --ca-secret otel-ca -n db
+```
+
+Flags:
+
+```
+      --ca-secret string        Secret with the collector's CA as ca.crt
+      --dry-run[=true|false]    check the change with the API server and print it without changing anything
+      --endpoint string         collector's OTLP URL, such as https://otel-collector.observability.svc:4318
+      --headers-secret string   Secret with OTEL_EXPORTER_OTLP_HEADERS (added to envFrom)
+      --insecure[=true|false]   gRPC without TLS (logs and headers in clear text)
+  -n, --namespace string        namespace (default: the context's namespace)
+      --protocol string         grpc or http/protobuf (default http/protobuf)
+      --service-name string     OTEL_SERVICE_NAME (default: the pooler name)
+  -y, --yes[=true|false]        skip the confirmation question
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
+<a id="cnpg-admin-pooler-otel-show"></a>
+
+## cnpg-admin pooler otel show
+
+Show the pooler's OpenTelemetry log export settings.
+
+```
+cnpg-admin pooler otel show POOLER [flags]
+```
+
+Flags:
+
+```
+  -n, --namespace string   namespace (default: the context's namespace)
 ```
 
 Also takes the flags of its parent commands and the [global flags](#cnpg-admin).

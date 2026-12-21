@@ -167,7 +167,7 @@ The API server checks the change first (dry run).`,
 func newReplicaCommand(g *globalOptions) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "replica",
-		Short: "Promote or demote replica clusters (disaster recovery, region moves)",
+		Short: "Create, promote or demote replica clusters (disaster recovery, region moves)",
 		Long: `Change which cluster is the primary in a replica cluster setup.
 
 In the distributed topology (spec.replica.primary, CNPG 1.24+) a controlled
@@ -176,7 +176,7 @@ replica cluster with the demotion token the first one writes to its status.
 A standalone replica cluster (spec.replica.enabled) can only be promoted,
 which detaches it from its source for good.`,
 	}
-	cmd.AddCommand(newPromoteReplicaCommand(g), newDemoteReplicaCommand(g))
+	cmd.AddCommand(newCreateReplicaCommand(g), newPromoteReplicaCommand(g), newDemoteReplicaCommand(g))
 	return cmd
 }
 

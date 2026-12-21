@@ -55,6 +55,7 @@ All CNPG resources are in API group `postgresql.cnpg.io`.
 | Destroy an instance | `delete` `pods`, `jobs` (group `batch`) and `persistentvolumeclaims`; `patch` `persistentvolumeclaims` with `--keep-pvc` |
 | Node maintenance window | `patch` `clusters` |
 | Failover readiness | `get`, `list` `failoverquorums` |
+| Create a replica cluster | `get` the source `clusters`; `create` `clusters`; `patch` the source `clusters` when both are in one namespace |
 | Create, restore, upgrade by import | `create` `clusters` (and `create` `scheduledbackups` when the new cluster gets a schedule) |
 | Delete a cluster | `delete` `clusters`; `list` `persistentvolumeclaims` and the CNPG kinds for the plan |
 | Databases | `list`, `create`, `patch`, `delete` `databases` |
@@ -67,7 +68,12 @@ All CNPG resources are in API group `postgresql.cnpg.io`.
 | Read-only query console | `create` `pods/portforward`; `get` `secrets` (Secret `CLUSTER-cnpg-admin-readonly`) |
 | Console setup | `create` `secrets`; `patch` `clusters` |
 | Logs, query audit records, diagnostics report logs | `get` `pods/log` |
-| Live metrics (exporter) | `get` `pods/proxy` |
+| Live metrics (exporter), pooler stats | `get` `pods/proxy` |
+| Log export (OTEL) | `patch` `clusters` or `poolers`; `get` `secrets` to check the named Secrets exist (optional) |
+| pgbench | `create` `jobs` (group `batch`) |
+| fio | `create` `jobs`, `persistentvolumeclaims`, `configmaps` |
+| Remove a benchmark | `list`, `delete` `jobs`, `persistentvolumeclaims`, `configmaps` |
+| Operator status | `list` `deployments` (group `apps`); `get` `configmaps` in the operator's namespace |
 | Connection credentials | `get` `secrets` (the cluster's app Secret; the superuser Secret for `--superuser`) |
 | New cluster form options | `list` `storageclasses` (`storage.k8s.io`), `volumesnapshotclasses` (`snapshot.storage.k8s.io`), `objectstores` |
 | Monitoring setup `--apply` | `create` on what it writes: `podmonitors` (`monitoring.coreos.com` or `azmonitoring.coreos.com`), or the OpenTelemetry Collector's ConfigMap, Deployment and RBAC |

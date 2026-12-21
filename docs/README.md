@@ -16,12 +16,13 @@ People who look after PostgreSQL clusters day to day.
 - [Terminal UI](user/tui.md): screens and every key
 - [CLI](user/cli.md): conventions, output formats, exit codes, scripting
 - Task guides
-  - [Create, scale and operate clusters](user/clusters.md): create, switchover, scale, restart, hibernate, fence, replica clusters, delete
+  - [Create, scale and operate clusters](user/clusters.md): create, switchover, scale, restart, hibernate, fence, create and promote replica clusters, delete
   - [Backups and restore](user/backups-and-restore.md): on-demand and scheduled backups, backup health, restore and point-in-time recovery
   - [Databases and roles](user/databases-and-roles.md)
   - [Logical replication and foreign data](user/logical-replication-and-fdw.md): publications, subscriptions, FDWs, foreign servers
-  - [Configuration, poolers and upgrades](user/configuration.md): PostgreSQL parameters, resources, volumes, PgBouncer, minor and major upgrades
-  - [Health, metrics, logs and reports](user/monitoring.md): version and certificate checks, live metrics, logs, diagnostics reports
+  - [Configuration, poolers and upgrades](user/configuration.md): PostgreSQL parameters, resources, volumes, PgBouncer and pooler stats, minor and major upgrades
+  - [Health, metrics, logs and reports](user/monitoring.md): version and certificate checks, live metrics, logs, log export, diagnostics reports
+  - [Benchmarks](user/benchmarks.md): pgbench and fio as Jobs
   - [Audit](user/audit.md): what cnpg-admin changed, and statements inside PostgreSQL
 - [CLI reference](reference/cli.md): every command and flag (generated)
 
@@ -30,6 +31,7 @@ People who look after PostgreSQL clusters day to day.
 People who install cnpg-admin, run it for a team, and decide who can do what.
 
 - [Installation](admin/installation.md): binary, container image, requirements
+- [CloudNativePG operator](admin/operator.md): install and upgrade manifests, operator status
 - [Permissions (RBAC)](admin/permissions.md): what each feature needs, example roles
 - [Team mode](admin/team-mode.md): one shared dashboard with SSO (OIDC) and impersonation
 - [Configuration](admin/configuration.md): settings file, flags and environment variables

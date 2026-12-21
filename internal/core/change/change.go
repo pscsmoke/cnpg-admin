@@ -138,7 +138,9 @@ func (p *Plan) Apply(ctx context.Context, c client.Client, dryRun bool) error {
 			}
 			err = c.Status().Patch(ctx, obj, s.Patch, o...)
 		case Delete:
-			var o []client.DeleteOption
+			// Background: dependents such as a Job's pods go too (a Job
+			// otherwise orphans them).
+			o := []client.DeleteOption{client.PropagationPolicy(metav1.DeletePropagationBackground)}
 			if uid := obj.GetUID(); uid != "" {
 				// Delete only the object that was planned, not one recreated
 				// under the same name since.

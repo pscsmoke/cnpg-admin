@@ -97,6 +97,7 @@ func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST "+c+"/client-certs/{secret}/bundle", s.clientCertBundle)
 	mux.HandleFunc("GET "+c+"/credentials", s.credentials)
 	mux.HandleFunc("POST "+c+"/credentials/reveal", s.revealCredentials)
+	s.extraRoutes(mux, c)
 
 	// Audit: what cnpg-admin changed, and statements inside PostgreSQL.
 	mux.HandleFunc("GET /api/audit", s.auditLog)

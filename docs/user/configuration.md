@@ -1,7 +1,7 @@
 # Configuration, poolers and upgrades
 
 - [PostgreSQL parameters, CPU and memory, volume sizes](#postgresql-parameters-cpu-and-memory-volume-sizes)
-- [Connection poolers (PgBouncer)](#connection-poolers-pgbouncer)
+- [Connection poolers (PgBouncer)](#connection-poolers-pgbouncer) and [pooler stats](#pooler-stats)
 - [Upgrades](#upgrades)
 
 ## PostgreSQL parameters, CPU and memory, volume sizes
@@ -87,6 +87,20 @@ Pausing, scaling down and deleting ask for the pooler's name.
 - **TUI:** `P`. **Web:** the **Poolers** tab.
 
 ![Poolers tab](../images/web/cluster-poolers.png)
+
+### Pooler stats
+
+```sh
+cnpg-admin pooler stats orders-pooler-rw -n db
+```
+
+Reads the PgBouncer exporter (port 9127) of every pooler pod through the
+Kubernetes API server, like live metrics: clients active and waiting,
+server connections against the pool size, the longest wait, and the same
+per database. It warns when clients are waiting or the pool is full.
+Needs `get` on `pods/proxy`.
+
+- **Web:** the stats card on the **Poolers** tab.
 
 ## Upgrades
 

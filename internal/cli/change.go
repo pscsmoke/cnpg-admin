@@ -94,7 +94,7 @@ func runChange(cmd *cobra.Command, g *globalOptions, namespace string, fl change
 		switch {
 		case plan.Destructive && strings.HasPrefix(plan.Title, "Drop"):
 			verb = "drop it"
-		case strings.HasPrefix(plan.Title, "Create cluster"):
+		case strings.HasPrefix(plan.Title, "Create cluster"), strings.HasPrefix(plan.Title, "Create replica cluster"):
 			verb = "create it"
 		}
 		if plan.Destructive && strings.HasPrefix(plan.Title, "Delete") {

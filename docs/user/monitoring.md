@@ -122,6 +122,31 @@ cannot repaint your terminal. Needs `get` on `pods/log`.
 
 ![Logs tab](../images/web/cluster-logs.png)
 
+## Log export (OpenTelemetry)
+
+From CloudNativePG 1.31 the instance manager and PgBouncer can send their
+logs to an OpenTelemetry collector over OTLP, configured with the standard
+`OTEL_*` environment variables. cnpg-admin sets them for you:
+
+```sh
+cnpg-admin cluster otel show orders -n db
+cnpg-admin cluster otel set orders --endpoint https://otel.obs.svc:4317 --protocol grpc \
+    --headers-secret otel-auth --ca-secret otel-ca -n db
+cnpg-admin cluster otel off orders -n db
+cnpg-admin pooler otel set orders-pooler-rw --endpoint http://otel.obs.svc:4318 -n db
+```
+
+- On a Cluster it writes `spec.env`; headers come from a Secret (`envFrom`)
+  and the CA from a Secret projected to `/projected/otel/ca.crt`. On a
+  Pooler it writes the PgBouncer container in the pod template.
+- Changing `spec.env` is a rolling update of the instances; the plan says so.
+- The export carries the same records as standard output, including
+  pgaudit statements, so send them only to a collector you trust.
+- The plan warns when the operator is older than 1.31 or a named Secret is
+  missing.
+
+- **Web:** the **Log export** card on the **Logs** tab.
+
 ## Diagnostics report
 
 ```sh

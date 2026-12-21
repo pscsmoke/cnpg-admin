@@ -6,12 +6,14 @@ import { useEffect, useState } from 'react'
 //   #/cluster/CTX/NS/NAME[/TAB]           cluster detail
 //   #/new[/CTX]                           new cluster wizard
 //   #/audit                               admin audit log
+//   #/operator                            CloudNativePG operator
 
 export type Route =
   | { page: 'fleet' }
   | { page: 'cluster'; context: string; namespace: string; name: string; tab: string }
   | { page: 'create'; context?: string }
   | { page: 'audit' }
+  | { page: 'operator' }
 
 export function parse(hash: string): Route {
   const parts = hash.replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent)
@@ -20,6 +22,7 @@ export function parse(hash: string): Route {
   }
   if (parts[0] === 'new') return { page: 'create', context: parts[1] }
   if (parts[0] === 'audit') return { page: 'audit' }
+  if (parts[0] === 'operator') return { page: 'operator' }
   return { page: 'fleet' }
 }
 
@@ -30,6 +33,7 @@ export function href(r: Route): string {
   }
   if (r.page === 'create') return r.context ? `#/new/${encodeURIComponent(r.context)}` : '#/new'
   if (r.page === 'audit') return '#/audit'
+  if (r.page === 'operator') return '#/operator'
   return '#/'
 }
 

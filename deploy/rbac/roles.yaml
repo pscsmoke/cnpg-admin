@@ -157,3 +157,11 @@ rules:
   - apiGroups: ["batch"]
     resources: ["jobs"]
     verbs: ["list", "delete"]
+  # Benchmarks (bench pgbench / fio / cleanup): Jobs, and for fio a volume
+  # and a ConfigMap with the job file.
+  - apiGroups: ["batch"]
+    resources: ["jobs"]
+    verbs: ["create"]
+  - apiGroups: [""]
+    resources: ["persistentvolumeclaims", "configmaps"]
+    verbs: ["create", "list", "delete"]
