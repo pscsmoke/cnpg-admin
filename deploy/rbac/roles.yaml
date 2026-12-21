@@ -1,0 +1,124 @@
+# Example ClusterRoles for people (or automation) using cnpg-admin.
+# cnpg-admin acts with the caller's own identity, so these are ordinary
+# Kubernetes RBAC: bind them with RoleBindings to give access in one
+# namespace, or ClusterRoleBindings for every namespace. They aggregate:
+# bind the one you need, it includes the ones above it.
+#
+#   cnpg-admin-viewer    see the fleet, clusters, backups, metrics and logs
+#   cnpg-admin-operator  + day-to-day operations: back up, switch over, scale,
+#                        restart, fence, hibernate, schedules, poolers, config
+#   cnpg-admin-dba       + databases and roles, credentials, create, restore,
+#                        upgrade and delete clusters
+#
+# See docs/admin/permissions.md for what each feature needs.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: cnpg-admin-viewer
+  labels:
+    cnpg-admin.io/aggregate-to-operator: "true"
+rules:
+  - apiGroups: ["postgresql.cnpg.io"]
+    resources: ["clusters", "backups", "scheduledbackups", "databases", "databaseroles", "poolers", "imagecatalogs", "clusterimagecatalogs"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["barmancloud.cnpg.io"]
+    resources: ["objectstores"]
+    verbs: ["get", "list"]
+  - apiGroups: [""]
+    resources: ["pods", "persistentvolumeclaims", "events", "services"]
+    verbs: ["get", "list"]
+  - apiGroups: ["events.k8s.io"]
+    resources: ["events"]
+    verbs: ["get", "list"]
+  # Instance logs, and live metrics through the pod proxy (port 9187).
+  - apiGroups: [""]
+    resources: ["pods/log", "pods/proxy"]
+    verbs: ["get"]
+  # The operator's version, from its Deployment (any namespace).
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["list"]
+  # Options in the new-cluster form.
+  - apiGroups: ["storage.k8s.io"]
+    resources: ["storageclasses"]
+    verbs: ["list"]
+  - apiGroups: ["snapshot.storage.k8s.io"]
+    resources: ["volumesnapshotclasses"]
+    verbs: ["list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: cnpg-admin-operator
+  labels:
+    cnpg-admin.io/aggregate-to-dba: "true"
+aggregationRule:
+  clusterRoleSelectors:
+    - matchLabels:
+        cnpg-admin.io/aggregate-to-operator: "true"
+    - matchLabels:
+        cnpg-admin.io/rules-operator: "true"
+rules: []
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: cnpg-admin-operator-rules
+  labels:
+    cnpg-admin.io/rules-operator: "true"
+rules:
+  # Switchover, scale, restart, fence, hibernate, config, query audit,
+  # replica cluster promote/demote.
+  - apiGroups: ["postgresql.cnpg.io"]
+    resources: ["clusters"]
+    verbs: ["patch"]
+  # Switchover and in-place primary restart (status.targetPrimary, phase).
+  - apiGroups: ["postgresql.cnpg.io"]
+    resources: ["clusters/status"]
+    verbs: ["patch"]
+  - apiGroups: ["postgresql.cnpg.io"]
+    resources: ["backups"]
+    verbs: ["create"]
+  - apiGroups: ["postgresql.cnpg.io"]
+    resources: ["scheduledbackups", "poolers"]
+    verbs: ["create", "patch", "delete"]
+  # Restarting one replica deletes its pod.
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["delete"]
+  # Audit Events on the cluster (optional: without it the change still runs).
+  - apiGroups: ["events.k8s.io"]
+    resources: ["events"]
+    verbs: ["create"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: cnpg-admin-dba
+aggregationRule:
+  clusterRoleSelectors:
+    - matchLabels:
+        cnpg-admin.io/aggregate-to-dba: "true"
+    - matchLabels:
+        cnpg-admin.io/rules-dba: "true"
+rules: []
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: cnpg-admin-dba-rules
+  labels:
+    cnpg-admin.io/rules-dba: "true"
+rules:
+  # Create and restore clusters, upgrade by import, delete clusters.
+  - apiGroups: ["postgresql.cnpg.io"]
+    resources: ["clusters"]
+    verbs: ["create", "delete"]
+  - apiGroups: ["postgresql.cnpg.io"]
+    resources: ["databases", "databaseroles"]
+    verbs: ["create", "patch", "delete"]
+  # Connection credentials (the app Secret, and the superuser Secret if
+  # superuser access is on). Narrow with resourceNames if you can.
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["get"]

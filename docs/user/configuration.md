@@ -1,0 +1,98 @@
+# Configuration, poolers and upgrades
+
+- [PostgreSQL parameters, CPU and memory, volume sizes](#postgresql-parameters-cpu-and-memory-volume-sizes)
+- [Connection poolers (PgBouncer)](#connection-poolers-pgbouncer)
+- [Upgrades](#upgrades)
+
+## PostgreSQL parameters, CPU and memory, volume sizes
+
+```sh
+cnpg-admin cluster config show orders -n db                 # parameters, resources, volumes
+cnpg-admin cluster config set orders work_mem=16MB log_min_duration_statement=250ms -n db
+cnpg-admin cluster config set orders shared_buffers=2GB --memory-request 8Gi --memory-limit 8Gi
+cnpg-admin cluster config set orders --unset max_wal_size --dry-run
+cnpg-admin cluster config set orders --storage-size 100Gi --wal-storage-size 20Gi
+cnpg-admin cluster config set orders --cpu-limit none       # remove the CPU limit
+```
+
+One JSON patch changes `spec.postgresql.parameters`, `spec.resources`,
+`spec.storage.size` and `spec.walStorage.size`. The plan shows a diff, each
+line marked with what it takes to apply:
+
+| Effect | Means |
+| ------ | ----- |
+| **reload** | Applied without a restart. |
+| **restart** | A parameter PostgreSQL reads only at start: every instance restarts, replicas first. |
+| **rolling update** | CPU and memory: pods are recreated one by one. |
+| **volume resize** | The volumes grow (the storage class must allow expansion). |
+
+Which parameters need a restart comes from the PostgreSQL 13 to 19 tables,
+for the major version the cluster runs. Before anything is sent:
+
+- Parameters the operator manages (`archive_command`, `port`, `ssl_*`, ...)
+  are refused.
+- Names PostgreSQL does not know are refused, because an unknown parameter
+  stops PostgreSQL from starting (`--allow-unknown` overrides).
+- Volumes only grow; the plan warns when the storage class does not allow
+  expansion.
+
+The plan says what happens to the primary (from `primaryUpdateStrategy` and
+`primaryUpdateMethod`), is dry-run by the API server and CNPG's webhook,
+asks you to type the cluster name, and the patch is refused if the fields
+changed since they were read.
+
+- **TUI:** `O` then `e`: the parameters are listed with restart markers;
+  type edits on one line (`work_mem=16MB -max_wal_size
+  resources.requests.memory=8Gi storage.size=100Gi`; `tab` copies the
+  selected parameter).
+- **Web:** the **Config** tab edits parameters in place (with autocomplete
+  and restart markers), CPU, memory and volume sizes.
+
+| Config tab | The checked plan |
+| --- | --- |
+| ![Config tab](../images/web/cluster-config.png) | ![Config plan](../images/web/plan-config.png) |
+
+## Connection poolers (PgBouncer)
+
+```sh
+cnpg-admin pooler list -A
+cnpg-admin pooler create pg-main --type rw --instances 2 --mode transaction --param max_client_conn=1000 -n db
+cnpg-admin pooler edit pg-main-pooler-rw --instances 3 --set default_pool_size=40 --unset max_client_conn
+cnpg-admin pooler pause pg-main-pooler-rw      # hold clients during maintenance
+cnpg-admin pooler resume pg-main-pooler-rw
+cnpg-admin pooler delete pg-main-pooler-rw
+```
+
+Poolers are CNPG `Pooler` resources; the operator runs PgBouncer and wires
+up authentication. `--type rw` points at the primary, `ro` at replicas.
+Pausing, scaling down and deleting ask for the pooler's name.
+
+- **TUI:** `P`. **Web:** the **Poolers** tab.
+
+![Poolers tab](../images/web/cluster-poolers.png)
+
+## Upgrades
+
+```sh
+cnpg-admin cluster version pg-main -n db
+cnpg-admin cluster upgrade pg-main --version 17.7 -n db                               # minor: rolling update
+cnpg-admin cluster upgrade pg-main --version 18 --server-name pg-main-pg18 --dry-run  # major, in place
+cnpg-admin cluster upgrade pg-main --major 18                                         # via the image catalog
+cnpg-admin cluster upgrade pg-main --version 18 --import --new-name pg-main-18        # blue/green by import
+```
+
+| Kind | What happens |
+| ---- | ------------ |
+| **Minor** | The image changes and the operator rolls the instances (replicas first, then the primary by switchover or restart). |
+| **Major, in place** | CNPG's offline `pg_upgrade` (CNPG 1.26+). The cluster is **down** while it runs, and the replicas are cloned again afterwards. `--server-name` starts a fresh WAL archive so the old major's archive stays clean. |
+| **Major, by import** | `--import` creates a **new** cluster that loads every database and role with `pg_dump`, and leaves the source alone. Switch clients over when you are ready. |
+| **Rollback** | Asking for the old image after a failed upgrade plans a rollback. |
+
+Pre-checks refuse what CNPG cannot do (another OS in the image,
+PostgreSQL 17.0 to 17.5 with `max_slot_wal_keep_size` set, hibernated,
+fenced or replica clusters, an upgrade already running) and warn about
+missing backups, extensions and the WAL archive.
+
+- **TUI:** `U`. **Web:** the **Upgrade** tab.
+
+![Upgrade tab](../images/web/cluster-upgrade.png)
