@@ -65,6 +65,7 @@ Every `cnpg-admin` command, with its flags, as `cnpg-admin <command> --help` pri
   - [`cnpg-admin cluster destroy`](#cnpg-admin-cluster-destroy) Destroy one instance: its pod, jobs and volumes (or keep the volumes)
   - [`cnpg-admin cluster fence`](#cnpg-admin-cluster-fence) Stop PostgreSQL in an instance but keep its pod, to investigate it
   - [`cnpg-admin cluster hibernate`](#cnpg-admin-cluster-hibernate) Stop every instance and keep the volumes (declarative hibernation)
+  - [`cnpg-admin cluster import`](#cnpg-admin-cluster-import) Create a new cluster by importing databases from PostgreSQL outside it (VM, RDS, Cloud SQL, Azure)
   - [`cnpg-admin cluster list`](#cnpg-admin-cluster-list) List CNPG clusters with health, primary and last backup
   - [`cnpg-admin cluster logs`](#cnpg-admin-cluster-logs) Show the PostgreSQL log of an instance (the primary by default)
   - [`cnpg-admin cluster maintenance`](#cnpg-admin-cluster-maintenance) Start or end a node maintenance window (for draining nodes)
@@ -1702,6 +1703,7 @@ Subcommands:
 - [`cnpg-admin cluster destroy`](#cnpg-admin-cluster-destroy) Destroy one instance: its pod, jobs and volumes (or keep the volumes)
 - [`cnpg-admin cluster fence`](#cnpg-admin-cluster-fence) Stop PostgreSQL in an instance but keep its pod, to investigate it
 - [`cnpg-admin cluster hibernate`](#cnpg-admin-cluster-hibernate) Stop every instance and keep the volumes (declarative hibernation)
+- [`cnpg-admin cluster import`](#cnpg-admin-cluster-import) Create a new cluster by importing databases from PostgreSQL outside it (VM, RDS, Cloud SQL, Azure)
 - [`cnpg-admin cluster list`](#cnpg-admin-cluster-list) List CNPG clusters with health, primary and last backup
 - [`cnpg-admin cluster logs`](#cnpg-admin-cluster-logs) Show the PostgreSQL log of an instance (the primary by default)
 - [`cnpg-admin cluster maintenance`](#cnpg-admin-cluster-maintenance) Start or end a node maintenance window (for draining nodes)
@@ -2123,6 +2125,95 @@ Flags:
       --dry-run[=true|false]   check the change with the API server and print it without changing anything
   -n, --namespace string       namespace of the cluster (default: the context's namespace)
   -y, --yes[=true|false]       skip the confirmation question
+```
+
+Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
+
+<a id="cnpg-admin-cluster-import"></a>
+
+## cnpg-admin cluster import
+
+Create a new CNPG cluster and fill it from an existing PostgreSQL server with
+pg_dump and pg_restore (CNPG's bootstrap.initdb.import). The source is only
+read. Every flag of "cluster create" applies to the new cluster.
+
+Two import types:
+
+  microservice  one database, loaded into the new cluster's application
+                database (--database on the new cluster names it) and owned
+                by its owner; roles are not copied
+  monolith      several databases ("*" for all) and roles (default all),
+                as they are on the source; needs a superuser there
+
+The type is chosen from --import-database when --type is left out: one
+database means microservice. The password comes from an existing Secret
+(--password-secret) or from an environment variable (--password-env), which
+creates the Secret NAME-import-source; it is never put on the command line.
+
+The import is a snapshot: writes to the source after the new cluster starts
+are not copied. Stop writes first, or catch up with a logical replication
+subscription. pg_restore cannot load into an older major, so pass
+--source-version to have that checked.
+
+```
+cnpg-admin cluster import NAME --host HOST --user USER --database DB [flags]
+```
+
+Examples:
+
+```sh
+  # One database from RDS into a new HA cluster on PostgreSQL 18
+  kubectl create secret generic rds-ca -n db --from-file=ca.crt=global-bundle.pem
+  PGPASS=... cnpg-admin cluster import orders -n db --preset ha --pg-version 18 \
+    --host orders.abc123.eu-west-1.rds.amazonaws.com --user admin --password-env PGPASS \
+    --ca-secret rds-ca --import-database orders --database orders --source-version 16
+
+  # Everything from a VM, schema only, as YAML to review
+  cnpg-admin cluster import legacy --host 10.0.0.5 --user postgres --password-secret vm-pw \
+    --type monolith --import-database '*' --schema-only --dry-run -o yaml
+```
+
+Flags:
+
+```
+      --backup string                   backup method: plugin or volumeSnapshot (default: no backups)
+      --ca-key string                   key in the CA Secret (default: ca.crt)
+      --ca-secret string                Secret with the source's CA certificate, to verify it
+      --cpu string                      CPU per instance, requests = limits, such as 2 or 500m
+      --database string                 application database (default: app)
+      --dbname string                   database to connect to first (default: postgres)
+      --dry-run[=true|false]            check the change with the API server and print it without creating anything
+      --host string                     source host name or IP address
+      --image string                    PostgreSQL image to run, instead of --pg-version
+      --immediate[=true|false]          take a first backup as soon as the cluster is ready
+      --import-database strings         source database(s) to import; "*" for all (monolith)
+      --import-role strings             roles to import, monolith only (default: "*", all)
+      --instances int                   number of instances (default: the preset's)
+      --memory string                   memory per instance, requests = limits, such as 4Gi
+  -n, --namespace string                namespace for the cluster (default: the context's namespace)
+      --object-store string             Barman Cloud ObjectStore to archive to, for --backup plugin
+      --owner string                    owner of the application database (default: the database's name, or app)
+      --password-env string             environment variable holding the source password; creates the Secret NAME-import-source
+      --password-key string             key in the password Secret (default: password)
+      --password-secret string          existing Secret with the source password
+      --pg-dump-option stringArray      extra pg_dump option, repeatable, such as --exclude-table=audit_log
+      --pg-restore-option stringArray   extra pg_restore option, repeatable, such as --jobs=4
+      --pg-version int                  PostgreSQL major version, using the community image (default: the operator's default image)
+      --plugin string                   CNPG-I backup plugin (default: barman-cloud.cloudnative-pg.io)
+      --port int                        source port (default 5432)
+  -p, --preset string                   starting point: dev, ha, ha-sync (default "dev")
+  -s, --schedule string                 backup schedule, six cron fields with seconds first ("0 0 2 * * *") or @daily
+      --schedule-name string            name of the ScheduledBackup (default: NAME-backup)
+      --schema-only[=true|false]        import the schema without data
+      --snapshot-class string           VolumeSnapshotClass, for --backup volumeSnapshot (default: the driver's default)
+      --source-version int              PostgreSQL major version of the source, to check the new cluster is not older
+      --sslmode string                  sslmode for the source (default: verify-full with --ca-secret, otherwise require)
+      --storage-class string            storage class for the volumes (default: the cluster's default class)
+      --storage-size string             data volume size per instance, such as 50Gi (default: the preset's)
+      --type string                     import type: microservice or monolith (default: from the number of databases)
+      --user string                     user to connect to the source as
+      --wal-size string                 separate WAL volume size, or "none" to keep WAL on the data volume (default: the preset's)
+  -y, --yes[=true|false]                skip the confirmation question
 ```
 
 Also takes the flags of its parent commands and the [global flags](#cnpg-admin).
