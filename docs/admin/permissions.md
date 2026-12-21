@@ -56,7 +56,7 @@ All CNPG resources are in API group `postgresql.cnpg.io`.
 | Node maintenance window | `patch` `clusters` |
 | Failover readiness | `get`, `list` `failoverquorums` |
 | Create a replica cluster | `get` the source `clusters`; `create` `clusters`; `patch` the source `clusters` when both are in one namespace |
-| Create, restore, upgrade by import | `create` `clusters` (and `create` `scheduledbackups` when the new cluster gets a schedule) |
+| Create, restore, upgrade by import, import from outside PostgreSQL | `create` `clusters` (and `create` `scheduledbackups` when the new cluster gets a schedule; `create` `secrets` when an import is given the source password; `get` `secrets` to check a named password or CA Secret) |
 | Delete a cluster | `delete` `clusters`; `list` `persistentvolumeclaims` and the CNPG kinds for the plan |
 | Databases | `list`, `create`, `patch`, `delete` `databases` |
 | Roles | `list`, `create`, `patch`, `delete` `databaseroles`; `patch` `clusters` for roles in `spec.managed.roles` |

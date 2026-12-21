@@ -45,6 +45,45 @@ cnpg-admin cluster create ledger --preset ha-sync --dry-run -o yaml > ledger.yam
 
 ![New cluster form](../images/web/create-cluster.png)
 
+## Import from an existing PostgreSQL server
+
+`cluster import` creates a new cluster (with every `cluster create` flag) and
+fills it from a PostgreSQL server outside it, such as a VM, Amazon RDS, Cloud
+SQL or Azure, with `pg_dump` and `pg_restore` (CNPG's
+`bootstrap.initdb.import`). The source is only read.
+
+- **microservice** (one database): loaded into the new cluster's application
+  database and owned by its owner. Roles are not copied. This works with any
+  user that can read the database, so it suits managed services.
+- **monolith** (several databases, or `*` for all, plus roles): kept as they
+  are. Role import runs `pg_dumpall --roles-only`, which needs a superuser;
+  managed services may not allow that.
+
+```sh
+kubectl create secret generic rds-ca -n db --from-file=ca.crt=global-bundle.pem
+PGPASS=... cnpg-admin cluster import orders -n db --preset ha --pg-version 18 \
+  --host orders.abc123.eu-west-1.rds.amazonaws.com --user admin --password-env PGPASS \
+  --ca-secret rds-ca --import-database orders --database orders --source-version 16
+cnpg-admin cluster import legacy --host 10.0.0.5 --user postgres --password-secret vm-pw \
+  --import-database '*' --schema-only --dry-run -o yaml
+```
+
+The password comes from an existing Secret (`--password-secret`) or from an
+environment variable (`--password-env`), which creates the Secret
+`NAME-import-source`; it is never on the command line or in the plan. With
+`--ca-secret` the connection uses `sslmode=verify-full`, otherwise `require`.
+`--source-version` checks the new cluster is not on an older major, which
+`pg_restore` cannot load into; a newer major upgrades as part of the import.
+Extra options go through `--pg-dump-option=...` and `--pg-restore-option=...`.
+
+The import is a snapshot taken when the new cluster starts. Stop writes on the
+source first, or keep it writable and catch up afterwards with a logical
+replication subscription (see [Logical replication](logical-replication-and-fdw.md)).
+The instances must reach the source's host and port.
+
+- **Web:** **New cluster**, then **Import data**.
+- **TUI:** not yet.
+
 ## Switch over to a replica
 
 A planned switchover, like `kubectl cnpg promote`: the operator shuts the

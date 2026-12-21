@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { api, type CreateOptions, type Plan } from './api'
 import { Radio, Submit, usePlanSubmit } from './Forms'
+import { splitList } from './format'
 import { useLoad } from './hooks'
 import { PlanDialog } from './PlanDialog'
 import { href } from './router'
@@ -46,6 +47,23 @@ export function CreateCluster({ contexts, context: initialContext }: { contexts:
   const [cron, setCron] = useState('0 0 0 * * *')
   const [immediate, setImmediate] = useState(true)
   const [plan, setPlan] = useState<Plan>()
+  const [importing, setImporting] = useState(false)
+  const [imp, setImp] = useState({
+    type: '',
+    host: '',
+    port: '5432',
+    user: '',
+    dbname: '',
+    sslMode: '',
+    password: '',
+    passwordSecret: '',
+    caSecret: '',
+    databases: '',
+    roles: '',
+    sourceMajor: '',
+    schemaOnly: false,
+  })
+  const setI = (k: keyof typeof imp) => (e: { target: { value: string } }) => setImp({ ...imp, [k]: e.target.value })
   const { busy, error, submit } = usePlanSubmit(setPlan)
 
   const ns = useDebounced(namespace.trim(), 400)
@@ -86,6 +104,21 @@ export function CreateCluster({ contexts, context: initialContext }: { contexts:
         if (immediate) b.immediate = true
       }
       body.backup = b
+    }
+    if (importing) {
+      const q: Record<string, unknown> = { host: imp.host.trim(), user: imp.user.trim(), databases: splitList(imp.databases) }
+      const istr = (k: string, v: string) => v.trim() && (q[k] = v.trim())
+      istr('type', imp.type)
+      if (imp.port.trim() && imp.port.trim() !== '5432') q.port = Number(imp.port)
+      istr('dbname', imp.dbname)
+      istr('sslMode', imp.sslMode)
+      if (imp.password) q.password = imp.password
+      istr('passwordSecret', imp.passwordSecret)
+      istr('caSecret', imp.caSecret)
+      if (imp.roles.trim()) q.roles = splitList(imp.roles)
+      if (imp.sourceMajor) q.sourceMajor = Number(imp.sourceMajor)
+      if (imp.schemaOnly) q.schemaOnly = true
+      body.import = q
     }
     submit(`/api/contexts/${enc(context)}/namespaces/${enc(namespace.trim())}/clusters/plan`, body)
   }
@@ -280,6 +313,71 @@ export function CreateCluster({ contexts, context: initialContext }: { contexts:
               {n}
             </p>
           ))}
+        </section>
+
+        <section className="card form">
+          <h2>Import data</h2>
+          <label className="check">
+            <input type="checkbox" checked={importing} onChange={(e) => setImporting(e.target.checked)} /> Fill the new cluster from an existing PostgreSQL
+            server (a VM, RDS, Cloud SQL, Azure) with pg_dump and pg_restore. The source is only read.
+          </label>
+          {importing && (
+            <>
+              <div className="grid-2">
+                <Field label="Source host">
+                  <input className="mono" value={imp.host} onChange={setI('host')} required spellCheck={false} />
+                </Field>
+                <Field label="Port">
+                  <input type="number" min={1} max={65535} value={imp.port} onChange={setI('port')} />
+                </Field>
+                <Field label="User" hint="Needs to read everything imported; a superuser to import roles.">
+                  <input className="mono" value={imp.user} onChange={setI('user')} required spellCheck={false} />
+                </Field>
+                <Field label="Password" hint="Stored in a new Secret NAME-import-source. Or name an existing Secret below.">
+                  <input type="password" value={imp.password} onChange={setI('password')} autoComplete="off" disabled={!!imp.passwordSecret.trim()} />
+                </Field>
+                <Field label="Password Secret (optional)" hint="Existing Secret with key password.">
+                  <input className="mono" value={imp.passwordSecret} onChange={setI('passwordSecret')} disabled={!!imp.password} spellCheck={false} />
+                </Field>
+                <Field label="CA Secret (optional)" hint="Secret with ca.crt, to verify the source's certificate (verify-full).">
+                  <input className="mono" value={imp.caSecret} onChange={setI('caSecret')} spellCheck={false} />
+                </Field>
+                <Field label="Databases to import" hint="One name imports it into the new application database (microservice). Several, or *, keeps them as they are (monolith).">
+                  <input className="mono" value={imp.databases} onChange={setI('databases')} required spellCheck={false} />
+                </Field>
+                <Field label="Import type">
+                  <select value={imp.type} onChange={setI('type')}>
+                    <option value="">From the databases</option>
+                    <option value="microservice">Microservice: one database</option>
+                    <option value="monolith">Monolith: databases and roles</option>
+                  </select>
+                </Field>
+                {(imp.type === 'monolith' || (!imp.type && (splitList(imp.databases).length > 1 || imp.databases.includes('*')))) && (
+                  <Field label="Roles to import" hint="Comma-separated, or empty for all.">
+                    <input className="mono" value={imp.roles} onChange={setI('roles')} spellCheck={false} />
+                  </Field>
+                )}
+                <Field label="Source PostgreSQL version" hint="Checked against the new cluster's: pg_restore cannot load into an older major.">
+                  <input type="number" min={9} max={30} value={imp.sourceMajor} onChange={setI('sourceMajor')} />
+                </Field>
+                <Field label="sslmode">
+                  <select value={imp.sslMode} onChange={setI('sslMode')}>
+                    <option value="">Default (verify-full with a CA, otherwise require)</option>
+                    {['require', 'verify-ca', 'verify-full', 'prefer', 'disable'].map((m) => (
+                      <option key={m}>{m}</option>
+                    ))}
+                  </select>
+                </Field>
+              </div>
+              <label className="check">
+                <input type="checkbox" checked={imp.schemaOnly} onChange={(e) => setImp({ ...imp, schemaOnly: e.target.checked })} /> Schema only, no data
+              </label>
+              <p className="muted">
+                The import is a snapshot taken when the cluster starts. Stop writes on the source first, or catch up afterwards with a logical replication
+                subscription.
+              </p>
+            </>
+          )}
         </section>
 
         <Submit busy={busy} error={error} label="Check plan" />

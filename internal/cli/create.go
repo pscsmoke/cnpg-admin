@@ -68,8 +68,15 @@ is created; --yes skips the question. -o yaml prints the manifests, so
 			})
 		},
 	}
+	createFlags(cmd, &req, &namespace)
+	fl.register(cmd, "creating")
+	return cmd
+}
+
+// createFlags registers the new-cluster flags shared by create and import.
+func createFlags(cmd *cobra.Command, req *provision.Request, namespace *string) {
 	f := cmd.Flags()
-	f.StringVarP(&namespace, "namespace", "n", "", "namespace for the cluster (default: the context's namespace)")
+	f.StringVarP(namespace, "namespace", "n", "", "namespace for the cluster (default: the context's namespace)")
 	f.StringVarP(&req.Preset, "preset", "p", "dev", "starting point: "+strings.Join(provision.PresetNames(), ", "))
 	f.IntVar(&req.Instances, "instances", 0, "number of instances (default: the preset's)")
 	f.StringVar(&req.StorageSize, "storage-size", "", "data volume size per instance, such as 50Gi (default: the preset's)")
@@ -94,6 +101,4 @@ is created; --yes skips the question. -o yaml prints the manifests, so
 	_ = cmd.RegisterFlagCompletionFunc("backup", func(*cobra.Command, []string, string) ([]string, cobra.ShellCompDirective) {
 		return []string{provision.MethodPlugin, provision.MethodSnapshot}, cobra.ShellCompDirectiveNoFileComp
 	})
-	fl.register(cmd, "creating")
-	return cmd
 }

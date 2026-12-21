@@ -72,3 +72,32 @@ func TestCreateCluster(t *testing.T) {
 		t.Fatalf("audit = %s", h.audit)
 	}
 }
+
+func TestCreateClusterImport(t *testing.T) {
+	h := newHarness(t, pgCluster())
+	ctx := context.Background()
+	w := h.do("POST", "/api/contexts/prod/namespaces/db/clusters/plan", map[string]any{
+		"name": "moved", "postgresMajor": 18, "database": "shop",
+		"import": map[string]any{"host": "db.example.com", "user": "admin", "password": "hunter2-secret", "databases": []string{"shop"}},
+	})
+	if w.Code != 200 {
+		t.Fatalf("plan: %d %s", w.Code, w.Body)
+	}
+	if strings.Contains(w.Body.String(), "hunter2-secret") {
+		t.Fatalf("plan shows the password: %s", w.Body)
+	}
+	p := decodeBody[planView](t, w)
+	if len(p.Steps) != 2 || !strings.Contains(p.Manifest, "type: microservice") || !strings.Contains(p.Manifest, "(hidden)") {
+		t.Fatalf("plan = %+v", p)
+	}
+	if w := h.do("POST", "/api/plans/"+p.ID+"/apply", map[string]string{"confirm": "moved"}); w.Code != 200 {
+		t.Fatalf("apply: %d %s", w.Code, w.Body)
+	}
+	var cl cnpgv1.Cluster
+	if err := h.c.Get(ctx, types.NamespacedName{Namespace: "db", Name: "moved"}, &cl); err != nil || cl.Spec.Bootstrap.InitDB.Import == nil {
+		t.Fatalf("cluster = %+v, %v", cl.Spec.Bootstrap, err)
+	}
+	if strings.Contains(h.audit.String(), "hunter2-secret") {
+		t.Fatal("audit log has the password")
+	}
+}

@@ -155,6 +155,10 @@ type Request struct {
 	Memory string `json:"memory,omitempty"`
 
 	Backup BackupRequest `json:"backup"`
+
+	// Import, when set, bootstraps the cluster from a PostgreSQL server
+	// outside it with pg_dump and pg_restore.
+	Import *ImportRequest `json:"import,omitempty"`
 }
 
 // BackupRequest sets up backups for the new cluster.
@@ -218,12 +222,27 @@ func Build(ctx context.Context, c client.Reader, req Request, now time.Time) (*c
 	if err != nil {
 		return nil, err
 	}
+	var secret *corev1.Secret
+	if req.Import != nil {
+		if secret, err = b.importSource(ctx, c, cl); err != nil {
+			return nil, err
+		}
+	}
 
 	p := b.plan
 	p.Title = fmt.Sprintf("Create cluster %s in %s (%s)", req.Name, req.Namespace, preset.Title)
 	p.Confirm = req.Name
-	p.Steps = []change.Step{{Verb: change.Create, Kind: "Cluster", Object: cl, Why: "the operator creates the instances and bootstraps the database"}}
-	p.Manifests = []any{clusterManifest(cl)}
+	if secret != nil {
+		p.Steps = append(p.Steps, change.Step{Verb: change.Create, Kind: "Secret", Object: secret, Why: "store the source's password for the import (value not shown)"})
+		p.Manifests = append(p.Manifests, maskedSecret(secret))
+	}
+	why := "the operator creates the instances and bootstraps the database"
+	if req.Import != nil {
+		why = "the operator creates the instances and imports the source with pg_dump and pg_restore"
+		p.Title = fmt.Sprintf("Create cluster %s in %s (%s) by importing %s", req.Name, req.Namespace, preset.Title, strings.TrimSpace(req.Import.Host))
+	}
+	p.Steps = append(p.Steps, change.Step{Verb: change.Create, Kind: "Cluster", Object: cl, Why: why})
+	p.Manifests = append(p.Manifests, clusterManifest(cl))
 	if sb != nil {
 		p.Steps = append(p.Steps, change.Step{Verb: change.Create, Kind: "ScheduledBackup", Object: sb, Why: "the operator creates a Backup at each scheduled time"})
 		p.Manifests = append(p.Manifests, scheduleManifest(sb))
